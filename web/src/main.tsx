@@ -4,9 +4,11 @@ import { App } from './App'
 import { JoinPage } from './components/JoinPage'
 import { PublicPage } from './components/PublicPage'
 import { applyFonts } from './fonts'
+import { applyTheme } from './themes'
 import './styles.css'
 
 applyFonts()
+applyTheme(document.documentElement.dataset.theme ?? 'parchment')
 
 const shared = /^\/s\/([\w-]+)\/?$/.exec(location.pathname)
 const invited = /^\/join\/([\w-]+)\/?$/.exec(location.pathname)

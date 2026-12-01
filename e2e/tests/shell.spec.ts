@@ -25,6 +25,17 @@ test('home shows the world and its recent pages', { tag: '@feature:shell.home' }
   await expect(app.locator('main').getByRole('button', { name: /Recent one/ })).toBeVisible()
 })
 
+test('home cards show the words of a page without its headings', { tag: '@feature:shell.home' }, async ({ app, makePage }) => {
+  await makePage('Harbor card', { content: { type: 'doc', content: [
+    { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Overview' }] },
+    { type: 'paragraph', content: [{ type: 'text', text: 'Smugglers run the docks.' }] },
+  ] } })
+  await app.reload()
+  const card = app.locator('main').getByRole('button', { name: /Harbor card/ })
+  await expect(card).toContainText('Smugglers run the docks.')
+  await expect(card).not.toContainText('Overview')
+})
+
 test('every sidebar view opens', { tag: '@feature:shell.navigation' }, async ({ app }) => {
   const views: [string, RegExp | string][] = [
     ['Zettelkasten', 'Zettelkasten'], ['Graph', 'Graph'], ['Maps', 'Maps'], ['Timeline', 'Timeline'], ['Relations', 'Relations'],

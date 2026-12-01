@@ -28,6 +28,7 @@
   --bg: #2a211b; --bg-side: #231b16; --bg-hover: #3a2d24; --panel: #33271f; --border: #473829;
   --text: #eadcc8; --muted: #c4a88a; --accent: #c58f55; --accent-fg: #20160d; --accent-soft: #4a3624;
   --link: #e0a96b; --danger: #e0705c; --code: #3a2d24; --shadow: 0 8px 28px rgba(0, 0, 0, .5);
+  --amb-1: #ffb15e; --amb-2: #ff6a28;
 }
 [data-theme="ink"] {
   --bg: #1c1d21; --bg-side: #17181b; --bg-hover: #2a2c32; --panel: #23242a; --border: #34363e;
@@ -43,6 +44,7 @@
   --bg: #241f2d; --bg-side: #1d1925; --bg-hover: #322b3f; --panel: #2c2638; --border: #413852;
   --text: #e8e0f0; --muted: #b8adcc; --accent: #c08ad8; --accent-fg: #1c1226; --accent-soft: #433256;
   --link: #d6a8ea; --danger: #f08090; --code: #322b3f; --shadow: 0 8px 28px rgba(0, 0, 0, .55);
+  --amb-1: #f4efff; --amb-2: #d7b2ff;
 }
 [data-theme="slate"] {
   --bg: #1f252b; --bg-side: #1a1f24; --bg-hover: #2b343c; --panel: #262e35; --border: #36424c;
@@ -615,6 +617,11 @@ a.btn { display: inline-block; color: inherit; text-decoration: none; }
 .home-grid .card.lead { grid-column: 1 / -1; padding: 18px 22px 16px; border-left: 4px solid var(--accent); }
 .home-grid .card.lead .title { font: 600 1.45rem/1.25 var(--font-display); }
 .home-grid .card.lead p { font-size: 15px; -webkit-line-clamp: 4; max-width: 72ch; margin-top: 8px; line-height: 1.6; }
+.card.has-pic { overflow: hidden; }
+.card-pic { display: block; width: calc(100% + 28px); height: 96px; margin: -12px -14px 10px; object-fit: cover; }
+.home-grid .card.lead.has-pic { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 32%); column-gap: 22px; align-content: start; }
+.home-grid .card.lead.has-pic > * { grid-column: 1; }
+.home-grid .card.lead .card-pic { grid-column: 2; grid-row: 1 / span 3; width: 100%; height: 100%; min-height: 140px; max-height: 200px; margin: 0; border-radius: 8px; }
 .graph-wrap { position: absolute; inset: 0; }
 .graph-wrap canvas { width: 100%; height: 100%; display: block; }
 .graph-panel { position: absolute; top: 12px; left: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; font-size: 13px; z-index: 2; }
@@ -624,6 +631,7 @@ a.btn { display: inline-block; color: inherit; text-decoration: none; }
 .theme-card.on { border-color: var(--accent); }
 .theme-card .bars { display: flex; height: 22px; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 1px var(--border); }
 .theme-card .bars i { flex: 1; }
+.theme-look { color: var(--accent); flex: none; }
 .zettel { padding: 10px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; display: grid; gap: 6px; }
 .zettel.done { opacity: .6; }
 .zettel p { margin: 0; white-space: pre-wrap; }
@@ -1497,3 +1505,117 @@ button.cs-roll:disabled { cursor: default; }
 .import-skipped { margin: 6px 0 0; padding-left: 18px; max-height: 24vh; overflow: auto; font-size: 13px; }
 .import-bar { height: 8px; border-radius: 4px; background: var(--bg-side); overflow: hidden; }
 .import-bar > div { height: 100%; background: var(--accent); transition: width .2s; }
+
+/* ---------- atmospheres ----------
+   A theme with a look (themes.ts) adds three layers on top of its colours, each switched by a data attribute on <html>:
+   material (texture and depth of surfaces), ornament (book-like details on pages) and ambience (the moving canvas from
+   Ambience.tsx). The Appearance setting keeps all of it, everything but movement ("still"), or none ("off").
+   Colours always come from the theme variables; the two noise pictures only add grain. */
+:root {
+  --grain-dark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.1 .62'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --orn-diamond: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M7 1 13 7 7 13 1 7z' fill='none' stroke='%23000' stroke-width='1.3'/%3E%3Cpath d='M7 4.6 9.4 7 7 9.4 4.6 7z'/%3E%3C/svg%3E");
+  --grain-light: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 -1.4 .7'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.ambience { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.ambience canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+:root[data-ambience] .shell, :root[data-ambience] .login { position: relative; z-index: 1; }
+/* the tabletop draws its own scene */
+:root:has(.tt-bar) .ambience { display: none; }
+
+/* material: leather (Tavern). Grained surfaces, a warm glow from below, stitched edges, raised buttons. */
+:root[data-material="leather"] { --look-surface: linear-gradient(to bottom, rgba(255, 255, 255, .035), transparent 40%); }
+:root[data-material="leather"] body {
+  background:
+    var(--grain-dark) 0 0 / 240px 240px,
+    radial-gradient(120% 70% at 50% 115%, color-mix(in srgb, var(--amb-2) 16%, transparent), transparent 70%),
+    radial-gradient(140% 100% at 50% 40%, transparent 55%, rgba(0, 0, 0, .35)),
+    var(--bg);
+}
+:root[data-material="leather"] .tabbar { background-image: var(--grain-dark); background-size: 240px 240px; }
+:root[data-material="leather"] .sidebar {
+  background-image: linear-gradient(to bottom, color-mix(in srgb, var(--accent) 38%, transparent) 55%, transparent 55%), var(--grain-dark);
+  background-size: 1px 9px, 240px 240px;
+  background-repeat: repeat-y, repeat;
+  background-position: right 5px top, 0 0;
+  box-shadow: inset -1px 0 0 rgba(0, 0, 0, .25);
+}
+:root[data-material="leather"] :is(.card, .page-rail .section, .hover-card, .dialog, .menu, .login form) {
+  background-image: var(--look-surface), var(--grain-dark);
+  background-size: auto, 240px 240px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 1px 0 rgba(0, 0, 0, .3), 0 10px 24px -14px rgba(0, 0, 0, .7);
+}
+:root[data-material="leather"] .btn.primary {
+  background-image: linear-gradient(to bottom, rgba(255, 255, 255, .16), rgba(0, 0, 0, .12));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 2px 8px -2px color-mix(in srgb, var(--amb-2) 45%, transparent);
+}
+:root[data-material="leather"] .side-item:is(.active, [aria-current="page"]) { box-shadow: inset 3px 0 0 var(--accent); }
+
+/* material: vellum (Dusk). A deep night sky behind softly lit, slightly see-through surfaces. */
+:root[data-material="vellum"] { --look-surface: linear-gradient(160deg, color-mix(in srgb, var(--accent) 7%, transparent), transparent 45%); }
+:root[data-material="vellum"] body {
+  background:
+    radial-gradient(90% 60% at 80% -10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%),
+    radial-gradient(80% 60% at 0% 110%, color-mix(in srgb, var(--amb-2) 10%, transparent), transparent 70%),
+    linear-gradient(to bottom, color-mix(in srgb, var(--bg) 70%, #000), var(--bg) 60%);
+}
+:root[data-material="vellum"] :is(.sidebar, .tabbar) { background-color: color-mix(in srgb, var(--bg-side) 84%, transparent); }
+:root[data-material="vellum"] .tab.active { background: color-mix(in srgb, var(--bg) 70%, transparent); box-shadow: none; }
+:root[data-material="vellum"] :is(.card, .page-rail .section, .hover-card, .dialog, .menu, .login form) {
+  background-color: color-mix(in srgb, var(--panel) 88%, transparent);
+  background-image: var(--look-surface), var(--grain-light);
+  background-size: auto, 240px 240px;
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--border));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 14px 34px -18px color-mix(in srgb, var(--accent) 45%, #000);
+}
+:root[data-material="vellum"] .btn.primary { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent), 0 4px 18px -4px color-mix(in srgb, var(--accent) 60%, transparent); }
+:root[data-material="vellum"] .side-item:is(.active, [aria-current="page"]) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 0 16px -6px var(--accent); }
+:root[data-material="vellum"] :is(.page-title, .home-head h1, .view h1) { text-shadow: 0 0 28px color-mix(in srgb, var(--accent) 38%, transparent); }
+/* a slow aurora above the stars */
+:root[data-ambience~="stars"] .ambience::before {
+  content: ''; position: absolute; inset: -20% -10% auto; height: 70%;
+  background:
+    radial-gradient(40% 50% at 30% 50%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%),
+    radial-gradient(35% 45% at 70% 40%, color-mix(in srgb, var(--amb-2) 11%, transparent), transparent 70%);
+  filter: blur(30px); animation: aurora 48s ease-in-out infinite alternate;
+}
+:root[data-ambience~="still"] .ambience::before { animation: none; }
+@keyframes aurora { from { transform: translate3d(-6%, 0, 0) scaleY(.9); } to { transform: translate3d(6%, 4%, 0) scaleY(1.1); } }
+/* calmer where the text is */
+:root[data-ambience~="embers"] .ambience canvas { -webkit-mask-image: radial-gradient(110% 85% at 50% 35%, rgba(0, 0, 0, .3) 30%, #000 80%); mask-image: radial-gradient(110% 85% at 50% 35%, rgba(0, 0, 0, .3) 30%, #000 80%); }
+:root[data-ambience~="stars"] .ambience canvas { -webkit-mask-image: radial-gradient(100% 80% at 50% 45%, rgba(0, 0, 0, .55) 35%, #000 85%); mask-image: radial-gradient(100% 80% at 50% 45%, rgba(0, 0, 0, .55) 35%, #000 85%); }
+
+/* depth and motion shared by every material */
+:root:not([data-material="plain"]) .card { transition: border-color .15s, transform .15s, box-shadow .15s; }
+:root:not([data-material="plain"]):not([data-ambience~="still"]) .card:hover { transform: translateY(-2px); }
+:root:not([data-material="plain"]):not([data-ambience~="still"]) :is(.article, .view) { animation: look-in .35s ease-out; }
+@keyframes look-in { from { opacity: 0; } }
+
+/* ornament: flourish. A drop cap, ruled headings with a diamond, an ornamented title rule and corner marks on featured cards. */
+:root[data-ornament="flourish"] .page-head { border-bottom: 0; position: relative; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 70%, transparent) 50%, transparent) bottom / 100% 1px no-repeat; }
+:root[data-ornament="flourish"] .page-head::after {
+  content: ''; position: absolute; left: 50%; bottom: -4px; width: 9px; height: 9px; margin-left: -5px; transform: rotate(45deg);
+  background: var(--bg); border: 1px solid var(--accent); box-shadow: 0 0 0 3px var(--bg), 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+:root[data-ornament="flourish"] .article .ProseMirror h2 { position: relative; border-bottom: 0; padding-bottom: .4em; }
+:root[data-ornament="flourish"] .article .ProseMirror h2::after, :root[data-ornament="flourish"] .home-head h1::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -6px; height: 13px; background: var(--accent); pointer-events: none;
+  -webkit-mask: var(--orn-diamond) 0 50% / 13px 13px no-repeat, linear-gradient(90deg, #000, rgba(0, 0, 0, .35) 35%, transparent 85%) 17px 50% / calc(100% - 17px) 1px no-repeat;
+  mask: var(--orn-diamond) 0 50% / 13px 13px no-repeat, linear-gradient(90deg, #000, rgba(0, 0, 0, .35) 35%, transparent 85%) 17px 50% / calc(100% - 17px) 1px no-repeat;
+}
+:root[data-ornament="flourish"] .article .ProseMirror > p:first-of-type::first-letter {
+  float: left; margin: .06em .12em 0 0; padding: 0 .04em;
+  font: 600 3.6em/.82 var(--font-display); color: var(--accent);
+  text-shadow: 0 0 22px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+:root[data-ornament="flourish"] :is(.home-grid .card.lead, .hover-card, .login form) {
+  --c: color-mix(in srgb, var(--accent) 75%, transparent);
+  background-image:
+    linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c)),
+    linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c)),
+    var(--look-surface, none);
+  background-size: 16px 1px, 1px 16px, 16px 1px, 1px 16px, 16px 1px, 1px 16px, 16px 1px, 1px 16px, auto;
+  background-position: top 7px left 7px, top 7px left 7px, top 7px right 7px, top 7px right 7px, bottom 7px left 7px, bottom 7px left 7px, bottom 7px right 7px, bottom 7px right 7px, 0 0;
+  background-repeat: no-repeat;
+}
+:root[data-ornament="flourish"] .home-head h1 { position: relative; padding-bottom: 14px; margin-bottom: 14px; }
+:root[data-ornament="flourish"] .home-head h1::after { right: auto; width: min(340px, 70%); }

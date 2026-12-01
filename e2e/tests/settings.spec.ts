@@ -13,6 +13,27 @@ test('every theme can be picked and is remembered', { tag: '@feature:settings.th
   await expect(app.getByRole('button', { name: 'Selected: Slate' })).toBeVisible()
 })
 
+test('a theme with an atmosphere adds its look, which can be stilled or turned off', { tag: '@feature:settings.atmosphere' }, async ({ app }) => {
+  const look = () => app.evaluate(() => ({ ...document.documentElement.dataset }))
+  await openSettings(app, 'Appearance')
+  await app.getByRole('button', { name: 'Switch to Tavern theme' }).click()
+  await expect.poll(look).toMatchObject({ material: 'leather', ornament: 'flourish', ambience: 'embers' })
+  await expect(app.locator('.ambience canvas')).toBeAttached()
+  const atmosphere = app.getByRole('group', { name: 'Atmosphere' })
+  await atmosphere.getByRole('button', { name: 'Still' }).click()
+  await expect.poll(look).toMatchObject({ material: 'leather', ambience: 'embers still' })
+  await atmosphere.getByRole('button', { name: 'Off' }).click()
+  await expect.poll(look).toMatchObject({ material: 'plain', ornament: 'none', ambience: 'none' })
+  await expect(app.locator('.ambience')).toHaveCount(0)
+  await atmosphere.getByRole('button', { name: 'Full' }).click()
+  await app.getByRole('button', { name: 'Switch to Dusk theme' }).click()
+  await app.reload()
+  await expect.poll(look).toMatchObject({ theme: 'dusk', material: 'vellum', ambience: 'stars' })
+  await openSettings(app, 'Appearance')
+  await app.getByRole('button', { name: 'Switch to Parchment theme' }).click()
+  await expect.poll(look).toMatchObject({ material: 'plain', ambience: 'none' })
+})
+
 test('text size slider changes the preview', { tag: '@feature:settings.font' }, async ({ app }) => {
   await openSettings(app, 'Appearance')
   const slider = app.getByRole('slider')

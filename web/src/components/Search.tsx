@@ -4,7 +4,7 @@ import { highlight } from '../lib/fuzzy'
 import { fuzzy } from '../lib/fuzzy'
 import { searchPages } from '../lib/linkSearch'
 import { ACTION_LABELS, prettyCombo } from '../lib/keys'
-import { THEMES, applyTheme } from '../themes'
+import { ATMOSPHERES, THEMES, applyAtmosphere, applyTheme } from '../themes'
 import { useStore } from '../store'
 import { PageIcon } from './TypeIcon'
 
@@ -54,6 +54,7 @@ export function SearchDialog() {
         { id: 'split', label: 'Close split view', run: () => st.setSplit(null) },
         { id: 'logout', label: 'Log out', run: () => st.logout() },
         ...THEMES.map((t) => ({ id: `theme-${t.id}`, label: `Theme: ${t.name}`, run: () => applyTheme(t.id) })),
+        ...ATMOSPHERES.map(([l, name]) => ({ id: `atmosphere-${l}`, label: `Atmosphere: ${name}`, run: () => applyAtmosphere(l) })),
         ...st.workspaces.map((w) => ({ id: `ws-${w.id}`, label: `Switch world: ${w.name}`, run: () => st.selectWorkspace(w.id) })),
       ]
       return commands

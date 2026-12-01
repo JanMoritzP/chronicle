@@ -1,4 +1,4 @@
-import { Check, Download, FilePlus2, RotateCcw, Search, Trash2, Upload, X, Zap } from 'lucide-react'
+import { Check, Download, FilePlus2, RotateCcw, Search, Sparkles, Trash2, Upload, X, Zap } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { BackupsSection } from './Backups'
@@ -7,7 +7,7 @@ import { ACTION_LABELS, DEFAULT_BINDINGS, eventToCombo, prettyCombo, type Action
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { FONTS, loadFonts, saveFonts, type FontPrefs } from '../fonts'
 import { useStore } from '../store'
-import { THEMES, applyTheme } from '../themes'
+import { ATMOSPHERES, THEMES, applyAtmosphere, applyTheme, atmosphereLevel } from '../themes'
 import { PageIcon } from './TypeIcon'
 import { InviteLinks } from './InviteLinks'
 import { WorldPeople } from './WorldPeople'
@@ -17,15 +17,23 @@ import { SystemPacks } from './SystemPacks'
 import { Select } from './Select'
 import type { PageMeta, Zettel } from '../types'
 
+/** The page's words without its headings: the text joins every block with a line break, and a heading read straight into
+ * the paragraph after it ("Overview A fishing town…") looks like a typo on a card. */
+function excerpt(p: PageMeta, max: number): string {
+  const headings = new Set(p.outline.map((h) => h.text.trim()))
+  return p.text.split('\n').map((l) => l.trim()).filter((l) => l && !headings.has(l)).join(' ').slice(0, max)
+}
+
 function PageCard({ p, lead = false }: { p: PageMeta; lead?: boolean }) {
   const navigate = useStore((s) => s.navigate)
   return (
-    <div className={`card ${lead ? 'lead' : ''}`} data-page-id={p.id} onClick={() => navigate({ type: 'page', id: p.id })}
+    <div className={`card ${lead ? 'lead' : ''} ${p.portrait ? 'has-pic' : ''}`} data-page-id={p.id} onClick={() => navigate({ type: 'page', id: p.id })}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate({ type: 'page', id: p.id }) } }}
       tabIndex={0} role="button" aria-label={p.title || 'Untitled'}
       onAuxClick={(e) => { if (e.button === 1) navigate({ type: 'page', id: p.id }, { newTab: true }) }}>
+      {p.portrait && <img className="card-pic" src={p.portrait} alt="" loading="lazy" />}
       <div className="title row" style={{ gap: 6 }}><PageIcon page={p} /> {p.title || 'Untitled'}</div>
-      <p>{p.text.slice(0, lead ? 320 : 160) || 'Empty'}</p>
+      <p>{excerpt(p, lead ? 320 : 160) || 'Empty'}</p>
       <div className="card-foot">
         {p.tags.slice(0, 3).map((t) => <span key={t} className="chip">#{t}</span>)}
         <span className="muted card-time">{ago(p.updatedAt)}</span>
@@ -386,6 +394,7 @@ function AccountsSection() {
 
 function AppearanceSection() {
   const [theme, setTheme] = useState(document.documentElement.dataset.theme)
+  const [level, setLevel] = useState(atmosphereLevel)
   return (
     <>
       <h3 className="muted">Theme</h3>
@@ -393,8 +402,17 @@ function AppearanceSection() {
         {THEMES.map((t) => (
           <button key={t.id} className={`theme-card ${theme === t.id ? 'on' : ''}`} onClick={() => { applyTheme(t.id); setTheme(t.id) }} aria-label={theme === t.id ? `Selected: ${t.name}` : `Switch to ${t.name} theme`} aria-pressed={theme === t.id}>
             <div className="bars" style={{ background: t.swatch[0] }}><i style={{ background: t.swatch[0] }} /><i style={{ background: t.swatch[1] }} /><i style={{ background: t.swatch[2] }} /></div>
-            <span>{t.name}</span>
+            <span className="row" style={{ gap: 5 }}>{t.name}{t.look && <Sparkles size={12} className="theme-look" aria-label="with atmosphere" />}</span>
           </button>
+        ))}
+      </div>
+      <h3 className="muted" style={{ marginTop: 28 }}>Atmosphere</h3>
+      <p className="muted" style={{ fontSize: 13, margin: '0 0 8px', maxWidth: '62ch' }}>
+        Themes marked <Sparkles size={12} className="theme-look" style={{ verticalAlign: -1 }} /> come with textured surfaces, ornaments on pages and a moving background. Still keeps the look without the movement. Off shows every theme in flat colours.
+      </p>
+      <div className="seg" role="group" aria-label="Atmosphere">
+        {ATMOSPHERES.map(([id, label]) => (
+          <button key={id} className={level === id ? 'on' : ''} aria-pressed={level === id} onClick={() => { applyAtmosphere(id); setLevel(id) }}>{label}</button>
         ))}
       </div>
       <FontSettings />

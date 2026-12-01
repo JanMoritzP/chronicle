@@ -26,7 +26,7 @@ A World Anvil-style worldbuilding notebook. Self-hosted, React frontend, Node + 
 - Tabs, split view, per-tab back/forward (Ctrl+Alt+←/→, Alt+←/→, mouse buttons 4/5), zen mode, rebindable shortcuts.
 - Graph, tag tree (nested tags), folders with drag and drop, backlinks, unlinked mentions.
 - Zettelkasten: quick capture (Alt+C), PWA share target, "make page" links the zettel and marks it processed, processed ones hidden by default.
-- Mobile layout, 10 themes.
+- Mobile layout, 10 themes, two of them (Tavern, Dusk) with an atmosphere (see "Atmospheres").
 - Maps and timeline (phase 3), see below.
 
 ### Not done yet
@@ -517,6 +517,18 @@ What it does: a calmer, easier to read shell. No data or API changed.
 - **Covers.** Any page can have a cover: a picture across the whole pane above the title that fades into the page ("Add cover" next to the type, change or remove it on the picture). It is stored in `props.data.cover`. A type whose top zone is a single picture (the location's banner) uses that picture as the cover instead, and new pages of such a type no longer start with that zone as a box in the text (`coverBlock` in `pageTypes.ts`). Pages with a character sheet keep the sheet's own banner. Shared pages do not show the cover yet. Test: `pages.article` in `e2e/tests/layout.spec.ts`.
 
 - **Settings.** A menu on the left (a scrolling strip of tabs on phones) opens one page per group: Appearance (theme, fonts), Keyboard shortcuts, Worlds (switch, create, starter todo, export, delete), Sharing (publicly shared pages), Accounts and Backups (owner only), Desktop app (desktop app only) and My account (password, log out). Viewers see the same sections minus the owner ones. Nothing about storage changed. Test: `settings.sections` in `e2e/tests/settings.spec.ts`.
+
+## Atmospheres (built, first two)
+
+What it does: a theme can be more than colours. Tavern and Dusk come with an atmosphere; the other eight are unchanged for now.
+
+- **Layers.** A theme's `look` in `web/src/themes.ts` names three layers, each a data attribute on `<html>` that the "atmospheres" block at the end of `styles.css` hangs on: `data-material` (surfaces: `leather` has grain, a warm glow from below, a stitched sidebar edge and raised buttons; `vellum` has a night sky gradient and softly lit, slightly see-through panels), `data-ornament` (`flourish`: a drop cap on the first paragraph, a diamond and fading rule under H2 headings and the world name, an ornamented rule under the page title, corner marks on the leading home card, hover cards and the sign-in box) and `data-ambience` (`embers` rising and flickering, `stars` twinkling with a slow aurora and an occasional shooting star). Themes without a look get `plain`, `none`, `none`.
+- **Colours stay in the theme.** Ornaments are SVG masks and gradients filled with `var(--accent)`; the two grain pictures are grey noise. An ambience takes its colours from the theme's `--amb-1` and `--amb-2`.
+- **Ambience.** `web/src/components/Ambience.tsx`: one fixed canvas behind the app (the shell sits above it), at most 30 frames a second, stopped while the window is hidden, sized to the window, masked so it is calmer in the middle where the text is. It is hidden and not drawn on the tabletop, which has its own scene.
+- **Setting.** Appearance → Atmosphere: Full, Still (everything but movement: one frame of the ambience, no aurora drift, no card lift or fade-in) or Off (every theme flat, as before). Also in the command palette. Stored per device in `localStorage` (`atmosphere`), like the theme. The resolved attributes are kept in `look` so `index.html` sets them before the first paint. The system's reduced motion setting also stops the movement.
+- **Home cards.** A card shows the page's picture (portrait or first image) and its words without the headings (before, "Overview" ran into the first sentence).
+- **Adding one.** Give a theme a `look`, add `--amb-1`/`--amb-2` to its block, and add a material, ornament or ambience kind if the existing ones do not fit. Next ideas: an atmosphere per world (stored on the world, so a horror campaign looks different from a pirate one), the GM setting the mood for everyone at the table, and looks for the remaining eight themes.
+- **Tests.** `settings.atmosphere` in `e2e/tests/settings.spec.ts`; the card text in `shell.home` (`e2e/tests/shell.spec.ts`).
 
 ## Who sees what (built)
 

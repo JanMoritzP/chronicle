@@ -4,6 +4,7 @@ import { CaptureDialog } from './components/Capture'
 import { CopyDialog } from './components/CopyDialog'
 import { ImportDialog } from './components/ImportDialog'
 import { GraphView } from './components/Graph'
+import { Ambience } from './components/Ambience'
 import { HoverPreview } from './components/HoverPreview'
 import { MapView } from './components/MapView'
 import { MapsView, TimelineView } from './components/MapsViews'
@@ -254,6 +255,6 @@ export function App() {
   useEffect(() => { useStore.getState().init() }, [])
   useEffect(() => { if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('/sw.js').catch(() => {}) }, [])
   if (!authChecked) return null
-  if (!user) return <><Login /><DialogHost /></>
-  return <><Shell /><DialogHost /></>
+  if (!user) return <><Ambience /><Login /><DialogHost /></>
+  return <><Ambience /><Shell /><DialogHost /></>
 }
