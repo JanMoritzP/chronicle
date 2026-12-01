@@ -10,7 +10,7 @@
     <script>
       try {
         var d = document.documentElement.dataset
-        d.theme = localStorage.getItem('theme') || 'parchment'
+        d.theme = localStorage.getItem('shown-theme') || localStorage.getItem('theme') || 'parchment'
         var look = JSON.parse(localStorage.getItem('look') || 'null')
         if (look) { d.material = look.material; d.ornament = look.ornament; d.ambience = look.ambience }
       } catch (e) {}

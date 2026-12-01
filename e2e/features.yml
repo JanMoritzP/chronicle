@@ -102,6 +102,9 @@ areas:
       - id: settings.atmosphere
         name: "Atmospheres for every theme: textures, ornaments and a moving background (full, still, off)"
         files: [web/src/themes.ts, web/src/components/Ambience.tsx, web/src/components/Views.tsx]
+      - id: settings.world-look
+        name: "A GM gives a world its own look; each person can keep their own theme there"
+        files: [web/src/themes.ts, web/src/components/WorldLook.tsx, web/src/components/Views.tsx, server/src/routes/content.ts]
       - id: settings.font
         name: "Fonts and text size"
         files: [web/src/components/Views.tsx]
@@ -408,6 +411,9 @@ areas:
       - id: share.privacy
         name: "Secrets stay out of public pages"
         files: [web/src/components/PublicPage.tsx]
+      - id: share.cover
+        name: "Shared pages show their cover"
+        files: [web/src/components/PublicPage.tsx, server/src/routes/shares.ts]
       - id: share.list
         name: "List of shared pages"
         files: [web/src/components/Views.tsx]
@@ -636,6 +642,9 @@ areas:
       - id: table.triggers
         name: "Triggers: what happens by itself when a token enters a place, a round begins or a token goes down"
         files: [web/src/components/TableTriggers.tsx, server/src/table.ts]
+      - id: table.mood
+        name: "The GM sets a mood (storm, night, fire, mist, snow) over everyone's app, live"
+        files: [web/src/components/WorldLook.tsx, web/src/components/Ambience.tsx, web/src/lib/live.ts, server/src/routes/content.ts]
       - id: table.weather
         name: "Rain or snow over a scene"
         files: [web/src/tabletop/engine.ts, server/src/table.ts]

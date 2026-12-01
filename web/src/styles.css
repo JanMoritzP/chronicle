@@ -639,7 +639,8 @@ a.btn { display: inline-block; color: inherit; text-decoration: none; }
 .theme-card.on { border-color: var(--accent); }
 .theme-card .bars { display: flex; height: 22px; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 1px var(--border); }
 .theme-card .bars i { flex: 1; }
-.theme-look { color: var(--accent); flex: none; }
+.world-look-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; margin-bottom: 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--accent-soft); font-size: 13.5px; }
+.world-look-note p { margin: 0; flex: 1 1 260px; }
 .zettel { padding: 10px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; display: grid; gap: 6px; }
 .zettel.done { opacity: .6; }
 .zettel p { margin: 0; white-space: pre-wrap; }
@@ -830,6 +831,8 @@ input[type=color] { width: 34px; height: 24px; padding: 0; border: 1px solid var
 .public-foot { margin-top: 48px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12.5px; }
 .public-missing { text-align: center; }
 .public-wrap a { color: var(--link); }
+.public-wrap.has-cover { position: relative; margin-top: -78px; padding-top: 0; }
+.public-wrap.has-cover .public-title { text-shadow: 0 0 18px var(--bg), 0 0 4px var(--bg); }
 .share-notes { margin: 0; padding-left: 18px; font-size: 13px; }
 /* ---------- library ---------- */
 .lib-dialog { width: 680px; }
@@ -1710,3 +1713,16 @@ button.cs-roll:disabled { cursor: default; }
 }
 :root[data-ornament="flourish"] .home-head h1 { position: relative; padding-bottom: 14px; margin-bottom: 14px; }
 :root[data-ornament="flourish"] .home-head h1::after { right: auto; width: min(340px, 70%); }
+
+/* ----- mood: the weather a GM lays over everyone's app in a world (themes.ts MOODS) -----
+   Above the app but clear in the middle, so the text stays readable; the edges take the mood's tint. Its own colours,
+   whatever the theme. It stays on the tabletop, where it frames the map. */
+.mood { position: fixed; inset: 0; z-index: 50; pointer-events: none; overflow: hidden; animation: mood-in 1.2s ease-out; }
+.mood canvas { position: absolute; inset: 0; width: 100%; height: 100%; -webkit-mask-image: radial-gradient(75% 65% at 50% 45%, rgba(0, 0, 0, .12) 25%, rgba(0, 0, 0, .75) 58%, #000 85%); mask-image: radial-gradient(75% 65% at 50% 45%, rgba(0, 0, 0, .12) 25%, rgba(0, 0, 0, .75) 58%, #000 85%); }
+.mood::before { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse farthest-corner at 50% 45%, transparent 42%, var(--mood-tint) 100%); }
+@keyframes mood-in { from { opacity: 0; } }
+:root[data-mood="storm"] { --mood-1: #9fbfd8; --mood-2: #dcebf7; --mood-tint: rgba(18, 28, 42, .65); }
+:root[data-mood="night"] { --mood-1: #f4f0ff; --mood-2: #c9b6ff; --mood-tint: rgba(8, 8, 30, .7); }
+:root[data-mood="fire"] { --mood-1: #ffb15e; --mood-2: #ff5a1f; --mood-tint: rgba(110, 30, 0, .5); }
+:root[data-mood="mist"] { --mood-1: #ffffff; --mood-2: #b4c2ca; --mood-tint: rgba(170, 184, 192, .6); }
+:root[data-mood="snow"] { --mood-1: #ffffff; --mood-2: #e3eefc; --mood-tint: rgba(96, 128, 168, .55); }

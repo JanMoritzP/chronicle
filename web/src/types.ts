@@ -1,3 +1,5 @@
+import type { Mood } from './themes'
+
 /** One entry of a page's history: who saved the page, when, and whether it came from a restore. */
 export interface PageVersion {
   id: string; title: string; wordCount: number; createdAt: number
@@ -47,7 +49,13 @@ export interface Folder { id: string; parentId: string | null; name: string; sor
 export interface LinkRow { sourceId: string; targetId: string | null; targetName: string; anchor: string | null; embed: number; /** set when the link points into the Open5e library */ libKey?: string | null }
 export interface Zettel { id: string; body: string; tags: string[]; createdAt: number; pageId: string | null; processedAt: number | null }
 export type RuleSystem = '5e' | '5e-2024' | 'pf2e'
-export interface WorldSettings { newPageTodo: string; system?: RuleSystem; invites?: boolean; /** id of the installed system pack the world plays by */ pack?: string }
+export interface WorldSettings {
+  newPageTodo: string; system?: RuleSystem; invites?: boolean; /** id of the installed system pack the world plays by */ pack?: string
+  /** the theme everyone in the world sees, or null for each person's own */
+  look?: string | null
+  /** the weather the GM laid over everyone's app */
+  mood?: Mood | null
+}
 export interface Invite { id: string; label: string; role: 'editor' | 'viewer'; createdAt: number; expiresAt: number | null; maxUses: number | null; uses: number; lastUsedAt: number | null; status: 'open' | 'revoked' | 'expired' | 'used up' }
 export interface Workspace { id: string; name: string; settings?: WorldSettings; /** what this account may do in the world; viewers get a read-only app */ role?: WorldRole }
 export interface User { id: string; username: string; role: 'owner' | 'editor' | 'viewer' }

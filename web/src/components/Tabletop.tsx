@@ -31,6 +31,7 @@ import { TablesAndDecks } from './TableDecks'
 import { AREA_PRESETS, LIGHT_PRESETS, LightSourcePanel, SceneLights } from './TableLight'
 import { ChatPanel, CombatPanel, LinkPage, PagePicture, SightLight, TokenSheet, TokenStats } from './TableParts'
 import { Select } from './Select'
+import { MoodSelect } from './WorldLook'
 import { blockedPath } from '../tabletop/movement'
 
 const WALL_HINTS = {
@@ -328,6 +329,7 @@ export function TableView() {
         {gm && <button className="btn sm square" title="New scene" aria-label="New scene" onClick={addScene}><Plus size={14} /></button>}
         {gm && scene && scene.id !== active && <button className="btn sm primary" title="Bring every player to this scene" onClick={() => sendTable({ t: 'scene.activate', id: scene.id })}><Users size={13} /> Move players here</button>}
         {gm && scene && scene.id === active && <span className="tt-live" title="The players are on this scene">Players are here</span>}
+        {gm && <MoodSelect id={wsId} className="input tt-preview" />}
         <span className="grow" />
         {gm && scene && lit && (
           <button className={`btn sm square${gmLight ? ' on' : ''}`} aria-pressed={gmLight} aria-label="Show the light on my screen" title={gmLight ? 'You see the darkness and the light, softened. Click to see the plain map.' : 'Show the darkness and the light, softened'} onClick={() => setGmLight(!gmLight)}>{gmLight ? <Sun size={14} /> : <SunDim size={14} />}</button>

@@ -3,7 +3,7 @@ import { ReadOnlyDoc } from '../editor/Embed'
 import type { LibraryEntry } from '../types'
 import { EntryBody } from './LibraryEntry'
 
-interface PublicData { title: string; icon: string | null; updatedAt: number; portrait: string | null; content: any }
+interface PublicData { title: string; icon: string | null; updatedAt: number; cover?: string | null; portrait: string | null; content: any }
 
 /** A library entry that the shared page links to (/s/:token?lib=key). Only entries linked from a shared page are served. */
 function PublicEntry({ token, libKey }: { token: string; libKey: string }) {
@@ -70,7 +70,8 @@ function PublicDoc({ token }: { token: string }) {
   const portraitInDoc = data.portrait ? JSON.stringify(data.content).includes(data.portrait) : false
   return (
     <div className="public-scroll">
-      <article className="public-wrap">
+      {data.cover && <div className="page-cover public-cover"><img src={data.cover} alt="" draggable={false} /></div>}
+      <article className={`public-wrap${data.cover ? ' has-cover' : ''}`}>
         <h1 className="public-title">{data.icon ? `${data.icon} ` : ''}{data.title || 'Untitled'}</h1>
         {data.portrait && !portraitInDoc && <img className="public-portrait" src={data.portrait} alt="" />}
         <div className="editor"><ReadOnlyDoc doc={data.content} /></div>

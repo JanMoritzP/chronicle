@@ -1,5 +1,6 @@
 import { doc, expect, test } from '../fixtures'
 import { menuItem, openPage, openSettings, openView } from '../lib/ui'
+import { makePng } from '../lib/png'
 
 test('share a page with a public link and open it signed out', { tag: '@feature:share' }, async ({ app, as, makePage }) => {
   await makePage('Handout', { content: doc('Beware the old well.') })
@@ -80,4 +81,16 @@ test('an editor cannot read a world they were not given', { tag: '@feature:roles
   await expect(page.getByRole('button', { name: 'Toggle sidebar' })).toBeVisible()
   const r = await page.request.get(`/api/workspaces/${world.id}/bootstrap`)
   expect([403, 404]).toContain(r.status())
+})
+
+test('a shared page shows its cover across the top', { tag: '@feature:share.cover' }, async ({ api, as, world, makePage }) => {
+  const up = await (await api.post(`/api/workspaces/${world.id}/uploads`, { multipart: { file: { name: 'cover.png', mimeType: 'image/png', buffer: makePng(320, 120) } } })).json()
+  const p = await makePage('Harbor', { content: doc('Salt and tar.'), props: { data: { cover: up.url } } })
+  const { token } = await api.json<{ token: string }>('post', `/api/pages/${p.id}/share`)
+  const { page } = await as('anonymous')
+  await page.goto(`/s/${token}`)
+  const img = page.locator('.public-cover img')
+  await expect(img).toHaveAttribute('src', /^\/api\/public\/img\//)
+  await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(320)
+  await expect(page.getByText('Salt and tar.')).toBeVisible()
 })

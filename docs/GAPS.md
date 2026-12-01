@@ -30,7 +30,7 @@ This is what LegendKeeper and World Anvil are built around, and the largest gap.
 | Boards | No free canvas for plot webs, mind maps or session planning. Graph and Relations are computed, not laid out by hand. | planned |
 | Live world maps | An open Leaflet map does not follow another person's edits to its pins. | planned |
 | Offline writing | Reading works offline; edits are only kept while the tab stays open, and the service worker is a stub. | planned |
-| Covers on shared pages | Shared pages do not show the cover picture. | planned |
+| Covers on shared pages | Shared pages do not show the cover picture. | built |
 
 ## 4. D&D Beyond
 

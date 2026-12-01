@@ -82,6 +82,17 @@ check('a GM joins it', live.open)
 live.sock.close()
 check('only a GM can export the world', (await call('GET', `/api/workspaces/${ws}/export`, null, alice.cookie)).status === 403)
 
+// ---------- the world's look and the table's mood ----------
+let lk = await call('PATCH', `/api/workspaces/${ws}`, { settings: { look: 'tavern', mood: 'storm' } }, gmCookie)
+check('a GM sets the look and the mood of the world', lk.status === 200 && lk.data.settings.look === 'tavern' && lk.data.settings.mood === 'storm', JSON.stringify(lk.data))
+check('a player sees them with the world', (await call('GET', '/api/workspaces', null, alice.cookie)).data.find((w) => w.id === ws)?.settings.mood === 'storm')
+check('an editor can not change the look', (await call('PATCH', `/api/workspaces/${ws}`, { settings: { look: 'dusk' } }, alice.cookie)).status === 403)
+check('an editor can not change the mood', (await call('PATCH', `/api/workspaces/${ws}`, { settings: { mood: null } }, alice.cookie)).status === 403)
+check('an unknown mood is refused', (await call('PATCH', `/api/workspaces/${ws}`, { settings: { mood: 'hail' } }, gmCookie)).status === 400)
+lk = await call('PATCH', `/api/workspaces/${ws}`, { settings: { look: null, mood: null } }, gmCookie)
+check('look and mood can be cleared', lk.status === 200 && lk.data.settings.look === null && lk.data.settings.mood === null, JSON.stringify(lk.data.settings))
+check('other settings are left alone', lk.data.settings.newPageTodo === 'Fill me')
+
 // ---------- page rules ----------
 const hidden = await page('Lair', [para('Under the castle.')])
 check('a GM sets a page to GMs only', (await call('PUT', `/api/pages/${hidden.id}/access`, { rule: { everyone: 'none' } }, gmCookie)).status === 200)

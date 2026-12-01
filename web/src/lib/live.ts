@@ -43,6 +43,9 @@ export function openLive(wsId: string | null): () => void {
       liveBus.emit({ k: 'refresh', area: ev.area, pageId: ev.pageId })
     } else if (ev.k === 'presence') {
       useStore.setState({ online: ev.users })
+    } else if (ev.k === 'look') {
+      // a GM changed the world's look or the table's mood
+      useStore.setState((s) => ({ workspaces: s.workspaces.map((w) => (w.id === wsId ? { ...w, settings: { newPageTodo: 'Fill me', ...w.settings, look: ev.look ?? null, mood: ev.mood ?? null } } : w)) }))
     } else if (ev.k === 'worlds') {
       st.refreshWorlds().catch(() => {})
     }

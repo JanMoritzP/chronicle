@@ -17,6 +17,26 @@ const MAX_EMBED_DEPTH = 2
 const newToken = () => crypto.randomBytes(18).toString('base64url')
 const tokenOf = (pageId: string) => (db.prepare('SELECT token FROM shares WHERE page_id = ?').get(pageId) as { token: string } | undefined)?.token ?? null
 
+/**
+ * The picture across the top of a page, the way the app picks it (PageView): the page's own cover, or for a type whose top zone
+ * is a single picture (the location's banner) that picture. Characters and types with more in their top zone have none.
+ */
+function coverOf(p: PageRow, props: any): string | null {
+  const type = typeof props?.type === 'string' ? props.type : null
+  if (type === 'pc' || props?.sheet?.kind === 'character') return null
+  let key = 'cover'
+  if (type === 'location') key = 'portrait'
+  else if (type) {
+    const row = db.prepare('SELECT definition FROM page_types WHERE id = ? AND workspace_id = ?').get(type, p.workspace_id) as { definition: string } | undefined
+    let top: any[] = []
+    try { top = row ? JSON.parse(row.definition)?.top ?? [] : [] } catch { /* unreadable: no zone */ }
+    if (top.length === 1 && top[0]?.type === 'image' && typeof top[0].key === 'string') key = top[0].key
+    else if (top.length > 0) return null
+  }
+  const url = key === 'portrait' ? props?.portrait : props?.data?.[key]
+  return typeof url === 'string' ? UPLOAD_URL.exec(url)?.[1] ?? null : null
+}
+
 function sharedPage(token: string): PageRow | undefined {
   return db.prepare(
     `SELECT p.* FROM shares s JOIN pages p ON p.id = s.page_id JOIN workspaces w ON w.id = p.workspace_id WHERE s.token = ? AND p.deleted_at IS NULL AND w.deleted_at IS NULL`,
@@ -119,11 +139,14 @@ export async function shareRoutes(app: FastifyInstance) {
     if (!p) return reply.code(404).send({ error: 'This page is not shared (any more).' })
     const props = JSON.parse(p.props)
     const portrait = typeof props?.portrait === 'string' ? UPLOAD_URL.exec(props.portrait)?.[1] : null
+    const cover = coverOf(p, props)
     return {
       title: p.title,
       icon: p.icon,
       updatedAt: p.updated_at,
-      portrait: portrait ? `/api/public/img/${portrait}` : null,
+      cover: cover ? `/api/public/img/${cover}` : null,
+      // a portrait that is the cover is shown only once
+      portrait: portrait && portrait !== cover ? `/api/public/img/${portrait}` : null,
       content: publicDoc(p, JSON.parse(p.content)),
     }
   })

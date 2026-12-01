@@ -1,10 +1,12 @@
 import { FileText, Hash, Inbox, Terminal } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { worldRoleNow } from '../lib/access'
+import { alertDialog } from '../lib/dialog'
 import { highlight } from '../lib/fuzzy'
 import { fuzzy } from '../lib/fuzzy'
 import { searchPages } from '../lib/linkSearch'
 import { ACTION_LABELS, prettyCombo } from '../lib/keys'
-import { ATMOSPHERES, THEMES, applyAtmosphere, applyTheme } from '../themes'
+import { ATMOSPHERES, MOODS, THEMES, applyAtmosphere, applyTheme, type Mood } from '../themes'
 import { useStore } from '../store'
 import { PageIcon } from './TypeIcon'
 
@@ -62,6 +64,11 @@ export function SearchDialog() {
         { id: 'logout', label: 'Log out', run: () => st.logout() },
         ...THEMES.map((t) => ({ id: `theme-${t.id}`, label: `Theme: ${t.name}`, run: () => applyTheme(t.id) })),
         ...ATMOSPHERES.map(([l, name]) => ({ id: `atmosphere-${l}`, label: `Atmosphere: ${name}`, run: () => applyAtmosphere(l) })),
+        ...(st.wsId && worldRoleNow() === 'gm'
+          ? [{ id: 'mood-none', label: 'Mood: none' }, ...MOODS.map((m) => ({ id: `mood-${m.id}`, label: `Mood: ${m.name}` }))].map((c) => ({
+              ...c, run: () => { st.setWorldSettings(st.wsId!, { mood: c.id === 'mood-none' ? null : c.id.slice(5) as Mood }).catch((e) => alertDialog(e.message)) },
+            }))
+          : []),
         ...st.workspaces.map((w) => ({ id: `ws-${w.id}`, label: `Switch world: ${w.name}`, run: () => st.selectWorkspace(w.id) })),
       ]
       return commands

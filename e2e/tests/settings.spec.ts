@@ -41,6 +41,23 @@ test('every theme has an atmosphere, which can be stilled or turned off', { tag:
   }
 })
 
+test('a GM gives the world its own look, and a person can keep their own theme there', { tag: '@feature:settings.world-look' }, async ({ app }) => {
+  const theme = () => app.evaluate(() => document.documentElement.dataset.theme)
+  await openSettings(app, 'Worlds')
+  // the page may still redraw and close the list right after it opens: open it again until the pick goes through
+  await expect(async () => {
+    await app.getByRole('combobox', { name: 'Look of this world' }).click()
+    await app.getByRole('option', { name: 'Forest' }).click({ timeout: 1500 })
+  }).toPass()
+  await expect.poll(theme).toBe('forest')
+  await openSettings(app, 'Appearance')
+  await expect(app.locator('.world-look-note')).toContainText('Forest')
+  await app.getByRole('button', { name: 'Use my own theme here' }).click()
+  await expect.poll(theme).toBe('parchment')
+  await app.getByRole('button', { name: "Use the world's look" }).click()
+  await expect.poll(theme).toBe('forest')
+})
+
 test('text size slider changes the preview', { tag: '@feature:settings.font' }, async ({ app }) => {
   await openSettings(app, 'Appearance')
   const slider = app.getByRole('slider')

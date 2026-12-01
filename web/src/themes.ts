@@ -3,7 +3,7 @@ export type Material = 'plain' | 'paper' | 'cloth' | 'leather' | 'moss' | 'stone
 /** Book-like details on pages: heading flourishes, drop caps, card corners. */
 export type Ornament = 'none' | 'flourish'
 /** The animated layer behind the app. */
-export type Ambience = 'none' | 'embers' | 'stars' | 'dust' | 'leaves' | 'petals' | 'fog' | 'ink' | 'fireflies' | 'rain'
+export type Ambience = 'none' | 'embers' | 'stars' | 'dust' | 'leaves' | 'petals' | 'fog' | 'ink' | 'fireflies' | 'rain' | 'snow'
 /** How much of a theme's atmosphere a person wants: all of it, everything but movement, or flat colours only. */
 export type AtmosphereLevel = 'full' | 'still' | 'off'
 export const ATMOSPHERES: [AtmosphereLevel, string][] = [['full', 'Full'], ['still', 'Still'], ['off', 'Off']]
@@ -27,42 +27,86 @@ export const THEMES: Theme[] = [
   { id: 'slate', name: 'Slate', dark: true, swatch: ['#1f252b', '#6aa6c9', '#dde6ec'], look: { material: 'stone', ornament: 'flourish', ambience: 'rain' } },
 ]
 
+/** The weather a GM can lay over everyone's app in a world, whatever theme each person sees. Its colours are in styles.css ([data-mood]). */
+export type Mood = 'storm' | 'night' | 'fire' | 'mist' | 'snow'
+export const MOODS: { id: Mood; name: string; ambience: Ambience }[] = [
+  { id: 'storm', name: 'Storm', ambience: 'rain' },
+  { id: 'night', name: 'Night', ambience: 'stars' },
+  { id: 'fire', name: 'Fire', ambience: 'embers' },
+  { id: 'mist', name: 'Mist', ambience: 'fog' },
+  { id: 'snow', name: 'Snow', ambience: 'snow' },
+]
+
 const PLAIN: Look = { material: 'plain', ornament: 'none', ambience: 'none' }
 
 function store(key: string, value: string) {
   try { localStorage.setItem(key, value) } catch { /* private window: the look still applies for this visit */ }
 }
-
-export function atmosphereLevel(): AtmosphereLevel {
-  try {
-    const v = localStorage.getItem('atmosphere')
-    if (v === 'still' || v === 'off') return v
-  } catch { /* fall through to the default */ }
-  return 'full'
+function read(key: string): string | null {
+  try { return localStorage.getItem(key) } catch { return null }
 }
 
-/** Sets the data attributes the look's CSS hangs on, and remembers them so index.html can set them before the first paint. */
-function applyLook(themeId: string, level: AtmosphereLevel) {
-  const t = THEMES.find((x) => x.id === themeId)
+export function atmosphereLevel(): AtmosphereLevel {
+  const v = read('atmosphere')
+  return v === 'still' || v === 'off' ? v : 'full'
+}
+
+// The open world's look and mood. What is shown is the person's own theme, unless the world has a look and they follow it there.
+let world: { id: string | null; look: string | null; mood: Mood | null } = { id: null, look: null, mood: null }
+
+/** The theme a person picked for themselves. */
+export const ownTheme = () => read('theme') || 'parchment'
+/** Whether this person sees the world's look in that world (the default) or keeps their own theme there. */
+export const followsWorld = (wsId: string) => read(`world-look:${wsId}`) !== 'mine'
+/** The open world's look, when it has one: the theme id and whether this person follows it. */
+export function worldLook(): { theme: Theme; follows: boolean } | null {
+  const theme = world.id && world.look ? THEMES.find((t) => t.id === world.look) : undefined
+  return theme && world.id ? { theme, follows: followsWorld(world.id) } : null
+}
+
+/** Puts the shown theme, its atmosphere and the world's mood on <html>, and remembers them so index.html can set them before the first paint. */
+export function renderLook() {
+  const wl = worldLook()
+  const id = wl?.follows ? wl.theme.id : ownTheme()
+  const t = THEMES.find((x) => x.id === id)
+  const level = atmosphereLevel()
   const look = level === 'off' ? PLAIN : t?.look ?? PLAIN
   const ambience = level === 'still' && look.ambience !== 'none' ? `${look.ambience} still` : look.ambience
+  const mood = level === 'off' ? null : MOODS.find((m) => m.id === world.mood) ?? null
   const root = document.documentElement.dataset
+  root.theme = id
   root.material = look.material
   root.ornament = look.ornament
   root.ambience = ambience
+  root.mood = mood?.id ?? 'none'
+  root.moodAmbience = mood ? (level === 'still' ? `${mood.ambience} still` : mood.ambience) : 'none'
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', t?.swatch[0] ?? '#e9dfd0')
+  store('shown-theme', id)
   store('look', JSON.stringify({ material: look.material, ornament: look.ornament, ambience }))
   window.dispatchEvent(new Event('chronicle-look'))
 }
 
+/** A person picks a theme. In a world with a look of its own that also means they keep their own theme there. */
 export function applyTheme(id: string) {
-  document.documentElement.dataset.theme = id
   store('theme', id)
-  const t = THEMES.find((x) => x.id === id)
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', t?.swatch[0] ?? '#e9dfd0')
-  applyLook(id, atmosphereLevel())
+  if (world.id && world.look) store(`world-look:${world.id}`, 'mine')
+  renderLook()
 }
 
 export function applyAtmosphere(level: AtmosphereLevel) {
   store('atmosphere', level)
-  applyLook(document.documentElement.dataset.theme ?? 'parchment', level)
+  renderLook()
+}
+
+/** The world that is open, with its look and mood (null when there is none). */
+export function setWorldLook(id: string | null, look: string | null, mood: Mood | null) {
+  if (world.id === id && world.look === look && world.mood === mood) return
+  world = { id, look, mood }
+  renderLook()
+}
+
+/** See the world's look in this world, or keep one's own theme there. */
+export function followWorldLook(wsId: string, follow: boolean) {
+  store(`world-look:${wsId}`, follow ? 'world' : 'mine')
+  renderLook()
 }

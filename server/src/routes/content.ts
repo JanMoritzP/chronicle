@@ -4,6 +4,7 @@ import { accessOf, addMember, visibleWorldIds, worldRole } from '../access.js'
 import { hidesSecretFrom, mayHoldSecret, parseRule, readerView, revealToWriter, ruleInfo, visibleLinks, withoutSecrets, type LinkRow } from '../pageAccess.js'
 import { requireEditor, requireOwner, requireUser } from '../auth.js'
 import { db, now } from '../db.js'
+import { publishWorld } from '../live.js'
 import { emptyDoc, ensureHeadingIds, type DocNode } from '../doc.js'
 import { parseSheet, patchSheet } from '../sheet.js'
 import { templatesOf } from './templates.js'
@@ -33,6 +34,9 @@ function validSheetProps(props: Record<string, any>) {
   return true
 }
 
+const MOODS = ['storm', 'night', 'fire', 'mist', 'snow'] as const
+type Mood = typeof MOODS[number]
+
 const settingsSchema = z.object({
   /** Text of the todo every new page starts with; empty turns it off. */
   newPageTodo: z.string().max(200),
@@ -40,11 +44,18 @@ const settingsSchema = z.object({
   system: z.enum(['5e', '5e-2024', 'pf2e']),
   /** People can join this world with an invite link. */
   invites: z.boolean(),
-  /** The system pack the world plays by (an installed one), or null for none. */
+  /** The pack the world plays by (an installed one), or null for none. */
   pack: z.string().max(40).nullable(),
+  /** The theme everyone in the world sees (its colours and atmosphere), or null for each person's own. */
+  look: z.string().regex(/^[a-z][a-z0-9-]{0,29}$/).nullable(),
+  /** What the GM has set the mood to for the whole table, or null for none. */
+  mood: z.enum(MOODS).nullable(),
 }).partial()
 
-export const DEFAULT_WORLD_SETTINGS = { newPageTodo: 'Fill me', system: '5e' as '5e' | '5e-2024' | 'pf2e', invites: false, pack: null as string | null }
+export const DEFAULT_WORLD_SETTINGS = {
+  newPageTodo: 'Fill me', system: '5e' as '5e' | '5e-2024' | 'pf2e', invites: false, pack: null as string | null,
+  look: null as string | null, mood: null as Mood | null,
+}
 
 export function worldSettings(raw: string | null | undefined) {
   let saved: any = {}
@@ -55,6 +66,8 @@ export function worldSettings(raw: string | null | undefined) {
     ...(typeof saved.invites === 'boolean' ? { invites: saved.invites } : {}),
     ...(typeof saved.pack === 'string' && saved.pack ? { pack: saved.pack as string } : {}),
     ...(saved.system === '5e' || saved.system === '5e-2024' || saved.system === 'pf2e' ? { system: saved.system as '5e' | '5e-2024' | 'pf2e' } : {}),
+    ...(typeof saved.look === 'string' && saved.look ? { look: saved.look as string } : {}),
+    ...((MOODS as readonly string[]).includes(saved.mood) ? { mood: saved.mood as Mood } : {}),
   }
 }
 
@@ -117,6 +130,9 @@ export async function contentRoutes(app: FastifyInstance) {
     if (!b.success) return reply.code(400).send({ error: 'bad request' })
     const row = db.prepare('SELECT settings FROM workspaces WHERE id = ? AND deleted_at IS NULL').get(id) as { settings: string } | undefined
     if (!row) return reply.code(404).send({ error: 'world not found' })
+    const look = b.data.settings && ('look' in b.data.settings || 'mood' in b.data.settings)
+    // the world's look and the table's mood are for everyone, so only a GM sets them
+    if (look && worldRole(req.user!, id) !== 'gm') return reply.code(403).send({ error: 'Only a GM can change how the world looks.' })
     if (b.data.name) db.prepare('UPDATE workspaces SET name = ? WHERE id = ?').run(b.data.name, id)
     if (b.data.settings) {
       const next: Record<string, unknown> = { ...worldSettings(row.settings), ...b.data.settings }
@@ -131,10 +147,12 @@ export async function contentRoutes(app: FastifyInstance) {
         // choosing one of the built-in rules leaves any pack
         next.pack = null
       }
-      if (next.pack === null) delete next.pack
+      for (const k of ['pack', 'look', 'mood']) if (next[k] === null) delete next[k]
       db.prepare('UPDATE workspaces SET settings = ? WHERE id = ?').run(JSON.stringify(next), id)
     }
-    return { ok: true, settings: worldSettings((db.prepare('SELECT settings FROM workspaces WHERE id = ?').get(id) as { settings: string }).settings) }
+    const settings = worldSettings((db.prepare('SELECT settings FROM workspaces WHERE id = ?').get(id) as { settings: string }).settings)
+    if (look) publishWorld(id, { k: 'look', look: settings.look, mood: settings.mood })
+    return { ok: true, settings }
   })
 
   app.delete('/api/workspaces/:id', { preHandler: requireOwner }, async (req) => {

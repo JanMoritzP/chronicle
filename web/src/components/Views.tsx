@@ -1,4 +1,4 @@
-import { Check, Download, FilePlus2, RotateCcw, Search, Sparkles, Trash2, Upload, X, Zap } from 'lucide-react'
+import { Check, Download, FilePlus2, RotateCcw, Search, Trash2, Upload, X, Zap } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { BackupsSection } from './Backups'
@@ -7,7 +7,8 @@ import { ACTION_LABELS, DEFAULT_BINDINGS, eventToCombo, prettyCombo, type Action
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { FONTS, loadFonts, saveFonts, type FontPrefs } from '../fonts'
 import { useStore } from '../store'
-import { ATMOSPHERES, THEMES, applyAtmosphere, applyTheme, atmosphereLevel } from '../themes'
+import { ATMOSPHERES, THEMES, applyAtmosphere, applyTheme, atmosphereLevel, followWorldLook, ownTheme, worldLook } from '../themes'
+import { WorldLookOptions } from './WorldLook'
 import { PageIcon } from './TypeIcon'
 import { InviteLinks } from './InviteLinks'
 import { WorldPeople } from './WorldPeople'
@@ -325,6 +326,7 @@ function DesktopSettings() {
 
 function WorldOptions({ id }: { id: string }) {
   const world = useStore((s) => s.workspaces.find((w) => w.id === id))
+  const gm = useIsGm()
   const readOnly = useStore((s) => s.user?.role === 'viewer')
   const owner = useStore((s) => s.account?.role === 'owner')
   const saved = world?.settings?.newPageTodo ?? 'Fill me'
@@ -351,6 +353,7 @@ function WorldOptions({ id }: { id: string }) {
         </Select>
       </label>
       <p className="muted" style={{ fontSize: 13, margin: '4px 0 0' }}>Decides how the tabletop rates a fight (XP thresholds and a multiplier in 5e 2014, an XP budget in 5e 2024, threat levels by creature level in Pathfinder 2e), how a roll against a difficulty class is read (success and failure, or four degrees), and which creature sheets and conditions are offered.</p>
+      {gm && <WorldLookOptions id={id} />}
       <SystemPacks id={id} owner={owner} active={world.settings?.pack} />
       {owner && <div style={{ marginTop: 18 }}><InviteLinks id={id} name={world.name} on={!!world.settings?.invites} /></div>}
       {owner && (
@@ -393,22 +396,38 @@ function AccountsSection() {
 }
 
 function AppearanceSection() {
-  const [theme, setTheme] = useState(document.documentElement.dataset.theme)
+  const [theme, setTheme] = useState(ownTheme)
   const [level, setLevel] = useState(atmosphereLevel)
+  const [wl, setWl] = useState(worldLook)
+  const worldName = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.name)
+  const wsId = useStore((s) => s.wsId)
+  useEffect(() => {
+    const update = () => { setWl(worldLook()); setTheme(ownTheme()) }
+    window.addEventListener('chronicle-look', update)
+    return () => window.removeEventListener('chronicle-look', update)
+  }, [])
   return (
     <>
+      {wl && wsId && (
+        <div className="world-look-note">
+          {wl.follows
+            ? <p>“{worldName}” has its own look, <b>{wl.theme.name}</b>, so you see it here instead of your theme.</p>
+            : <p>“{worldName}” has its own look, <b>{wl.theme.name}</b>. You keep your own theme here.</p>}
+          <button className="btn sm" onClick={() => followWorldLook(wsId, !wl.follows)}>{wl.follows ? 'Use my own theme here' : "Use the world's look"}</button>
+        </div>
+      )}
       <h3 className="muted">Theme</h3>
       <div className="swatches">
         {THEMES.map((t) => (
           <button key={t.id} className={`theme-card ${theme === t.id ? 'on' : ''}`} onClick={() => { applyTheme(t.id); setTheme(t.id) }} aria-label={theme === t.id ? `Selected: ${t.name}` : `Switch to ${t.name} theme`} aria-pressed={theme === t.id}>
             <div className="bars" style={{ background: t.swatch[0] }}><i style={{ background: t.swatch[0] }} /><i style={{ background: t.swatch[1] }} /><i style={{ background: t.swatch[2] }} /></div>
-            <span className="row" style={{ gap: 5 }}>{t.name}{t.look && <Sparkles size={12} className="theme-look" aria-label="with atmosphere" />}</span>
+            <span>{t.name}</span>
           </button>
         ))}
       </div>
       <h3 className="muted" style={{ marginTop: 28 }}>Atmosphere</h3>
       <p className="muted" style={{ fontSize: 13, margin: '0 0 8px', maxWidth: '62ch' }}>
-        Themes marked <Sparkles size={12} className="theme-look" style={{ verticalAlign: -1 }} /> come with textured surfaces, ornaments on pages and a moving background. Still keeps the look without the movement. Off shows every theme in flat colours.
+        Every theme comes with textured surfaces, ornaments on pages and a moving background, and a GM's mood shows over it. Still keeps the look without the movement. Off shows every theme in flat colours, with no mood.
       </p>
       <div className="seg" role="group" aria-label="Atmosphere">
         {ATMOSPHERES.map(([id, label]) => (

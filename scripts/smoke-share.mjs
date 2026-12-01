@@ -107,6 +107,20 @@ check('sharing again makes a new link', again !== token)
 await call('DELETE', `/api/pages/${hero.id}`)
 check('trashed page is no longer public', (await call('GET', `/api/public/${again}`, null, { anon: true })).status === 404)
 
+// ---- covers ----
+const publicOf = async (page) => (await call('GET', `/api/public/${(await call('POST', `/api/pages/${page.id}/share`)).data.token}`, null, { anon: true })).data
+const coverImg = await mkUpload()
+let cp = await publicOf(await mk('Harbor', doc(p(t('salt and tar'))), { props: { data: { cover: coverImg.url } } }))
+check('a shared page brings its cover', cp.cover === `/api/public/img/${coverImg.id}`, JSON.stringify(cp.cover))
+check('its cover picture is public', (await fetch(base + cp.cover)).status === 200)
+const banner = await mkUpload()
+cp = await publicOf(await mk('Old fort', doc(p(t('on the ridge'))), { props: { type: 'location', portrait: banner.url } }))
+check("a location's banner is its cover, shown once", cp.cover === `/api/public/img/${banner.id}` && cp.portrait === null, JSON.stringify([cp.cover, cp.portrait]))
+cp = await publicOf(await mk('Aria', doc(p(t('a ranger'))), { props: { type: 'pc', data: { cover: (await mkUpload()).url } } }))
+check('a character has no cover', cp.cover === null)
+cp = await publicOf(await mk('Plain', doc(p(t('no picture')))))
+check('a page without a cover has none', cp.cover === null)
+
 // ---- the SPA route exists ----
 const html = await fetch(base + `/s/${again}`)
 check('/s/:token serves the app shell', html.status === 200 && (html.headers.get('content-type') ?? '').includes('html'))

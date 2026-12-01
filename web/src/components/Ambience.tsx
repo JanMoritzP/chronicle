@@ -1,16 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Ambience as Kind } from '../themes'
 
-// The moving layer behind the app. One canvas, at most 30 frames a second, stopped while the window is hidden or the
-// tabletop is open. "still" (the Appearance setting, or the system asking for reduced motion) draws a single frame.
-// Colours come from the theme's --amb-1 and --amb-2, so a theme decides how its ambience looks.
+// The moving layers of the app: the theme's ambience behind it, and the mood a GM lays over it (rain, snow…). One canvas
+// each, at most 30 frames a second, stopped while the window is hidden (the ambience also on the tabletop). "still" (the Appearance
+// setting, or the system asking for reduced motion) draws a single frame. Colours come from CSS variables: the theme's
+// --amb-1 and --amb-2 for the ambience, the mood's --mood-1 and --mood-2 for the mood.
 
 type RGB = [number, number, number]
 type Scene = (t: number) => void
 interface Stage { ctx: CanvasRenderingContext2D; w: number; h: number; c1: RGB; c2: RGB; dpr: number }
 
-function current(): { kind: Kind; still: boolean } {
-  const [first = 'none', ...rest] = (document.documentElement.dataset.ambience ?? 'none').split(' ')
+const LAYERS = {
+  ambience: { attr: 'ambience', colours: ['--amb-1', '--amb-2'] },
+  mood: { attr: 'moodAmbience', colours: ['--mood-1', '--mood-2'] },
+} as const
+type Layer = keyof typeof LAYERS
+
+function current(layer: Layer): { kind: Kind; still: boolean } {
+  const [first = 'none', ...rest] = (document.documentElement.dataset[LAYERS[layer].attr] ?? 'none').split(' ')
   const kind = (first in SCENES ? first : 'none') as Kind
   const still = rest.includes('still') || window.matchMedia('(prefers-reduced-motion: reduce)').matches
   return { kind, still }
@@ -293,24 +300,44 @@ function rain(s: Stage): Scene {
   }
 }
 
-const SCENES: Record<Exclude<Kind, 'none'>, (s: Stage) => Scene> = {
-  embers, stars, dust, leaves: falling('leaf'), petals: falling('petal'), fog, ink, fireflies, rain,
+/** Snow drifting down, near flakes larger, faster and brighter than far ones. */
+function snow(s: Stage): Scene {
+  const { ctx, w, h, c1, c2 } = s
+  const flakes = Array.from({ length: area(s, 8000, 160) }, () => {
+    const near = Math.random() < 0.3
+    return { x: rand(0, w), y: rand(-h, h), r: near ? rand(1.8, 3.2) : rand(0.8, 1.8), vy: near ? rand(40, 70) : rand(18, 36), sway: rand(10, 30), phase: rand(0, 6.3), c: near ? c1 : c2, a: near ? rand(0.7, 0.95) : rand(0.4, 0.7) }
+  })
+  const tick = clock()
+  return (t) => {
+    const dt = tick(t)
+    ctx.clearRect(0, 0, w, h)
+    for (const f of flakes) {
+      f.y += f.vy * dt
+      if (f.y > h + 6) { f.y = -6; f.x = rand(0, w) }
+      const x = f.x + Math.sin(t / 2400 + f.phase) * f.sway
+      ctx.fillStyle = rgba(f.c, f.a); ctx.beginPath(); ctx.arc(x, f.y, f.r, 0, 6.3); ctx.fill()
+    }
+  }
 }
 
-export function Ambience() {
-  const [state, setState] = useState(current)
+const SCENES: Record<Exclude<Kind, 'none'>, (s: Stage) => Scene> = {
+  embers, stars, dust, leaves: falling('leaf'), petals: falling('petal'), fog, ink, fireflies, rain, snow,
+}
+
+export function Ambience({ layer = 'ambience' }: { layer?: Layer }) {
+  const [state, setState] = useState(() => current(layer))
   const canvas = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
-    const update = () => setState(current())
+    const update = () => setState(current(layer))
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
     window.addEventListener('chronicle-look', update)
     motion.addEventListener('change', update)
     return () => { window.removeEventListener('chronicle-look', update); motion.removeEventListener('change', update) }
-  }, [])
+  }, [layer])
 
-  // the colours belong to the theme, so a theme change rebuilds the scene even when the kind stays the same
-  const theme = document.documentElement.dataset.theme
+  // the colours belong to the theme and the mood, so changing either rebuilds the scene even when the kind stays the same
+  const colours = `${document.documentElement.dataset.theme} ${document.documentElement.dataset.mood}`
   useEffect(() => {
     const el = canvas.current
     if (!el || state.kind === 'none') return
@@ -324,16 +351,17 @@ export function Ambience() {
       const w = window.innerWidth, h = window.innerHeight
       el.width = w * dpr; el.height = h * dpr
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      scene = SCENES[state.kind as Exclude<Kind, 'none'>]({ ctx, w, h, dpr, c1: rgb('--amb-1', [255, 200, 140]), c2: rgb('--amb-2', [255, 140, 60]) })
+      const [v1, v2] = LAYERS[layer].colours
+      scene = SCENES[state.kind as Exclude<Kind, 'none'>]({ ctx, w, h, dpr, c1: rgb(v1, [255, 200, 140]), c2: rgb(v2, [255, 140, 60]) })
       scene(performance.now())
     }
-    // the tabletop hides the layer (styles.css); drawing it there anyway would only cost the scene frames
+    // the tabletop hides the ambience (styles.css); drawing it there anyway would only cost the scene frames. The mood stays.
     let covered = false
     let lastCheck = 0
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop)
       if (t - lastDraw < 33) return
-      if (t - lastCheck > 1000) { lastCheck = t; covered = !!document.querySelector('.tt-bar') }
+      if (layer === 'ambience' && t - lastCheck > 1000) { lastCheck = t; covered = !!document.querySelector('.tt-bar') }
       if (covered) return
       lastDraw = t
       scene?.(t)
@@ -348,8 +376,8 @@ export function Ambience() {
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('resize', resize)
     return () => { stop(); clearTimeout(resizeT); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('resize', resize) }
-  }, [state.kind, state.still, theme])
+  }, [layer, state.kind, state.still, colours])
 
   if (state.kind === 'none') return null
-  return <div className="ambience" aria-hidden="true"><canvas ref={canvas} /></div>
+  return <div className={layer} aria-hidden="true"><canvas ref={canvas} /></div>
 }
