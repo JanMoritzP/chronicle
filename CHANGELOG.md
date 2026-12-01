@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.96.0 (2026-12-01)
+
+### Features
+- print a page or save it as PDF; the character builder fills the spell list; 2014 characters get 2014 species, backgrounds and feats from the library; the text stat block keeps spell lists
+
 ## 0.95.0 (2026-12-01)
 
 ### Features
