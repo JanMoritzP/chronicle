@@ -38,7 +38,7 @@ This is what LegendKeeper and World Anvil are built around, and the largest gap.
 |---|---|---|
 | Phone character sheet | The mobile player view exists, but the dedicated phone sheet is listed as not built. This is the most used part of D&D Beyond. | planned |
 | Guided character creation | The builder exists; a step by step path for new players (point buy, standard array or rolled scores, spells from the class list, starting equipment or gold) should be checked against it. | planned |
-| Class spell lists | Spells on a sheet are text lines. No list of a class's spells to pick from, no prepared and known rules. | planned |
+| Class spell lists | Spells on a sheet are text lines. No list of a class's spells to pick from, no prepared and known rules. | built (5e; not yet in the character builder or the Pathfinder sheet) |
 | Party overview | No GM screen outside the table with the whole party's hit points, armor class, passive Perception and conditions. | planned |
 | Content beyond the SRD | Open5e and homebrew are as far as the license allows. A hard limit, not a task. | not planned |
 

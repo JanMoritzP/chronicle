@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { requireEditor, requireOwner, requireUser } from '../auth.js'
 import { db, now } from '../db.js'
 import type { DocNode } from '../doc.js'
-import { libraryEntry, libraryIndex, libraryStatus, refreshLibrary } from '../library.js'
+import { classSpells, libraryEntry, libraryIndex, libraryStatus, refreshLibrary } from '../library.js'
 import { ensureBaseline, replaceContent, type PageRow } from '../pages.js'
 import { propsStatData, rewriteDataRefs } from '../refs.js'
 
@@ -17,6 +17,13 @@ export async function libraryRoutes(app: FastifyInstance) {
   })
 
   app.get('/api/library/index', { preHandler: requireUser }, async () => libraryIndex())
+
+  /** The spells of a class, for picking a character's spells from the class list. */
+  app.get('/api/library/spells', { preHandler: requireUser }, async (req, reply) => {
+    const q = z.object({ class: z.string().trim().min(1).max(60) }).safeParse(req.query)
+    if (!q.success) return reply.code(400).send({ error: 'bad request' })
+    return classSpells(q.data.class)
+  })
 
   app.get('/api/library/entries/:key', { preHandler: requireUser }, async (req, reply) => {
     const { key } = req.params as { key: string }

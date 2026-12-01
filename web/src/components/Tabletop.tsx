@@ -25,6 +25,9 @@ import { ReadyBanner } from './ReadyBanner'
 import { ThreatBanner } from './ThreatBanner'
 import { DiceTray } from './DiceTray'
 import { CallPanel } from './CallPanel'
+
+// Voice and video at the table are on ice for now (see ROADMAP "Voice and video"): the code stays, the buttons are hidden.
+const CALLS = false
 import { Replay } from './Replay'
 import { TokenActions, TokenBars, TokenLook } from './TokenLook'
 import { TablesAndDecks } from './TableDecks'
@@ -446,7 +449,7 @@ export function TableView() {
           )}
           {stats && <div className="tt-stats-badge" role="status" aria-label="Performance">{stats}</div>}
           <DiceTray />
-          <CallPanel />
+          {CALLS && <CallPanel />}
         </div>
         {panelOpen && (
           <aside className={`tt-panel${narrow ? ' sheet' : ''}`} aria-label="Table panel">

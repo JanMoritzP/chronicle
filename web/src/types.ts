@@ -120,6 +120,8 @@ export interface LibraryStatus { count: number; /** entries from Open5e, the res
 /** One row per entry: key, category, name, source key, short description. */
 export type LibraryRow = [string, LibraryCategory, string, string, string]
 export interface LibraryIndex { version: number; sources: Record<string, string>; rows: LibraryRow[] }
+/** A spell of a class, as the library lists it for the class spell picker. */
+export interface ClassSpell { key: string; name: string; level: number; school: string; ritual: boolean; concentration: boolean; system: string }
 export interface LibraryEntry { key: string; category: LibraryCategory; name: string; source: string; sourceName: string; license: string; permalink: string; /** the homebrew library it is in */ homebrew?: string; data: any }
 /** A homebrew library: entries people made or pushed from their pages. */
 export interface LibraryCollection { id: string; name: string; description: string; author: string; license: string; createdBy: string; createdAt: number; updatedAt: number; count: number }

@@ -1,4 +1,4 @@
-import { doc, expect, test } from '../fixtures'
+import { doc, expect, test, unique } from '../fixtures'
 import { answerPrompt, dialog, dismissAlert, editorOf, menuItem, openPage, openView, sidebar, slash } from '../lib/ui'
 
 test.describe('templates', () => {
@@ -360,8 +360,53 @@ test('a Pathfinder character from Pathbuilder can be imported', { tag: '@feature
   await (await chooser).setFiles({ name: 'seelah.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(build)) })
   await expect(app.getByLabel('Level', { exact: true })).toHaveValue('3')
   await expect(app.getByLabel('Strength modifier')).toHaveValue('4')
-  await expect(app.getByRole('button', { name: /Perception \+/ })).toBeVisible()  await app.waitForTimeout(800)
+  await expect(app.getByRole('button', { name: /Perception \+/ })).toBeVisible()
+  await app.waitForTimeout(800)
   await app.reload()
   await openPage(app, 'Seelah')
   await expect(app.getByLabel('Level', { exact: true })).toHaveValue('3')
+})
+
+test('spells are picked from the class list, counted by the rules and prepared for the day', { tag: '@feature:sheet.spell-lists' }, async ({ app, api, makePage }) => {
+  // spells of the class come from the library; homebrew ones join a class through the classes line of their stat block
+  const lib = await api.json<{ id: string }>('post', '/api/library/collections', { name: unique('Coast arcana') })
+  const spell = (name: string, sub: string) => api.json('put', `/api/library/collections/${lib.id}/entries`, { entry: { category: 'spell', name, fields: { main: { template: '5e-spell', data: { name, sub, classes: 'Wizard' } } } } })
+  const cantrip = unique('Spark'), first = unique('Brine bolt'), fifth = unique('Leviathan call')
+  await spell(cantrip, 'Evocation cantrip')
+  await spell(first, '1st-level evocation')
+  await spell(fifth, '5th-level conjuration')
+  const sheet = {
+    v: 1, ruleset: '5e', kind: 'character', name: 'Mira', size: 'Medium', type: 'humanoid', alignment: '',
+    abilities: { str: 8, dex: 14, con: 12, int: 16, wis: 12, cha: 10 }, ac: { value: 12, note: '' }, hp: { max: 8, formula: '' },
+    speed: { walk: 30 }, saves: {}, skills: {}, senses: {}, vulnerabilities: '', resistances: '', immunities: '', conditionImmunities: '', languages: '',
+    features: { traits: [], actions: [], bonus: [], reactions: [], legendary: [] },
+    classes: [{ name: 'Wizard', level: 1 }], spellcasting: { ability: 'int', slots: [{ total: 2, used: 0 }] },
+  }
+  await makePage('Mira', { props: { type: 'person', sheet } })
+  await app.reload()
+  await openPage(app, 'Mira')
+  const limits = app.locator('.cs-spells .spell-limit')
+  // a wizard of level 1 with Intelligence 16: three cantrips, prepares 3 + 1
+  await expect(limits).toContainText('cantrips 0 of 3')
+  await expect(limits).toContainText('prepared 0 of 4')
+  await app.getByRole('button', { name: 'Class spells' }).click()
+  const picker = app.getByRole('dialog', { name: 'Class spells' })
+  await expect(picker.getByRole('checkbox', { name: cantrip })).toBeVisible()
+  // a level 1 wizard can not cast level 5 spells, unless they are asked for
+  await expect(picker.getByRole('checkbox', { name: fifth })).toHaveCount(0)
+  await picker.getByLabel('Show higher levels').check()
+  await expect(picker.getByRole('checkbox', { name: fifth })).toBeVisible()
+  await picker.getByRole('checkbox', { name: cantrip }).check()
+  await picker.getByRole('checkbox', { name: first }).check()
+  await expect(picker.locator('.spell-limit')).toContainText('cantrips 1 of 3')
+  await app.keyboard.press('Escape')
+  await expect(picker).toHaveCount(0)
+  await expect(app.locator('.cs-spells').getByRole('group', { name: 'Cantrips' })).toContainText(cantrip)
+  // the wizard copies it into the spellbook; preparing it counts
+  const box = app.getByLabel(`Prepared: ${first}`)
+  await expect(box).not.toBeChecked()
+  await box.click()
+  await expect(box).toBeChecked()
+  await expect(limits).toContainText('prepared 1 of 4')
+  await api.json('delete', `/api/library/collections/${lib.id}`)
 })

@@ -75,6 +75,21 @@ export interface InventoryItem { name: string; qty: number; equipped: boolean; n
 export interface Currency { cp: number; sp: number; ep: number; gp: number; pp: number }
 export type Proficiency = 'p' | 'e'
 
+/** A spell on a character sheet. */
+export interface SpellEntry {
+  name: string
+  /** 0 for a cantrip */
+  level: number
+  /** the library entry, for its text and a link */
+  key?: string
+  /** the class it is a spell of, when the character has several casting classes */
+  class?: string
+  /** prepared for today (classes that prepare their spells) */
+  prepared?: boolean
+  /** always prepared and not counted (a domain or oath spell) */
+  always?: boolean
+}
+
 /** What only a player character has. Everything is optional so a creature's sheet is unchanged. */
 export interface CharacterPart {
   /** values of the extra fields a system pack adds to the sheet, by field id */
@@ -89,6 +104,8 @@ export interface CharacterPart {
   deathSaves?: { ok: number; fail: number }
   spellcasting?: { ability: Ability | ''; /** index 0 is level 1 */ slots: { total: number; used: number }[] }
   spells?: string
+  /** the spells the character knows or has prepared; `spells` stays for notes and spells not in the list */
+  spellList?: SpellEntry[]
   inventory?: InventoryItem[]
   currency?: Currency
 }

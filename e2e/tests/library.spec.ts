@@ -135,7 +135,9 @@ test('a spell and an item from the library are added to a character sheet', { ta
   await app.getByRole('button', { name: 'Add a character sheet' }).click()
   await app.getByRole('combobox', { name: 'Add a spell' }).fill('fireball')
   await app.getByRole('listbox').getByRole('option', { name: /^Fireball/ }).dispatchEvent('mousedown')
-  await expect(app.getByLabel('Spells', { exact: true })).toHaveValue(/Level 3: Fireball/)
+  // it joins the spell list under its level, not the notes
+  await expect(app.locator('.cs-spells').getByRole('group', { name: 'Level 3' })).toContainText('Fireball')
+  await expect(app.getByLabel('Spells', { exact: true })).toHaveValue('')
   await expect(app.getByRole('combobox', { name: 'Add a spell' })).toHaveValue('')
   await app.getByRole('combobox', { name: 'New item' }).fill('longsword')
   await app.getByRole('listbox').getByRole('option', { name: /^Longsword/ }).dispatchEvent('mousedown')

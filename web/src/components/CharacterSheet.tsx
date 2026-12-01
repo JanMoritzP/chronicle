@@ -20,7 +20,8 @@ import { HomebrewDialog } from './Homebrew'
 import { exportCharacter } from '../lib/importers'
 import { FeatureEditor, type SheetPatch } from './SheetView'
 import { Select } from './Select'
-import { EntryLink, FeatureLink, ListLinks, SheetLinksHost, SpellLinks, type Origin } from './SheetLinks'
+import { EntryLink, FeatureLink, ListLinks, SheetLinksHost, type Origin } from './SheetLinks'
+import { SpellBook } from './SpellBook'
 import { makeLinker, useAutoLinks } from './useAutoLinks'
 
 // A player character: the same sheet as a creature, with what a player tracks through a game. Editable by people who can edit the page;
@@ -99,7 +100,6 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
   const cur = sheet.hp.current ?? sheet.hp.max
   const ratio = sheet.hp.max ? Math.max(0, Math.min(1, cur / sheet.hp.max)) : 0
   const [adding, setAdding] = useState('')
-  const [addingSpell, setAddingSpell] = useState('')
   const [levelling, setLevelling] = useState(false)
   const act = (patch: SheetPatch) => set?.(patch)
   const bonus = (n: number) => `${n >= 0 ? '+' : '-'}${Math.abs(n)}`
@@ -268,7 +268,7 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
           : profs.tools ? <div className="cs-line"><b>Proficiencies</b> <span><ListLinks text={profs.tools} categories={['language', 'item', 'skill', 'weaponproperty']} /></span></div> : null}
       </section>
 
-      {(edit || !!sheet.spellcasting?.ability || slots.some((x) => x.total > 0) || !!sheet.spells?.trim()) && <section className="cs-spells" aria-label="Spellcasting" {...place('spells')}>
+      {(edit || !!sheet.spellcasting?.ability || slots.some((x) => x.total > 0) || !!sheet.spells?.trim() || !!sheet.spellList?.length) && <section className="cs-spells" aria-label="Spellcasting" {...place('spells')}>
         <h4>Spellcasting</h4>
         <div className="cs-line">
           {edit ? (
@@ -290,12 +290,7 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
             ))}
           </div>
         )}
-        {edit && <LibraryInput value={addingSpell} onChange={setAddingSpell} label="Add a spell" placeholder="Add a spell: Fire Bolt, Shield" categories={['spell']} onAdd={(p) => {
-          const lv = Number(p.entry?.data?.level ?? p.entry?.data?.level_int ?? NaN)
-          act({ spells: `${sheet.spells ? `${sheet.spells}\n` : ''}${lv > 0 ? `Level ${lv}: ` : lv === 0 ? 'Cantrip: ' : ''}${p.name}` })
-        }} />}
-        {edit ? <textarea className="sv-area" aria-label="Spells" rows={3} placeholder="Cantrips and spells known or prepared" value={sheet.spells ?? ''} onChange={(e) => act({ spells: e.target.value })} />
-          : sheet.spells ? <p className="cs-notes"><SpellLinks text={sheet.spells} /></p> : null}
+        <SpellBook sheet={sheet} edit={edit} canSet={canSet} act={act} />
       </section>}
 
       <section className="cs-features" aria-label="Features and attacks" {...place('features')}>

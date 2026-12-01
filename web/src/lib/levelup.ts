@@ -187,7 +187,7 @@ const THIRD_2014: Record<string, Column[]> = {
   'arcane trickster': [{ name: 'Cantrips known', at: steps([[3, '3'], [10, '4']]) }, { name: 'Spells known', at: THIRD_KNOWN }],
 }
 /** Classes that prepare their spells each day in the 2014 rules: the ability and whether half the class level counts. */
-const PREPARES_2014: Record<string, { ability: Ability; half?: boolean }> = { cleric: { ability: 'wis' }, druid: { ability: 'wis' }, paladin: { ability: 'cha', half: true }, wizard: { ability: 'int' } }
+export const PREPARES_2014: Record<string, { ability: Ability; half?: boolean }> = { cleric: { ability: 'wis' }, druid: { ability: 'wis' }, paladin: { ability: 'cha', half: true }, wizard: { ability: 'int' } }
 
 /** The class table columns the level up shows: the 2014 tables for the classes of the 2014 rules, else what the class brings (Open5e). */
 export function columnsOf(className: string, subclass = '', ruleset: string = '5e', brought: Column[] = []): Column[] {
@@ -347,7 +347,7 @@ export function levelUp(sheet: Sheet, className: string, opts: { hit?: number; d
 }
 
 /** The highest level of spell one class can cast by its own slots at a class level (0 for none). */
-function spellLevelOf(c: ClassLevel, ruleset: Ruleset5e, infos: ClassInfos): number {
+export function spellLevelOf(c: ClassLevel, ruleset: Ruleset5e, infos: ClassInfos): number {
   if (c.level < 1) return 0
   const kind = casterOf(c.name, c.subclass, infos[key(c.name)])
   if (kind === 'pact') return pactSlots(c.level)?.slotLevel ?? 0

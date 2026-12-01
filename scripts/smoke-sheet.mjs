@@ -115,6 +115,17 @@ r = await call('PATCH', `/api/pages/${heroId}`, { propsPatch: { sheet: { 'profs'
 check('an unknown ability is refused', r.status === 400)
 r = await call('PATCH', `/api/pages/${heroId}`, { propsPatch: { sheet: { 'inventory': Array.from({ length: 201 }, () => ({ name: 'x', qty: 1, equipped: false, note: '' })) } } })
 check('an endless inventory is refused', r.status === 400)
+// the spell list
+r = await call('PATCH', `/api/pages/${heroId}`, { propsPatch: { sheet: { spellList: [{ name: 'Fire Bolt', level: 0, key: 'spell:srd_fire-bolt' }, { name: 'Shield', level: 1, prepared: true }, { name: 'Bless', level: 1, class: 'Cleric', always: true }] } } })
+check('a spell list is saved', r.status === 200)
+r = await call('GET', `/api/pages/${heroId}`)
+check('a spell list is kept', r.data.props.sheet.spellList?.length === 3 && r.data.props.sheet.spellList[1].prepared === true && r.data.props.sheet.spellList[2].always === true, JSON.stringify(r.data.props.sheet.spellList))
+r = await call('PATCH', `/api/pages/${heroId}`, { propsPatch: { sheet: { 'spellList': [{ name: 'Wish', level: 10 }] } } })
+check('a spell above level 9 is refused', r.status === 400)
+r = await call('PATCH', `/api/pages/${heroId}`, { propsPatch: { sheet: { spellList: null } } })
+check('clearing the spell list is accepted', r.status === 200)
+r = await call('GET', `/api/pages/${heroId}`)
+check('the spell list can be cleared', r.data.props.sheet.spellList === undefined)
 r = await call('GET', `/api/pages/${heroId}`)
 check('refused patches change nothing', r.data.props.sheet.currency.gp === 40 && r.data.props.sheet.classes[0].level === 5)
 

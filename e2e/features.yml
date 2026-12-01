@@ -491,6 +491,9 @@ areas:
       - id: sheet.players
         name: "A page names who plays it; a reader who plays it may change its sheet"
         files: [web/src/components/PlayedBy.tsx, web/src/components/PageView.tsx]
+      - id: sheet.spell-lists
+        name: "Spells picked from the class list, counted as known or prepared, and prepared for the day"
+        files: [web/src/components/SpellBook.tsx, web/src/lib/spells.ts, server/src/library.ts]
       - id: sheet.edit-more
         name: "A creature sheet takes legendary actions, recharges and uses per day"
         files: [web/src/components/SheetView.tsx]
@@ -582,6 +585,8 @@ areas:
       - id: table.call
         name: "Voice and video between the people at the table"
         files: [web/src/tabletop/call.ts, web/src/components/CallPanel.tsx, server/src/table.ts]
+        status: planned
+        note: On ice for now. The buttons are hidden (CALLS in Tabletop.tsx) and its test is skipped.
       - id: table.chat-notes
         name: "A chat line added to the session notes page"
         files: [web/src/components/TableMacros.tsx, web/src/components/TableParts.tsx, web/src/lib/macro.ts]

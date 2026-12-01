@@ -128,6 +128,44 @@ export function libraryEntry(key: string) {
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 
+export interface ClassSpell { key: string; name: string; level: number; school: string; ritual: boolean; concentration: boolean; system: string }
+
+/** The level of a homebrew spell from its stat block line ("3rd-level evocation", "Evocation cantrip", "Level 2"), or null. */
+function levelFromText(s: string): number | null {
+  if (/cantrip/i.test(s)) return 0
+  const m = /(\d)(?:st|nd|rd|th)?[- ]level|level\s+(\d)/i.exec(s)
+  return m ? Number(m[1] ?? m[2]) : null
+}
+
+/**
+ * The spells of a class, from the Open5e books (their `classes`) and the homebrew libraries (the "Classes" line of their
+ * stat block), by name and level. Matched by class name, so a homebrew class of the same name shares the list.
+ */
+export function classSpells(className: string): ClassSpell[] {
+  const db = open()
+  const want = norm(className)
+  const out: ClassSpell[] = []
+  for (const r of db.prepare("SELECT key, name, data FROM entries WHERE category = 'spell'").all() as { key: string; name: string; data: string }[]) {
+    let d: any
+    try { d = JSON.parse(r.data) } catch { continue }
+    const classes: unknown[] = Array.isArray(d.classes) ? d.classes : []
+    if (!classes.some((c: any) => norm(String(c?.name ?? c ?? '')) === want)) continue
+    const level = Number(d.level)
+    if (!Number.isInteger(level) || level < 0 || level > 9) continue
+    out.push({ key: r.key, name: r.name, level, school: String(d.school?.name ?? ''), ritual: !!d.ritual, concentration: !!d.concentration, system: String(d.system ?? '') })
+  }
+  for (const r of db.prepare("SELECT key, name, sub, data FROM homebrew WHERE category = 'spell'").all() as { key: string; name: string; sub: string; data: string }[]) {
+    let d: any
+    try { d = JSON.parse(r.data) } catch { continue }
+    const block = d.fields?.main?.data ?? {}
+    if (!String(block.classes ?? '').split(/[,;]/).some((c) => norm(c) === want)) continue
+    const level = levelFromText(String(block.sub ?? '')) ?? levelFromText(r.sub)
+    if (level == null) continue
+    out.push({ key: r.key, name: r.name, level, school: '', ritual: /ritual/i.test(String(block.sub ?? '')), concentration: /concentration/i.test(String(block.duration ?? '')), system: '' })
+  }
+  return out.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
+}
+
 async function getJson(url: string): Promise<any> {
   for (let attempt = 0; ; attempt++) {
     try {

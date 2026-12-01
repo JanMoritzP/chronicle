@@ -1,7 +1,7 @@
 import { get, set } from 'idb-keyval'
 import type { Calendar } from './lib/calendar'
 import type { PackData } from './lib/systems'
-import type { AccessRule, Member, WorldRole, BuilderEntry, HomebrewEntry, LibraryCollection, LibraryCollectionEntry, CommentItem, Macro, Encounter, EncounterBody, Invite, Person, LibraryEntry, LibraryIndex, LibraryStatus, BackupInfo, PluginInfo, Bootstrap, EventRow, FullPage, MapFull, MapItem, MapLayer, CopyPreview, CopyResult, GameSession, MapMeta, PageType, PageVersion, Relation, StatsResult, StatTemplateRow, Template, TodoItem, User, Workspace, WorldSettings } from './types'
+import type { AccessRule, Member, WorldRole, BuilderEntry, ClassSpell, HomebrewEntry, LibraryCollection, LibraryCollectionEntry, CommentItem, Macro, Encounter, EncounterBody, Invite, Person, LibraryEntry, LibraryIndex, LibraryStatus, BackupInfo, PluginInfo, Bootstrap, EventRow, FullPage, MapFull, MapItem, MapLayer, CopyPreview, CopyResult, GameSession, MapMeta, PageType, PageVersion, Relation, StatsResult, StatTemplateRow, Template, TodoItem, User, Workspace, WorldSettings } from './types'
 
 export interface StatTemplateBody { name: string; sections: any[]; look?: Record<string, any> }
 export interface PageTypeBody { name: string; icon: string; tag: string; source: string; definition: Record<string, any> }
@@ -79,6 +79,7 @@ export const api = {
   exportLibraryCollection: (id: string) => req<unknown>('GET', `/api/library/collections/${encodeURIComponent(id)}/export`),
   importLibrary: (file: unknown, replace = false) => req<{ collection: LibraryCollection; entries: number }>('POST', '/api/library/import', { file, replace }),
   libraryBuilder: () => req<BuilderEntry[]>('GET', '/api/library/builder'),
+  librarySpells: (className: string) => req<ClassSpell[]>('GET', `/api/library/spells?class=${encodeURIComponent(className)}`),
   async libraryAsset(bytes: Blob): Promise<string> {
     const r = await fetch('/api/library/assets', { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-client-id': clientId }, body: bytes })
     const data = await r.json().catch(() => null)

@@ -1505,28 +1505,32 @@ check('a background that is not in the world is still refused', !!(await gm.unti
 gm.send({ t: 'scene.update', id: crypt, patch: { bg: '' } })
 await sleep(150)
 
-// voice and video: who is in the call, and the messages passed on between browsers
-const callOf = (c) => c.msgs.filter((m) => m.t === 'call').at(-1)?.members ?? []
-gm.send({ t: 'rtc', to: alice.id, data: { kind: 'offer', sdp: 'v=0' } })
-await sleep(200)
-check('a message to someone who is not in the call goes nowhere', !pa.has((m) => m.t === 'rtc'))
-gm.send({ t: 'call.join', video: true })
-pa.send({ t: 'call.join', video: false })
-await sleep(300)
-check('the call says who is in it and who sends video', callOf(gm).length === 2 && callOf(gm).find((x) => x.id === alice.id)?.video === false && callOf(pa).find((x) => x.id !== alice.id)?.video === true)
-gm.send({ t: 'rtc', to: alice.id, data: { kind: 'offer', sdp: 'v=0 offer' } })
-const gotOffer = await pa.until((m) => m.t === 'rtc' && m.data.kind === 'offer')
-check('a connection message is passed on, with who it is from', gotOffer?.data.sdp === 'v=0 offer' && gotOffer.from !== alice.id)
-pb.send({ t: 'rtc', to: alice.id, data: { kind: 'ice', candidate: { candidate: 'candidate:1 1 udp 1 1.2.3.4 5 typ host' } } })
-await sleep(200)
-check('someone outside the call cannot send one in', !pa.has((m) => m.t === 'rtc' && m.data.kind === 'ice'))
-gm.send({ t: 'rtc', to: alice.id, data: { kind: 'offer', sdp: 'x'.repeat(40000) }, op: 'bigsdp' })
-check('an oversized connection message is refused', !!(await gm.until((m) => m.t === 'nack' && m.op === 'bigsdp')))
-pa.send({ t: 'call.leave' })
-await sleep(250)
-check('leaving takes a person out of the call for everyone', callOf(gm).length === 1 && callOf(pa).length === 1)
-gm.send({ t: 'call.leave' })
-await sleep(150)
+// voice and video: who is in the call, and the messages passed on between browsers. On ice for now: the app hides the
+// call buttons (CALLS in Tabletop.tsx), so these checks are skipped until it comes back.
+const CALLS = false
+if (CALLS) {
+  const callOf = (c) => c.msgs.filter((m) => m.t === 'call').at(-1)?.members ?? []
+  gm.send({ t: 'rtc', to: alice.id, data: { kind: 'offer', sdp: 'v=0' } })
+  await sleep(200)
+  check('a message to someone who is not in the call goes nowhere', !pa.has((m) => m.t === 'rtc'))
+  gm.send({ t: 'call.join', video: true })
+  pa.send({ t: 'call.join', video: false })
+  await sleep(300)
+  check('the call says who is in it and who sends video', callOf(gm).length === 2 && callOf(gm).find((x) => x.id === alice.id)?.video === false && callOf(pa).find((x) => x.id !== alice.id)?.video === true)
+  gm.send({ t: 'rtc', to: alice.id, data: { kind: 'offer', sdp: 'v=0 offer' } })
+  const gotOffer = await pa.until((m) => m.t === 'rtc' && m.data.kind === 'offer')
+  check('a connection message is passed on, with who it is from', gotOffer?.data.sdp === 'v=0 offer' && gotOffer.from !== alice.id)
+  pb.send({ t: 'rtc', to: alice.id, data: { kind: 'ice', candidate: { candidate: 'candidate:1 1 udp 1 1.2.3.4 5 typ host' } } })
+  await sleep(200)
+  check('someone outside the call cannot send one in', !pa.has((m) => m.t === 'rtc' && m.data.kind === 'ice'))
+  gm.send({ t: 'rtc', to: alice.id, data: { kind: 'offer', sdp: 'x'.repeat(40000) }, op: 'bigsdp' })
+  check('an oversized connection message is refused', !!(await gm.until((m) => m.t === 'nack' && m.op === 'bigsdp')))
+  pa.send({ t: 'call.leave' })
+  await sleep(250)
+  check('leaving takes a person out of the call for everyone', callOf(gm).length === 1 && callOf(pa).length === 1)
+  gm.send({ t: 'call.leave' })
+  await sleep(150)
+}
 
 // bad input
 gm.send({ t: 'token.update', id: aria.id, patch: { size: 9999 }, op: 'big' })

@@ -61,6 +61,10 @@ A homebrew library travels between Chronicle servers as one JSON file, `<name>.c
 | `portrait` | A picture: an `asset:` name, or a URL. |
 | `tags` | Tags the page gets. |
 
+## Spells and the class spell lists
+
+A homebrew spell is on the spell list of every class its stat block names in `classes` (`"Storm knight, Wizard"`), so the class spell picker of a character sheet offers it. Its level comes from the stat block's `sub` line (`"2nd-level evocation"`, `"Evocation cantrip"`) or else from the entry's `sub`; a spell without a level there is left out of the lists. Concentration is read from `duration`, a ritual from `sub`.
+
 ## Rules for the character builder
 
 Values out of range are clamped and unknown skills dropped when the rules are read.

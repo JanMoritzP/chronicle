@@ -1820,7 +1820,8 @@ test('a roll tumbles across the map as dice, unless that is switched off', { tag
   await expect(app.locator('.tt-dice .die')).toHaveCount(0)
 })
 
-test('two people at the table can talk and see each other', { tag: '@feature:table.call' }, async ({ app, as, world }) => {
+// voice and video are on ice for now: the call buttons are hidden (CALLS in Tabletop.tsx)
+test.skip('two people at the table can talk and see each other', { tag: '@feature:table.call' }, async ({ app, as, world }) => {
   // two browsers encode and decode a video call: on a busy machine the first picture can take half a minute
   test.setTimeout(90_000)
   await grantAccess(world.id, 'editor')

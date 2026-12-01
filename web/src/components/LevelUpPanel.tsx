@@ -28,7 +28,7 @@ const fitsEdition = (system: unknown, ruleset: string) => {
 const ASKED = /^(ability score improvement|epic boon|.*\bsubclass(es)?|.*\barchetype|primal path|bard college|divine domain|druid circle|monastic tradition|sacred oath|sorcerous origin|otherworldly patron|arcane tradition)$/i
 const isSubclassRow = (r: LibraryRow) => /^subclass of/i.test(r[4])
 
-function infoOf(o: HomebrewOption | undefined): ClassInfo | undefined {
+export function infoOf(o: HomebrewOption | undefined): ClassInfo | undefined {
   if (!o) return undefined
   const r = cleanRules('class', o.rules) as ClassRules
   return { die: r.die, caster: r.caster || null, subclassLevel: r.subclassLevel }
@@ -38,7 +38,7 @@ function infoOf(o: HomebrewOption | undefined): ClassInfo | undefined {
  * The Open5e class (or subclass of `subclassOf`) of this name in the sheet's edition: the System Reference Document of that edition first,
  * then a third-party book. The library keeps both SRD editions of a class.
  */
-async function open5eClass(index: LibraryIndex | null, name: string, ruleset: string, subclassOf?: string): Promise<LibraryEntry | null> {
+export async function open5eClass(index: LibraryIndex | null, name: string, ruleset: string, subclassOf?: string): Promise<LibraryEntry | null> {
   const srd = ruleset === '5e-2024' ? 'srd-2024' : 'srd-2014'
   const rows = (index?.rows ?? [])
     .filter((r) => r[1] === 'class' && key(r[2]) === key(name) && !r[0].includes(':hb.') && fitsRules(r, ruleset) && (subclassOf ? key(r[4]) === key(`Subclass of ${subclassOf}`) : !isSubclassRow(r)))

@@ -1489,6 +1489,33 @@ button.cs-roll:disabled { cursor: default; }
 .sheet-link { background: none; border: 0; padding: 0; font: inherit; color: var(--link); cursor: pointer; border-bottom: 1px dotted var(--link); text-align: inherit; }
 .sheet-link:hover { border-bottom-style: solid; }
 .cs-spell-line { display: block; }
+/* the spell list of a character (SpellBook.tsx) */
+.spell-limits { display: grid; gap: 4px; margin: 8px 0; font-size: 13px; }
+.spell-limit { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.spell-limit .over { color: var(--danger); font-weight: 600; }
+.spell-level h5 { margin: 10px 0 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.spell-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px 14px; }
+.spell-list li { display: flex; align-items: center; gap: 6px; min-height: 26px; font-size: 14px; }
+.spell-list li.unprepared .sheet-link, .spell-list li.unprepared > span:not(.muted) { opacity: .6; }
+.spell-list input[type="checkbox"] { margin: 0; accent-color: var(--accent); }
+.spell-always { font-size: 10.5px; padding: 0 5px; border-radius: 99px; background: var(--accent-soft); color: var(--muted); }
+.spell-always-toggle { font-size: 11.5px; color: var(--muted); margin-left: auto; }
+.spell-class { font-size: 11.5px; }
+.spell-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 6px; }
+.spell-actions .sv-text { flex: 1 1 220px; }
+.spell-picker { width: 640px; max-height: 82vh; }
+.spell-picker-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 8px; }
+.spell-picker-head h3 { margin: 0; flex: 1; display: flex; align-items: center; gap: 8px; font: 600 1.15rem/1.2 var(--font-display); }
+.spell-picker-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 0 16px; }
+.spell-picker-tools .input { flex: 1 1 220px; }
+.spell-picker .spell-limits { padding: 0 16px; }
+.spell-picker-list { overflow: auto; padding: 0 16px 16px; }
+.spell-picker-list h5 { margin: 12px 0 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); position: sticky; top: 0; background: var(--panel); padding: 2px 0; }
+.spell-pick { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+.spell-pick:hover { background: var(--bg-hover); }
+.spell-pick.on { background: var(--accent-soft); }
+.spell-pick input { margin: 0; accent-color: var(--accent); }
+.spell-pick .muted { font-size: 12px; margin-left: auto; text-align: right; }
 .peek-overlay { z-index: 320; }
 .peek { width: 720px; max-height: 86vh; }
 .peek-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 10px 20px; border-bottom: 1px solid var(--border); }
