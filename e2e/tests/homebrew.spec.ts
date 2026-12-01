@@ -177,5 +177,5 @@ test('a character shows its banner and portrait, and its pictures are kept on th
   await expect(pics).toContainText('Banner')
   await pics.getByRole('button', { name: 'Remove the banner' }).click()
   await expect(cs).not.toHaveClass(/has-banner/)
-  await expect.poll(async () => (await api.json<{ props: any }>('get', `/api/pages/${(await api.json<any>('get', `/api/workspaces/${world.id}/bootstrap`)).pages.find((p: any) => p.title === 'Ilse').id}`)).props.data?.banner ?? null, { timeout: 5000 }).toBeNull()
+  await expect.poll(async () => (await api.json<{ props: any }>('get', `/api/pages/${(await api.json<any>('get', `/api/workspaces/${world.id}/bootstrap`)).pages.find((p: any) => p.title === 'Ilse').id}`)).props.data?.banner ?? null).toBeNull()
 })

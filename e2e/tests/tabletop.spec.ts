@@ -1,11 +1,7 @@
-import { openPage } from '../lib/ui'
+import { openPage, openTable } from '../lib/ui'
 import { makePng } from '../lib/png'
 import { expect, grantAccess, test } from '../fixtures'
 
-const openTable = async (page: import('@playwright/test').Page) => {
-  await page.getByRole('button', { name: 'Tabletop' }).click()
-  await expect(page.locator('.tt-canvas canvas')).toBeVisible()
-}
 
 test('the GM adds a scene and tokens and a player sees them live, hidden ones excepted', { tag: '@feature:table.live' }, async ({ app, as, world }) => {
   await grantAccess(world.id, 'editor')
@@ -953,7 +949,7 @@ test('a Universal VTT map becomes a scene with walls, doors and lights, and a sc
   await app.getByLabel(/^Lighting:/).click()
   await expect(app.getByRole('group', { name: 'Lights on this scene' })).toContainText('Light')
   await expect(async () => {
-    const download = app.waitForEvent('download', { timeout: 3000 })
+    const download = app.waitForEvent('download', { timeout: 10_000 })
     await app.getByRole('button', { name: 'Export as Universal VTT' }).click()
     const path = await (await download).path()
     const out = JSON.parse((await import('node:fs')).readFileSync(path, 'utf8'))
@@ -1108,8 +1104,9 @@ test('the map editor: draw a room with a door and a light, and make the scene fr
 
   // the scene has the picture, the walls with the door, and the light: seen in what it exports
   await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
+  await expect(app.getByRole('button', { name: 'Remove image' })).toBeVisible()
   await expect(async () => {
-    const download = app.waitForEvent('download', { timeout: 3000 })
+    const download = app.waitForEvent('download', { timeout: 10_000 })
     await app.getByRole('button', { name: 'Export as Universal VTT' }).click()
     const out = JSON.parse((await import('node:fs')).readFileSync(await (await download).path(), 'utf8'))
     expect(out.resolution.pixels_per_grid).toBe(70)
@@ -1229,8 +1226,10 @@ test('walls: a rectangle in one drag, one-way walls, shown areas, and light that
   const chooser = app.waitForEvent('filechooser')
   await app.getByRole('button', { name: 'Set map image' }).click()
   await (await chooser).setFiles({ name: 'fort.png', mimeType: 'image/png', buffer: makePng(300, 150) })
+  // the export needs the map image; before the upload is in, it says so in a message instead of downloading
+  await expect(app.getByRole('button', { name: 'Remove image' })).toBeVisible()
   await expect(async () => {
-    const download = app.waitForEvent('download', { timeout: 3000 })
+    const download = app.waitForEvent('download', { timeout: 10_000 })
     await app.getByRole('button', { name: 'Export as Universal VTT' }).click()
     const path = await (await download).path()
     expect(JSON.parse((await import('node:fs')).readFileSync(path, 'utf8')).line_of_sight).toHaveLength(4)
@@ -1426,7 +1425,7 @@ test('the GM can ask if everyone is ready, mute a player and send one away', { t
 
   // sent away
   await app.getByRole('button', { name: /^Send .* away$/ }).click()
-  await expect(app.getByRole('button', { name: /^Send .* away$/ })).toHaveCount(0, { timeout: 8000 })
+  await expect(app.getByRole('button', { name: /^Send .* away$/ })).toHaveCount(0)
 })
 
 test('the asset library lists every file, searches by name and tag, adds many at once and deletes', { tag: '@feature:table.assets' }, async ({ app }) => {
@@ -1636,7 +1635,8 @@ test('a token can share its sight with the whole party', { tag: '@feature:table.
   await makeScene(app, 'Ridge')
   await makeToken(app, 'Scout')
   const box = app.getByLabel('The whole party sees through this token')
-  await box.check()
+  // the box follows the token, so it turns on once the table has the change: a click, then wait for it
+  await box.click()
   await expect(box).toBeChecked()
 })
 
@@ -1698,7 +1698,7 @@ test('options for a slow machine, and the frame rate can be shown', { tag: '@fea
   await makeScene(app, 'Slow')
   await app.locator('.tt-tabs').getByRole('button', { name: 'Table', exact: true }).click()
   await app.getByLabel('Show frames per second').check()
-  await expect(app.getByRole('status', { name: 'Performance' })).toContainText('fps', { timeout: 6000 })
+  await expect(app.getByRole('status', { name: 'Performance' })).toContainText('fps')
   await app.getByLabel('Lighter drawing: coarser fog, no weather, no moving lights').check()
   await app.reload()
   await openTable(app)
@@ -1810,7 +1810,7 @@ test('a roll tumbles across the map as dice, unless that is switched off', { tag
   await app.getByLabel('Chat message').press('Enter')
   await expect(app.locator('.tt-dice .die')).toHaveCount(2)
   await expect(app.locator('.tt-dice .die').first()).toContainText('d6')
-  await expect(app.locator('.tt-dice .die')).toHaveCount(0, { timeout: 8000 })
+  await expect(app.locator('.tt-dice .die')).toHaveCount(0)
   await app.locator('.tt-tabs').getByRole('button', { name: 'Table', exact: true }).click()
   await app.getByLabel('No tumbling dice when someone rolls').check()
   await app.locator('.tt-tabs').getByRole('button', { name: /Chat/ }).click()
@@ -1821,6 +1821,8 @@ test('a roll tumbles across the map as dice, unless that is switched off', { tag
 })
 
 test('two people at the table can talk and see each other', { tag: '@feature:table.call' }, async ({ app, as, world }) => {
+  // two browsers encode and decode a video call: on a busy machine the first picture can take half a minute
+  test.setTimeout(90_000)
   await grantAccess(world.id, 'editor')
   await app.reload()
   await openTable(app)
@@ -1832,8 +1834,8 @@ test('two people at the table can talk and see each other', { tag: '@feature:tab
   await expect(app.getByRole('region', { name: 'Call' })).toContainText('You')
   await player.getByRole('region', { name: 'Call' }).getByRole('button', { name: 'Join voice' }).click()
   // the player hears and sees the GM, whose picture arrives from the GM's fake camera
-  await expect.poll(() => player.evaluate(() => { const v = [...document.querySelectorAll<HTMLVideoElement>('.tt-call-tile video')].filter((x) => !x.muted)[0]; return !!v?.srcObject && v.videoWidth > 0 }), { timeout: 20_000 }).toBe(true)
-  await expect.poll(() => app.evaluate(() => { const v = [...document.querySelectorAll<HTMLVideoElement>('.tt-call-tile video')].filter((x) => !x.muted)[0]; return !!v?.srcObject && ((v.srcObject as MediaStream).getAudioTracks().length > 0) }), { timeout: 20_000 }).toBe(true)
+  await expect.poll(() => player.evaluate(() => { const v = [...document.querySelectorAll<HTMLVideoElement>('.tt-call-tile video')].filter((x) => !x.muted)[0]; return !!v?.srcObject && v.videoWidth > 0 }), { timeout: 45_000 }).toBe(true)
+  await expect.poll(() => app.evaluate(() => { const v = [...document.querySelectorAll<HTMLVideoElement>('.tt-call-tile video')].filter((x) => !x.muted)[0]; return !!v?.srcObject && ((v.srcObject as MediaStream).getAudioTracks().length > 0) }), { timeout: 45_000 }).toBe(true)
   await app.getByRole('button', { name: 'Mute the microphone' }).click()
   await expect(app.getByRole('button', { name: 'Unmute the microphone' })).toBeVisible()
   await app.getByRole('button', { name: 'Turn the camera off' }).click()

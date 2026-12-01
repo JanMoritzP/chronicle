@@ -1,12 +1,8 @@
-import { openPage } from '../lib/ui'
+import { openPage, openTable } from '../lib/ui'
 import { expect, grantAccess, test } from '../fixtures'
 
 // Light, walls that stop tokens, the character builder and who plays a character.
 
-const openTable = async (page: import('@playwright/test').Page) => {
-  await page.getByRole('button', { name: 'Tabletop' }).click()
-  await expect(page.locator('.tt-canvas canvas')).toBeVisible()
-}
 const makeScene = async (page: import('@playwright/test').Page, name: string) => {
   await page.locator('.tt-bar').getByRole('button', { name: 'New scene' }).click()
   await page.getByPlaceholder('The crypt under the chapel').fill(name)
@@ -66,7 +62,9 @@ test('fog clouds and magical darkness are placed with the light tool and set up 
   await expect(options).toContainText('Switch fog of war or lighting on')
   // with fog of war alone (no lighting) the areas already count, and are listed with the lights
   await app.getByRole('button', { name: 'Scene', exact: true }).click()
-  await app.getByLabel(/^Fog of war/).check()
+  // the box follows the scene, so it turns on once the table has the change: a click, then wait for it
+  await app.getByLabel(/^Fog of war/).click()
+  await expect(app.getByLabel(/^Fog of war/)).toBeChecked()
   await expect(options).toContainText('It blocks the view of players')
   await app.locator('.tt-canvas canvas').click({ position: { x: 400, y: 300 } })
   const lights = app.getByRole('group', { name: 'Lights on this scene' })

@@ -136,7 +136,7 @@ test('hovering a link previews the page', { tag: '@feature:editor.hover-preview'
   await app.keyboard.press('Enter')
   const link = editorOf(app).locator('.wikilink').filter({ hasText: 'Phandalin' }).first()
   await link.hover()
-  await expect(app.locator('.hover-card').first()).toContainText('frontier town', { timeout: 8000 })
+  await expect(app.locator('.hover-card').first()).toContainText('frontier town')
 })
 
 test('todo: add one, find it in Todos and tick it off', { tag: '@feature:todos' }, async ({ app, makePage, api, world }) => {

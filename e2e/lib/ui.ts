@@ -6,16 +6,26 @@ export const activeTab = (page: Page) => page.locator('.tab.active')
 export const dialog = (page: Page) => page.locator('.dialog-overlay').getByRole('dialog')
 export const editorOf = (page: Page) => page.locator('.ProseMirror').first()
 
+/** Open the tabletop and wait for its map. Right after a reload the world is still loading and its arrival undoes the click, so it clicks again until the table is open. */
+export async function openTable(page: Page) {
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Tabletop' }).click()
+    await expect(page.locator('.tt-canvas canvas')).toBeVisible({ timeout: 5000 })
+  }).toPass()
+}
+
 /** Open a sidebar view by its name. */
 export async function openView(page: Page, name: string) {
   await sidebar(page).getByRole('button', { name, exact: true }).click()
   await expect(activeTab(page)).toContainText(name)
 }
 
-/** Open a page from the sidebar list. */
+/** Open a page from the sidebar list. Like openTable, it clicks again when a world still loading after a reload undid the click. */
 export async function openPage(page: Page, title: string) {
-  await sidebar(page).getByRole('button', { name: title, exact: true }).first().click()
-  await expect(page.getByLabel('Page title')).toHaveValue(title)
+  await expect(async () => {
+    await sidebar(page).getByRole('button', { name: title, exact: true }).first().click()
+    await expect(page.getByLabel('Page title')).toHaveValue(title, { timeout: 5000 })
+  }).toPass()
   // the live document must be connected before anything typed is kept
   await expect(page.locator('.save-state')).toHaveText(/Saved|Saving|Unsaved|Read-only/)
 }
