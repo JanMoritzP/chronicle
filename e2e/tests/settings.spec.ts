@@ -13,7 +13,7 @@ test('every theme can be picked and is remembered', { tag: '@feature:settings.th
   await expect(app.getByRole('button', { name: 'Selected: Slate' })).toBeVisible()
 })
 
-test('a theme with an atmosphere adds its look, which can be stilled or turned off', { tag: '@feature:settings.atmosphere' }, async ({ app }) => {
+test('every theme has an atmosphere, which can be stilled or turned off', { tag: '@feature:settings.atmosphere' }, async ({ app }) => {
   const look = () => app.evaluate(() => ({ ...document.documentElement.dataset }))
   await openSettings(app, 'Appearance')
   await app.getByRole('button', { name: 'Switch to Tavern theme' }).click()
@@ -30,8 +30,15 @@ test('a theme with an atmosphere adds its look, which can be stilled or turned o
   await app.reload()
   await expect.poll(look).toMatchObject({ theme: 'dusk', material: 'vellum', ambience: 'stars' })
   await openSettings(app, 'Appearance')
-  await app.getByRole('button', { name: 'Switch to Parchment theme' }).click()
-  await expect.poll(look).toMatchObject({ material: 'plain', ambience: 'none' })
+  const looks: [string, string, string][] = [
+    ['Parchment', 'paper', 'dust'], ['Linen', 'cloth', 'dust'], ['Sage', 'paper', 'leaves'], ['Tide', 'paper', 'fog'], ['Rosewood', 'paper', 'petals'],
+    ['Ink', 'wash', 'ink'], ['Forest', 'moss', 'fireflies'], ['Slate', 'stone', 'rain'],
+  ]
+  for (const [name, material, ambience] of looks) {
+    await app.getByRole('button', { name: `Switch to ${name} theme` }).click()
+    await expect.poll(look).toMatchObject({ material, ornament: 'flourish', ambience })
+    await expect(app.locator('.ambience canvas')).toBeAttached()
+  }
 })
 
 test('text size slider changes the preview', { tag: '@feature:settings.font' }, async ({ app }) => {

@@ -100,7 +100,7 @@ areas:
         name: "Ten themes"
         files: [web/src/themes.ts, web/src/components/Views.tsx]
       - id: settings.atmosphere
-        name: "Atmospheres: textures, ornaments and a moving background (full, still, off)"
+        name: "Atmospheres for every theme: textures, ornaments and a moving background (full, still, off)"
         files: [web/src/themes.ts, web/src/components/Ambience.tsx, web/src/components/Views.tsx]
       - id: settings.font
         name: "Fonts and text size"
