@@ -15,7 +15,7 @@ import { homebrewBackgroundPatch, homebrewSpeciesPatch } from '../lib/homebrew'
 import { useStore } from '../store'
 import type { LibraryRow } from '../types'
 import { api } from '../api'
-import { fetchLibraryEntry, fitsRules } from '../lib/library'
+import { editionFilter, fetchLibraryEntry, fitsRules, useLibrary } from '../lib/library'
 import { HomebrewDialog } from './Homebrew'
 import { exportCharacter } from '../lib/importers'
 import { FeatureEditor, type SheetPatch } from './SheetView'
@@ -84,6 +84,7 @@ function PictureSlots({ pictures }: { pictures: Pictures }) {
 
 export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; set?: (patch: SheetPatch) => void; roll?: RollFn; pictures?: Pictures }) {
   const rules = useRules()
+  const index = useLibrary((s) => s.index)
   // where each section goes, and which are left out, as the system pack says
   const place = (id: SheetSection) => ({ style: { order: rules.sheetLayout.order[id], ...(rules.sheetLayout.hidden.has(id) ? { display: 'none' } : {}) } as React.CSSProperties })
   const an = rules.abilities
@@ -158,9 +159,9 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
           {edit ? (
             <>
               <PersonInput value={sheet.player ?? ''} label="Player" placeholder="Player" onChange={(v) => act({ player: v })} />
-              <LibraryInput value={sheet.species ?? ''} label="Species" placeholder="Species" categories={['species']} onChange={(v) => act({ species: v })}
+              <LibraryInput value={sheet.species ?? ''} label="Species" placeholder="Species" categories={['species']} filter={editionFilter(index, sheet.ruleset)} onChange={(v) => act({ species: v })}
                 onPick={(p) => void pickOrigin('species', p)} onMake={canMake ? (n) => setMaking({ kind: 'species', name: n }) : undefined} />
-              <LibraryInput value={sheet.background ?? ''} label="Background" placeholder="Background" categories={['background']} onChange={(v) => act({ background: v })}
+              <LibraryInput value={sheet.background ?? ''} label="Background" placeholder="Background" categories={['background']} filter={editionFilter(index, sheet.ruleset)} onChange={(v) => act({ background: v })}
                 onPick={(p) => void pickOrigin('background', p)} onMake={canMake ? (n) => setMaking({ kind: 'background', name: n }) : undefined} />
               <LibraryInput value={sheet.alignment} label="Alignment" placeholder="Alignment" categories={['alignment']} onChange={(v) => act({ alignment: v })} />
             </>

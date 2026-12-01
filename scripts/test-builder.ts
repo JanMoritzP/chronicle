@@ -72,5 +72,12 @@ check('the homebrew species raises its scores in 2014', finalScores(hc, cat).wis
 check('the 2024 rules ignore a species raise', homebrewCatalog('5e-2024', hb).species.find((s) => s.name === 'Tidekin')!.asi === undefined)
 check('homebrew skills come from the species and background', grantedSkills(hc, cat).join() === 'perception,insight,survival', grantedSkills(hc, cat).join())
 check('a 2024 homebrew background without raises asks for none', problems({ ...hc, ruleset: '5e-2024', bonus: {} }, homebrewCatalog('5e-2024', [hb[0], hb[1], { ...hb[2], rules: { skills: ['perception', 'insight'], tools: '' } }])).length === 0)
+// starting spells go into the spell list, by level, prepared where the class prepares them
+const book = wiz.spellList ?? []
+check('a wizard starts with cantrips and a spellbook in the list', book.some((x) => x.name === 'Fire Bolt' && x.level === 0) && book.some((x) => x.name === 'Magic Missile' && x.level === 1 && !x.prepared), JSON.stringify(book))
+check('nothing is left in the text when every spell went into the list', wiz.spells === '')
+const cleric = buildCharacter({ ...base, classId: 'cleric', base: suggestedScores(CLASSES.find((c) => c.id === 'cleric')!), skills: ['insight', 'religion'] })
+check('a cleric has its spells prepared', (cleric.spellList ?? []).filter((x) => x.level === 1).every((x) => x.prepared) && (cleric.spellList ?? []).some((x) => x.name === 'Bless'))
+check('a fighter has no spells', !buildCharacter(base).spellList)
 if (failed) { console.log(`${failed} failed`); process.exit(1) }
 console.log('all passed')

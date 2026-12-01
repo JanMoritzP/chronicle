@@ -28,7 +28,19 @@ export function richText(text: string, lk?: Linker): ReactNode[] {
   })
 }
 
-const paragraphs = (text: string, lk?: Linker) => text.split(/\n+/).filter((p) => p.trim()).map((p, i) => <p key={i}>{richText(p, lk)}</p>)
+/** A long field as paragraphs, one per line; lines starting with "- " are a list (a spell list under its entry). */
+function paragraphs(text: string, lk?: Linker): ReactNode[] {
+  const blocks: { list: boolean; lines: string[] }[] = []
+  for (const line of text.split(/\n+/).map((l) => l.trim()).filter(Boolean)) {
+    const item = line.startsWith('- ')
+    const last = blocks[blocks.length - 1]
+    if (item && last?.list) last.lines.push(line.slice(2))
+    else blocks.push({ list: item, lines: [item ? line.slice(2) : line] })
+  }
+  return blocks.map((b, i) => (b.list
+    ? <ul key={i} className="sb-list">{b.lines.map((l, k) => <li key={k}>{richText(l, lk)}</li>)}</ul>
+    : <p key={i}>{richText(b.lines[0], lk)}</p>))
+}
 
 function FieldValue({ f, value, refs, lk, onChange, onRefs }: { f: Field; value: string; refs?: LibRef[]; lk?: Linker; onChange?: (v: string) => void; onRefs?: (r: LibRef[] | null) => void }) {
   const ro = f.type === 'link' ? !onRefs : !onChange

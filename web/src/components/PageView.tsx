@@ -1,5 +1,5 @@
 import { EditorContent, useEditor } from '@tiptap/react'
-import { BookMarked, BookUp, Clock, Copy, Globe, ImagePlus, LayoutTemplate, Lock, Maximize2, MoreHorizontal, MoveHorizontal, PanelRightOpen, Trash2, Users } from 'lucide-react'
+import { BookMarked, BookUp, Clock, Copy, Globe, ImagePlus, LayoutTemplate, Lock, Maximize2, MoreHorizontal, MoveHorizontal, PanelRightOpen, Printer, Trash2, Users } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
 import { buildExtensions } from '../editor/extensions'
@@ -465,6 +465,7 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
           <button className="icon-btn" title="Zen mode (Alt+Z)" onClick={() => useStore.getState().setUi({ zen: true })}><Maximize2 size={16} /></button>
           <button className="icon-btn" title="Open in split view" onClick={() => nav({ type: 'page', id: page.id }, { split: true })}><PanelRightOpen size={16} /></button>
           <button className="icon-btn" title="Version history" onClick={() => setShowHistory(true)}><Clock size={16} /></button>
+          <button className="icon-btn" title="Print or save as PDF (Ctrl+P)" aria-label="Print" onClick={() => window.print()}><Printer size={16} /></button>
           {!viewer && (
             <div style={{ position: 'relative' }}>
             <button className="icon-btn" title="More actions" onClick={() => setShowMenu(!showMenu)}><MoreHorizontal size={16} /></button>

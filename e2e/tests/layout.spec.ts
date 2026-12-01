@@ -226,3 +226,30 @@ test('on a wide screen a page shows its contents and connections beside the text
   await expect(app.locator('.article')).toHaveAttribute('data-size', /^[sm]$/)
   await expect(app.getByRole('navigation', { name: 'Contents of this page' })).toHaveCount(0)
 })
+
+test('a page prints alone, on white, over as many sheets as it needs', { tag: '@feature:pages.print' }, async ({ app, makePage }) => {
+  const sheet = {
+    v: 1, ruleset: '5e', name: 'Bog hag', size: 'Medium', type: 'fey', alignment: 'neutral evil',
+    abilities: { str: 18, dex: 13, con: 16, int: 13, wis: 14, cha: 14 }, ac: { value: 17, note: 'natural armor' }, hp: { max: 82, formula: '11d8 + 33' },
+    speed: { walk: 30 }, saves: {}, skills: {}, senses: {}, vulnerabilities: '', resistances: '', immunities: '', conditionImmunities: '', languages: 'Sylvan', cr: 3, xp: 700,
+    features: { traits: [], actions: [{ name: 'Claws', text: 'Melee Weapon Attack: +6 to hit.' }], bonus: [], reactions: [], legendary: [] },
+  }
+  const long = Array.from({ length: 40 }, (_, i) => ({ type: 'paragraph', content: [{ type: 'text', text: `Paragraph ${i + 1} of the hag's story, long enough to need more than one sheet of paper.` }] }))
+  await makePage('Bog hag', { props: { type: 'monster', sheet }, content: { type: 'doc', content: long } })
+  await app.reload()
+  await openPage(app, 'Bog hag')
+  // the toolbar's Print opens the browser's print dialog
+  await app.evaluate(() => { (window as any).printed = 0; window.print = () => { (window as any).printed++ } })
+  await app.getByRole('button', { name: 'Print' }).click()
+  expect(await app.evaluate(() => (window as any).printed)).toBe(1)
+  await app.emulateMedia({ media: 'print' })
+  await expect(app.getByRole('complementary')).toBeHidden()
+  await expect(app.locator('.tabbar')).toBeHidden()
+  await expect(app.getByRole('button', { name: 'Edit stat block' })).toBeHidden()
+  await expect(app.locator('.tl-statblock .statblock')).toContainText('Armor Class17 (natural armor)')
+  await expect(app.locator('.ProseMirror')).toContainText('Paragraph 40')
+  // the page is not cut off by the app's scrolling panes, and the paper is white whatever the theme
+  expect(await app.evaluate(() => getComputedStyle(document.querySelector('.pane')!).overflow)).toBe('visible')
+  expect(await app.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(255, 255, 255)')
+  await app.emulateMedia({ media: null })
+})

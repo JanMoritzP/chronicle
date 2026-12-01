@@ -1793,3 +1793,34 @@ button.cs-roll:disabled { cursor: default; }
 :root[data-mood="fire"] { --mood-1: #ffb15e; --mood-2: #ff5a1f; --mood-tint: rgba(110, 30, 0, .5); }
 :root[data-mood="mist"] { --mood-1: #ffffff; --mood-2: #b4c2ca; --mood-tint: rgba(170, 184, 192, .6); }
 :root[data-mood="snow"] { --mood-1: #ffffff; --mood-2: #e3eefc; --mood-tint: rgba(96, 128, 168, .55); }
+
+/* ---------- printing (Print in the page toolbar, or Ctrl+P) ----------
+   Only the page prints: its cover, title, text, special page boxes, stat blocks and character sheet, on white with the theme's
+   accent, over as many sheets of paper as it needs. The app around it, the atmosphere and every button stay on screen. */
+@media print {
+  @page { margin: 14mm 16mm; }
+  :root, :root[data-theme] {
+    --bg: #fff; --bg-side: #fff; --bg-hover: #f4f4f4; --panel: #fff; --border: #c8c8c8; --code: #f4f4f4;
+    --text: #1a1a1a; --muted: #555; --link: #1a1a1a; --shadow: none;
+    --accent-soft: color-mix(in srgb, var(--accent) 14%, #fff);
+  }
+  html, body, #root, .shell, .main, .panes, .pane { height: auto; overflow: visible; display: block; }
+  body, :root:not([data-material="plain"]) body { background: #fff; color: var(--text); font-size: 11pt; }
+  .sidebar, .tabbar, .toolbar, .page-rail, .zen-bar, .offline, .ambience, .mood, .hover-card, .menu, .overlay, .scrim,
+  .page-add-cover, .page-cover-actions, .sv-tools, .sb-toolbar, .tl-image-actions, .tl-image.empty, .cs-pics,
+  .btn, .icon-btn, .pane.inactive { display: none !important; }
+  .article, .page, .page.has-side, .page.width-wide { display: block; padding: 0; max-width: none; animation: none; }
+  .article .ProseMirror { min-height: 0; }
+  .page-cover { height: 42mm; }
+  .page.has-cover .page-head { margin-top: -14mm; }
+  .page-title { font-size: 26pt; text-shadow: none; }
+  a, .sheet-link, .wikilink { color: inherit; text-decoration: none; }
+  /* no grain or glow on paper, but the stat block keeps its tint and bands */
+  :root:not([data-material="plain"]) :is(.card, .page-rail .section, .dialog, .statblock.sb-classic) { background-image: none; box-shadow: none; }
+  .statblock, .cs-banner { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .statblock, .infobox, .aside, figure, .tl-side > *, .cs > section { break-inside: avoid; }
+  h1, h2, h3, h4, .sb-long h4 { break-after: avoid; }
+  .tl-cols.wrap .tl-side { width: 42%; }
+  /* empty fields print empty, not their hints */
+  input::placeholder, textarea::placeholder { color: transparent; }
+}

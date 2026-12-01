@@ -444,6 +444,8 @@ function parseFeatures(text: string | undefined): Feature[] {
   for (const line of String(text ?? '').split('\n')) {
     const t = line.trim()
     if (!t) continue
+    // a list item (a spell list) belongs to the entry above it
+    if (t.startsWith('- ') && out.length) { out[out.length - 1].text += `\n${t}`; continue }
     const m = /^\*\*\*(.+?)\*\*\*\s*(.*)$/.exec(t)
     if (!m) { out.push({ name: t.replace(/\*/g, ''), text: '' }); continue }
     let name = m[1].trim().replace(/\.$/, '')

@@ -1,4 +1,5 @@
-import { ABILITIES, abilityMod, emptyCharacter, type Ability, type Feature, type InventoryItem, type Proficiency, type Sheet } from './sheet'
+import { ABILITIES, abilityMod, emptyCharacter, type Ability, type Feature, type InventoryItem, type Proficiency, type Sheet, type SpellEntry } from './sheet'
+import { spellsFromText } from './spells'
 import { allSlots } from './levelup'
 
 // Making a new 5e character step by step: class, species, background, ability scores, skills, equipment. The rules are the
@@ -271,6 +272,17 @@ const attackBonus = (a: 'str' | 'dex' | 'finesse', m: Record<Ability, number>) =
 const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`)
 
 /** The level 1 character the choices describe, as a sheet. */
+/**
+ * The starting spells of a class as the sheet's spell list. The classes here write their lines ("Cantrips (2): …", "Level 1 (4): …",
+ * "Prepared: …", "Spellbook: …"); at level 1 every spell that is not a cantrip is of level 1. A homebrew class's own text keeps
+ * whatever has no level on its line.
+ */
+function startingSpells(cls: { name: string; spells?: string }): { spells: string; spellList?: SpellEntry[] } {
+  const builtIn = CLASSES.some((k) => k.name === cls.name)
+  const { list, rest } = spellsFromText(cls.spells ?? '', () => (builtIn ? { level: 1 } : null))
+  return list.length ? { spells: rest, spellList: list } : { spells: cls.spells ?? '' }
+}
+
 export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset)): Sheet {
   const cls = cat.classes.find((x) => x.id === c.classId)!
   const species = cat.species.find((s) => s.id === c.speciesId)!
@@ -315,7 +327,7 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset))
     hitDice: [{ sides: cls.die, total: 1, used: 0 }],
     profs: { saves: [...cls.saves], skills, tools: [bg.tools, species.languages].filter(Boolean).join('; ') },
     spellcasting: { ability: cls.spell ?? '', slots: slots.map((n) => ({ total: n, used: 0 })) },
-    spells: cls.spells ?? '',
+    ...startingSpells(cls),
     inventory: kit,
     currency: { cp: 0, sp: 0, ep: 0, gp: c.ruleset === '5e-2024' ? 50 : 10, pp: 0 },
     features: { ...base.features, actions: attacks, traits },

@@ -1,6 +1,6 @@
 import type { LibraryEntry } from '../types'
 import { autolinkDoc, buildMatcher } from './autolink'
-import { sheetFromCreature } from './sheet'
+import { featureText, hitFix, sheetFromCreature } from './sheet'
 
 // Mappers from Open5e records to Chronicle: creatures become stat block data, everything else becomes
 // a plain description (facts + sections) that is shown in the library and written into a page body.
@@ -54,7 +54,17 @@ function usage(a: any): string {
   return ''
 }
 
-/** The stat block text format: ***Name.*** text, one entry per line. */
+/**
+ * The text of an entry for the text form, where each line starts an entry: paragraphs are joined, list items (a spell list)
+ * keep their own "- " line under the entry.
+ */
+function formText(desc: unknown, attack = false): string {
+  const lines = featureText(desc).split('\n')
+  const text = lines.filter((l) => !l.startsWith('- ')).join(' ')
+  return [attack ? hitFix(text) : text, ...lines.filter((l) => l.startsWith('- '))].join('\n')
+}
+
+/** The stat block text format: ***Name.*** text, one entry per line (a list keeps its "- " lines under its entry). */
 function entries(list: any[], type: string): string {
   return list
     .filter((a) => a.action_type === type)
@@ -63,7 +73,7 @@ function entries(list: any[], type: string): string {
       const cost = type === 'LEGENDARY_ACTION' && a.legendary_action_cost > 1 ? ` (Costs ${a.legendary_action_cost} Actions)` : ''
       // legendary actions often start with an intro line stored as a nameless-style action
       if (!a.desc?.trim()) return String(a.name).trim()
-      return `***${String(a.name).trim()}${type === 'ACTION' ? usage(a) : cost}.*** ${String(a.desc).replace(/\s*\r?\n\s*/g, ' ').trim()}`
+      return `***${String(a.name).trim()}${type === 'ACTION' ? usage(a) : cost}.*** ${formText(a.desc, Array.isArray(a.attacks) && a.attacks.length > 0)}`
     })
     .join('\n')
 }
@@ -112,7 +122,7 @@ export function creatureToStatBlock(e: LibraryEntry): { template: string; data: 
     out.prof = pb != null ? signed(pb) : ''
   }
 
-  out.traits = (d.traits ?? []).map((t: any) => `***${String(t.name).trim()}.*** ${String(t.desc ?? '').replace(/\s*\r?\n\s*/g, ' ').trim()}`).join('\n')
+  out.traits = (d.traits ?? []).map((t: any) => `***${String(t.name).trim()}.*** ${formText(t.desc)}`).join('\n')
   const actions = d.actions ?? []
   out.actions = entries(actions, 'ACTION')
   out.bonus = entries(actions, 'BONUS_ACTION')

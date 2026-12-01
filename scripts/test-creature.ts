@@ -1,6 +1,7 @@
 // npx esbuild scripts/test-creature.ts --bundle --platform=node --outfile=<tmp>/test-creature.js && node <tmp>/test-creature.js
 import { creatureSheet, legendaryIntro, weaponAction } from '../web/src/lib/creature'
-import { emptySheet, featureText, sheetFromCreature, type Sheet } from '../web/src/lib/sheet'
+import { emptySheet, featureText, sheetFromCreature, sheetOf, type Sheet } from '../web/src/lib/sheet'
+import { creatureToStatBlock } from '../web/src/lib/open5e'
 
 let failed = 0
 const check = (name: string, ok: boolean, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${extra}`); if (!ok) failed++ }
@@ -58,6 +59,17 @@ check('an Open5e creature is a sheet', creatureSheet(entry({ size: { name: 'Smal
 const hb = creatureSheet(entry({ sheet: { ...emptySheet('5e'), name: '' } }, 'coast'))
 check('a homebrew creature brings its sheet, named after the entry', hb?.name === 'Adult Red Dragon')
 check('anything but a creature gives no sheet', creatureSheet({ ...entry({}), category: 'spell' }) === null)
+
+// the old text form keeps a spell list under its entry, and reads back as the same entry
+const lich = entry({
+  traits: [{ name: 'Spellcasting', desc: 'The lich has these wizard spells prepared:\n\n* Cantrips (at will): mage hand, light\n* 1st level (4 slots): shield' }, { name: 'Turn Resistance', desc: 'Advantage against\nturning.' }],
+  actions: [{ name: 'Rend', action_type: 'ACTION', desc: 'Melee Attack Roll: +14, reach 10 ft. 13 (1d10 + 8) Slashing damage.', attacks: [{}] }],
+})
+const form = creatureToStatBlock(lich).data
+check('the text form keeps list lines under their entry', form.traits === '***Spellcasting.*** The lich has these wizard spells prepared:\n- Cantrips (at will): mage hand, light\n- 1st level (4 slots): shield\n***Turn Resistance.*** Advantage against turning.', JSON.stringify(form.traits))
+check('the text form puts "Hit:" back too', form.actions === '***Rend.*** Melee Attack Roll: +14, reach 10 ft. Hit: 13 (1d10 + 8) Slashing damage.', JSON.stringify(form.actions))
+const back = sheetOf({ data: { main: { template: '5e-monster', data: form } } })!
+check('read back, the list stays with its entry', back.features.traits.length === 2 && back.features.traits[0].text.endsWith('\n- 1st level (4 slots): shield'), JSON.stringify(back.features.traits))
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed')
 process.exit(failed ? 1 : 0)

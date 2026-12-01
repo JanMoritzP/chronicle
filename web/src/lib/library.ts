@@ -130,11 +130,11 @@ export function searchLibrary(index: LibraryIndex | null, q: string, category: L
 export const fitsRules = (row: LibraryRow, ruleset: string) => row[3] !== (ruleset === '5e-2024' ? 'srd-2014' : 'srd-2024')
 
 const nameKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
-/** The categories the library keeps in both SRD editions besides classes: a 2014 world gets its own copy. */
-const BOTH_EDITIONS = new Set(['creature', 'spell'])
+/** The categories the library keeps in both SRD editions besides classes, so a 2014 world gets its own copy (as in server/src/library.ts). */
+const BOTH_EDITIONS = new Set(['creature', 'spell', 'species', 'background', 'feat', 'condition'])
 
 /**
- * For pickers of creatures and spells: the copy of the rules' own edition when the library has both, else whichever it has
+ * For pickers of creatures, spells, species, backgrounds, feats and conditions: the copy of the rules' own edition when the library has both, else whichever it has
  * (a library downloaded before both editions were kept has only the 2024 ones).
  */
 export function editionFilter(index: LibraryIndex | null, ruleset: string): (row: LibraryRow) => boolean {

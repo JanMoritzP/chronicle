@@ -152,6 +152,9 @@ areas:
       - id: pages.article
         name: "Contents, connections rail and cover on wide screens"
         files: [web/src/components/PageArticle.tsx, web/src/components/PageView.tsx]
+      - id: pages.print
+        name: "Print a page (or save it as PDF): the page alone, on white, its stat block and sheet whole"
+        files: [web/src/components/PageView.tsx, web/src/styles.css]
       - id: pages.trash
         name: "Trash and restore"
         files: [web/src/components/Views.tsx]
