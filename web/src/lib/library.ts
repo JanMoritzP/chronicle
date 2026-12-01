@@ -130,12 +130,27 @@ export function searchLibrary(index: LibraryIndex | null, q: string, category: L
 export const fitsRules = (row: LibraryRow, ruleset: string) => row[3] !== (ruleset === '5e-2024' ? 'srd-2014' : 'srd-2024')
 
 const nameKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+/** The categories the library keeps in both SRD editions besides classes: a 2014 world gets its own copy. */
+const BOTH_EDITIONS = new Set(['creature', 'spell'])
+
 /**
- * For pickers of creatures: the copy of the rules' own edition when the library has both, else whichever it has (a library
- * downloaded before both editions of creatures were kept has only the 2024 ones).
+ * For pickers of creatures and spells: the copy of the rules' own edition when the library has both, else whichever it has
+ * (a library downloaded before both editions were kept has only the 2024 ones).
  */
-export function creatureFilter(index: LibraryIndex | null, ruleset: string): (row: LibraryRow) => boolean {
+export function editionFilter(index: LibraryIndex | null, ruleset: string): (row: LibraryRow) => boolean {
   const own = ruleset === '5e-2024' ? 'srd-2024' : 'srd-2014'
-  const ownNames = new Set((index?.rows ?? []).filter((r) => r[1] === 'creature' && r[3] === own).map((r) => nameKey(r[2])))
-  return (row) => row[1] !== 'creature' || fitsRules(row, ruleset) || !ownNames.has(nameKey(row[2]))
+  const ownNames = new Set((index?.rows ?? []).filter((r) => BOTH_EDITIONS.has(r[1]) && r[3] === own).map((r) => `${r[1]}:${nameKey(r[2])}`))
+  return (row) => !BOTH_EDITIONS.has(row[1]) || fitsRules(row, ruleset) || !ownNames.has(`${row[1]}:${nameKey(row[2])}`)
+}
+
+/** Of several copies of the same thing (by name), the one of the rules' edition ('5e-2014' or '5e-2024' in `system`), else the first. */
+export function preferEdition<T extends { name: string; system: string }>(list: T[], ruleset: string): T[] {
+  const own = ruleset === '5e-2024' ? '5e-2024' : '5e-2014'
+  const byName = new Map<string, T>()
+  for (const x of list) {
+    const k = nameKey(x.name)
+    const had = byName.get(k)
+    if (!had || (had.system !== own && x.system === own)) byName.set(k, x)
+  }
+  return list.filter((x) => byName.get(nameKey(x.name)) === x)
 }

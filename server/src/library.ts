@@ -238,10 +238,10 @@ const SRD_EDITION: Record<string, string> = { 'srd-2014': '2014', 'srd-2024': '2
 function identity(category: CategoryId, d: any): string {
   // the same rule name appears in several sections, so the section (without its book prefix) belongs to the identity
   const parent = category === 'class' ? d.subclass_of?.name : category === 'species' ? d.subspecies_of : category === 'rule' ? String(d.ruleset ?? '').replace(/^[^_]+_/, '') : ''
-  // the 2014 and 2024 classes differ level by level, so a 2014 character's level up needs the 2014 copy too. A creature's
-  // stat block differs as much, so the 2014 SRD keeps its own monsters; every other book's copy still competes with the 2024 one
+  // the 2014 and 2024 classes differ level by level, so a 2014 character's level up needs the 2014 copy too. Creatures and
+  // spells differ as much, so the 2014 SRD keeps its own; every other book's copy still competes with the 2024 one
   const source = typeof d.document === 'string' ? d.document : d.document?.key
-  const edition = (category === 'class' && SRD_EDITION[source]) || (category === 'creature' && source === 'srd-2014') ? `:${SRD_EDITION[source]}` : ''
+  const edition = (category === 'class' && SRD_EDITION[source]) || ((category === 'creature' || category === 'spell') && source === 'srd-2014') ? `:${SRD_EDITION[source]}` : ''
   return `${category}:${norm(d.name ?? '')}:${norm(String(parent ?? ''))}${edition}`
 }
 

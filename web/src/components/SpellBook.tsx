@@ -4,7 +4,7 @@ import { api } from '../api'
 import { alertDialog } from '../lib/dialog'
 import { loadHomebrew, type HomebrewOption } from '../lib/homebrew'
 import { open5eColumns, type ClassInfos, type Column } from '../lib/levelup'
-import { useLibrary } from '../lib/library'
+import { editionFilter, preferEdition, useLibrary } from '../lib/library'
 import type { Sheet, SpellEntry } from '../lib/sheet'
 import { levelFromSub, newSpell, spellCounts, spellRules, spellsFromText, spellsOf, type ClassSpellRules } from '../lib/spells'
 import { useStore } from '../store'
@@ -82,7 +82,8 @@ function SpellPicker({ sheet, rules, setList, onClose }: { sheet: Sheet; rules: 
   useEffect(() => {
     setAll(null)
     let live = true
-    api.librarySpells(cls).then((s) => live && setAll(s)).catch((e) => { if (live) { setAll([]); alertDialog(e.message) } })
+    // the library has a 2014 and a 2024 copy of many spells: the one of the character's rules
+    api.librarySpells(cls).then((s) => live && setAll(preferEdition(s, sheet.ruleset))).catch((e) => { if (live) { setAll([]); alertDialog(e.message) } })
     return () => { live = false }
   }, [cls])
   useEffect(() => { search.current?.focus() }, [])
@@ -148,7 +149,8 @@ export function SpellBook({ sheet, edit, canSet, act }: { sheet: Sheet; edit: bo
   const change = (s: SpellEntry, patch: Partial<SpellEntry>) => setList(list.map((x) => (x === s ? { ...x, ...patch } : x)))
   /** A spell from the library by name, for the level of a line of the old text. */
   const lookup = (name: string) => {
-    const row = index?.rows.find((r) => r[1] === 'spell' && key(r[2]) === key(name))
+    const fits = editionFilter(index, sheet.ruleset)
+    const row = index?.rows.find((r) => r[1] === 'spell' && key(r[2]) === key(name) && fits(r))
     const level = row ? levelFromSub(row[4]) : null
     return row && level != null ? { level, key: row[0] } : null
   }
@@ -191,7 +193,7 @@ export function SpellBook({ sheet, edit, canSet, act }: { sheet: Sheet; edit: bo
       {canSet && (
         <div className="spell-actions">
           {rules.length > 0 && <button className="btn sm" onClick={() => setPicking(true)}><BookOpen size={13} style={{ verticalAlign: -2 }} /> Class spells</button>}
-          {edit && <LibraryInput value={adding} onChange={setAdding} label="Add a spell" placeholder="Add any spell: Fire Bolt, Shield" categories={['spell']} onAdd={(p) => {
+          {edit && <LibraryInput value={adding} onChange={setAdding} label="Add a spell" placeholder="Add any spell: Fire Bolt, Shield" categories={['spell']} filter={editionFilter(index, sheet.ruleset)} onAdd={(p) => {
             const level = Number(p.entry?.data?.level ?? NaN)
             if (!Number.isInteger(level)) { act({ spells: `${sheet.spells ? `${sheet.spells}\n` : ''}${p.name}` }); return }
             if (list.some((x) => same(x, { name: p.name, key: p.entry?.key }))) return

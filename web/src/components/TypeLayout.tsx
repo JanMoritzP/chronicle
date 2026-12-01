@@ -7,7 +7,7 @@ import type { Block, BoxZone, Layout } from '../lib/pageTypes'
 import { api } from '../api'
 import { creatureSheet } from '../lib/creature'
 import { alertDialog } from '../lib/dialog'
-import { creatureFilter, useLibrary } from '../lib/library'
+import { editionFilter, useLibrary } from '../lib/library'
 import { emptySheet, sheetOf, type Sheet } from '../lib/sheet'
 import { LibraryInput, type Picked } from './LibraryInput'
 import { LibraryField, refsOf } from './LibraryField'
@@ -118,7 +118,7 @@ function CreatureStart({ name, ruleset, create, textForm }: { name: string; rule
       <div className="sb-sub">No stat block yet</div>
       <hr className="sb-rule" />
       <LibraryInput className="sv-text sv-fill" value={q} onChange={setQ} label="Start from a library creature" placeholder="Start from a creature: goblin, adult red dragon"
-        categories={['creature']} filter={creatureFilter(index, ruleset)} onAdd={(p) => { start(p).catch((e) => alertDialog(e.message)) }} />
+        categories={['creature']} filter={editionFilter(index, ruleset)} onAdd={(p) => { start(p).catch((e) => alertDialog(e.message)) }} />
       <p className="muted">Everything it has can be changed afterwards. Or start from nothing:</p>
       <div className="sb-toolbar" style={{ justifyContent: 'flex-start' }}>
         <button className="btn sm primary" onClick={() => create({ ...emptySheet(ruleset), name })}>Empty stat block</button>

@@ -1,6 +1,7 @@
 // npx esbuild scripts/test-spells.ts --bundle --platform=node --outfile=<tmp>/test-spells.js && node <tmp>/test-spells.js
 import { levelFromSub, newSpell, spellCounts, spellRules, spellsFromText, spellsOf } from '../web/src/lib/spells'
 import { emptyCharacter, type Sheet } from '../web/src/lib/sheet'
+import { editionFilter, preferEdition } from '../web/src/lib/library'
 
 let failed = 0
 const check = (name: string, ok: boolean, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${extra}`); if (!ok) failed++ }
@@ -61,6 +62,20 @@ check('prepared lines are prepared, with their level from the library', t.list.f
 check('what has no level stays in the text', t.rest === 'Prepared: Homebrew Glow\nAsk the GM about the relic', JSON.stringify(t.rest))
 check('the list is sorted by level, then name', t.list[0].level === 0 && t.list.at(-1)!.level === 1 && t.list[0].name === 'Guidance')
 check('a spell named twice is listed once', spellsFromText('Level 1: Shield\nLevel 1: Shield', lookup).list.length === 1)
+
+// both editions in the library: a 2014 character gets the 2014 copy, a 2024 one the 2024 copy, and an older library what it has
+const copies = [{ name: 'Fireball', system: '5e-2024', key: 'a' }, { name: 'Fireball', system: '5e-2014', key: 'b' }, { name: 'Shield', system: '5e-2024', key: 'c' }, { name: 'Glimmer', system: '', key: 'd' }]
+check('the copy of the 2014 rules for a 2014 character', preferEdition(copies, '5e').map((x) => x.key).join() === 'b,c,d', preferEdition(copies, '5e').map((x) => x.key).join())
+check('the copy of the 2024 rules for a 2024 character', preferEdition(copies, '5e-2024').map((x) => x.key).join() === 'a,c,d')
+const index = { version: 1, sources: {}, rows: [
+  ['spell:srd-2024_fireball', 'spell', 'Fireball', 'srd-2024', ''], ['spell:srd_fireball', 'spell', 'Fireball', 'srd-2014', ''],
+  ['spell:srd-2024_shield', 'spell', 'Shield', 'srd-2024', ''], ['creature:srd_goblin', 'creature', 'Goblin', 'srd-2014', ''], ['creature:srd-2024_goblin', 'creature', 'Goblin', 'srd-2024', ''],
+  ['class:srd-2024_wizard', 'class', 'Wizard', 'srd-2024', ''],
+] } as any
+const left = index.rows.filter(editionFilter(index, '5e')).map((r: string[]) => r[0])
+check('pickers of a 2014 sheet hide the 2024 copy when there is a 2014 one', !left.includes('spell:srd-2024_fireball') && left.includes('spell:srd_fireball') && !left.includes('creature:srd-2024_goblin'), JSON.stringify(left))
+check('but keep a 2024 entry the library has no 2014 copy of, and leave other categories alone', left.includes('spell:srd-2024_shield') && left.includes('class:srd-2024_wizard'))
+check('pickers of a 2024 sheet hide the 2014 copies', !index.rows.filter(editionFilter(index, '5e-2024')).some((r: string[]) => r[3] === 'srd-2014'))
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed')
 process.exit(failed ? 1 : 0)

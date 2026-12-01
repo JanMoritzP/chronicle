@@ -3,12 +3,12 @@ import { BookOpen, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Fragment, useState, type ReactNode } from 'react'
 import { creatureSheet, legendaryIntro, weaponAction } from '../lib/creature'
 import { confirmDialog } from '../lib/dialog'
-import { creatureFilter, useLibrary } from '../lib/library'
+import { editionFilter, useLibrary } from '../lib/library'
 import { ABILITIES, FEATURE_GROUPS, SENSES, SPEED_MODES, abilityMod, crFromText, crText, passivePerception, profBonus, signed, speedText, wholeSheetPatch, type Ability, type Feature, type FeatureGroup, type Sheet } from '../lib/sheet'
 import { xpOfCr } from '../tabletop/encounter'
 import { Select } from './Select'
 import { LibraryInput, type Picked } from './LibraryInput'
-import type { LibraryCategory } from '../types'
+import type { LibraryCategory, LibraryRow } from '../types'
 import { EntryLink, ListLinks, SheetLinksHost } from './SheetLinks'
 import { makeLinker, useAutoLinks, type Linker } from './useAutoLinks'
 
@@ -95,7 +95,7 @@ function FeatureBody({ f, lk }: { f: Feature; lk?: Linker }) {
  * With `categories`, the name suggests entries of the library (a weapon, a spell, a feat) so that the sheet links it;
  * `onPicked` hears which entry was chosen, to fill in more than the name.
  */
-export function FeatureEditor({ group, list, set, categories, onPicked }: { group: FeatureGroup; list: Feature[]; set: (next: Feature[]) => void; categories?: LibraryCategory[]; onPicked?: (f: Feature, p: Picked) => Feature }) {
+export function FeatureEditor({ group, list, set, categories, onPicked, filter }: { group: FeatureGroup; list: Feature[]; set: (next: Feature[]) => void; categories?: LibraryCategory[]; onPicked?: (f: Feature, p: Picked) => Feature; filter?: (row: LibraryRow) => boolean }) {
   const change = (i: number, p: Partial<Feature>) => set(list.map((f, j) => (j === i ? { ...f, ...p } : f)))
   return (
     <div className="sv-features">
@@ -103,7 +103,7 @@ export function FeatureEditor({ group, list, set, categories, onPicked }: { grou
         <div key={i} className="sv-feature">
           <div className="sv-feature-head">
             {categories
-              ? <LibraryInput className="sv-text sv-fname" value={f.name} label={`Name of ${GROUP_TITLE[group].toLowerCase()} ${i + 1}`} placeholder="Name" categories={categories} onChange={(v) => change(i, { name: v })}
+              ? <LibraryInput className="sv-text sv-fname" value={f.name} label={`Name of ${GROUP_TITLE[group].toLowerCase()} ${i + 1}`} placeholder="Name" categories={categories} filter={filter} onChange={(v) => change(i, { name: v })}
                   onPick={onPicked ? (p) => set(list.map((x, j) => (j === i ? onPicked({ ...x, name: p.name }, p) : x))) : undefined} />
               : <Txt className="sv-fname" value={f.name} label={`Name of ${GROUP_TITLE[group].toLowerCase()} ${i + 1}`} placeholder="Name" onChange={(v) => change(i, { name: v })} />}
             <Select className="sv-usage" title="How often" value={f.usage?.type ?? ''} onChange={(t) => {
@@ -178,7 +178,7 @@ function CreatureSheet({ sheet, set, libraryLinks }: { sheet: Sheet; set?: (patc
         <div className="sv-tools">
           {edit && (
             <LibraryInput className="sv-text sv-fill" value={filling} onChange={setFilling} label="Fill from a library creature" placeholder="Fill from a library creature: goblin, adult red dragon"
-              categories={['creature']} filter={creatureFilter(index, sheet.ruleset)} onAdd={(p) => { fill(p).catch(() => {}) }} />
+              categories={['creature']} filter={editionFilter(index, sheet.ruleset)} onAdd={(p) => { fill(p).catch(() => {}) }} />
           )}
           <button className="btn sm" onClick={() => setEditing(!edit)}>{edit ? 'Done' : <><Pencil size={12} style={{ verticalAlign: -1 }} /> Edit stat block</>}</button>
         </div>
@@ -287,7 +287,7 @@ function CreatureSheet({ sheet, set, libraryLinks }: { sheet: Sheet; set?: (patc
             {(g !== 'traits' || edit || modern) && <h4>{GROUP_TITLE[g]}</h4>}
             {g === 'legendary' && edit && <label className="sv-mini">Actions a round<Num label="Legendary actions a round" value={sheet.legendaryUses ?? 3} min={1} max={9} width={44} onChange={(n) => set!({ legendaryUses: n && n !== 3 ? n : null })} /></label>}
             {edit
-              ? <FeatureEditor group={g} list={list} set={(next) => set!({ [`features.${g}`]: next })} categories={FEATURE_CATEGORIES[g]} onPicked={picked} />
+              ? <FeatureEditor group={g} list={list} set={(next) => set!({ [`features.${g}`]: next })} categories={FEATURE_CATEGORIES[g]} filter={editionFilter(index, sheet.ruleset)} onPicked={picked} />
               : <div className="sb-rich">
                   {g === 'legendary' && legendary.length > 0 && !legendary.some((f) => !f.text.trim()) && <p className="sb-intro">{legendaryIntro(sheet)}</p>}
                   {list.map((f, i) => <FeatureBody key={i} f={f} lk={lk} />)}
