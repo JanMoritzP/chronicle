@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.91.0 (2026-12-01)
+
+### Features
+- every theme now has an atmosphere: dust in a sunbeam on Parchment and Linen, falling leaves on Sage, sea mist on Tide, petals on Rosewood, blooming ink on Ink, fireflies on Forest and rain on Slate, each with its own surface texture (Appearance can still or turn it off)
+
 ## 0.90.0 (2026-12-01)
 
 ### Features
