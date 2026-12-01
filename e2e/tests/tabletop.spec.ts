@@ -936,7 +936,7 @@ test('a Universal VTT map becomes a scene with walls, doors and lights, and a sc
   await openTable(app)
   await makeScene(app, 'Start')
   await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
-  const png = makePng(40, 40, [90, 120, 60])
+  const png = makePng(40, 40)
   const file = {
     format: 0.3,
     resolution: { map_origin: { x: 0, y: 0 }, map_size: { x: 20, y: 12 }, pixels_per_grid: 70 },
@@ -998,7 +998,9 @@ test('the jukebox: the GM adds a sound file and plays it for everyone, who can t
   const { page: player } = await as('editor', world.id)
   await player.goto('/')
   await openTable(player)
-  const wav = Buffer.concat([Buffer.from('RIFF'), Buffer.from([36, 0, 0, 0]), Buffer.from('WAVEfmt '), Buffer.from([16, 0, 0, 0, 1, 0, 1, 0, 64, 31, 0, 0, 64, 31, 0, 0, 1, 0, 8, 0]), Buffer.from('data'), Buffer.from([0, 0, 0, 0])])
+  // half a second of silence (8 kHz, 8 bit): a looping track with no samples at all keeps the browser restarting it and starves the page
+  const samples = 4000
+  const wav = Buffer.concat([Buffer.from('RIFF'), Buffer.from([(36 + samples) & 255, (36 + samples) >> 8, 0, 0]), Buffer.from('WAVEfmt '), Buffer.from([16, 0, 0, 0, 1, 0, 1, 0, 64, 31, 0, 0, 64, 31, 0, 0, 1, 0, 8, 0]), Buffer.from('data'), Buffer.from([samples & 255, samples >> 8, 0, 0]), Buffer.alloc(samples, 128)])
   await app.locator('.tt-tabs').getByRole('button', { name: 'Tables and decks' }).click()
   const chooser = app.waitForEvent('filechooser')
   await app.getByRole('button', { name: 'Add a sound file' }).click()

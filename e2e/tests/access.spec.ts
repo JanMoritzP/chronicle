@@ -14,12 +14,14 @@ test('a player reads a page without its secrets', { tag: '@feature:access.secret
   await grantAccess(world.id, 'editor')
   await app.reload()
   await openPage(app, 'The duke')
-  await expect(app.getByText('He leads the cult.')).toBeVisible()
+  await expect(app.getByRole('main').getByText('He leads the cult.')).toBeVisible()
   const { page } = await as('editor', world.id)
   await page.goto('/')
   await openPage(page, 'The duke')
-  await expect(page.getByText('A kind ruler.')).toBeVisible()
+  // in the page itself: the hover preview of the sidebar link can show the same words
+  await expect(page.getByRole('main').getByText('A kind ruler.')).toBeVisible()
   await expect(page.getByText('Parts of this page are for the GM')).toBeVisible()
+  // anywhere, the preview included
   await expect(page.getByText('He leads the cult.')).toHaveCount(0)
 })
 

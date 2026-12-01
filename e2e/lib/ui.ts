@@ -43,8 +43,16 @@ export async function slash(page: Page, query: string, expectLabel?: string | Re
 
 /** Put the caret on a new empty line at the end. A fresh page starts with a todo, and slash commands need a line start or a space before them. */
 export async function focusEnd(page: Page) {
+  // the editor is rebuilt once the page's shared text arrives; a cursor placed before that falls back to the start
+  const state = page.locator('.save-state').first()
+  if (await state.count()) await expect(state).not.toHaveAttribute('data-state', 'connecting')
   await editorOf(page).click()
-  await page.keyboard.press('Control+End')
+  // Ctrl+End can leave the cursor in front of the starter todo at the end of the page, so the editor itself puts it at the end
+  const moved = await editorOf(page).evaluate((el) => {
+    const editor = (el as HTMLElement & { editor?: { commands: { focus: (pos: 'end') => boolean } } }).editor
+    return editor ? editor.commands.focus('end') : false
+  })
+  if (!moved) await page.keyboard.press('Control+End')
   await page.keyboard.press('Enter')
 }
 
