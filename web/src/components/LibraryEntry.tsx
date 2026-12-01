@@ -7,7 +7,7 @@ import { entryText, statBlockFor, textBlocks } from '../lib/open5e'
 import { ReadOnlyDoc } from '../editor/Embed'
 import { docText } from '../lib/docText'
 import { hasRules } from '../lib/homebrew'
-import { sheetOf } from '../lib/sheet'
+import { sheetFromCreature, sheetOf } from '../lib/sheet'
 import type { HomebrewEntry, LibraryEntry } from '../types'
 import { RulesPanel } from './Homebrew'
 import { SheetView } from './SheetView'
@@ -35,7 +35,7 @@ function HomebrewBody({ entry, preview }: { entry: LibraryEntry; preview?: boole
     <>
       {d.sub && <p className="muted"><i>{d.sub}</i></p>}
       {d.portrait && <img src={d.portrait} alt="" style={{ maxWidth: 320, borderRadius: 10 }} />}
-      {stat && template && stat.data ? <StatBlockBody template={template} data={stat.data} libraryLinks /> : sheet && sheet.kind !== 'character' ? <SheetView sheet={sheet} libraryLinks /> : null}
+      {sheet && sheet.kind !== 'character' ? <SheetView sheet={sheet} libraryLinks /> : stat && template && stat.data ? <StatBlockBody template={template} data={stat.data} libraryLinks /> : null}
       {d.rules && hasRules(entry.category) && <RulesPanel category={entry.category} rules={d.rules} readOnly ruleset="5e" onSave={() => {}} />}
       {d.content?.type === 'doc' ? <div className="editor"><ReadOnlyDoc doc={d.content} /></div> : d.text ? <Markdownish text={d.text} /> : null}
       <p className="muted lib-credit">Homebrew from {credit}</p>
@@ -76,9 +76,10 @@ function Open5eBody({ entry }: { entry: LibraryEntry }) {
   // the names of other entries in the text link to them: once per section, never to the entry itself
   const self = { selfKey: entry.key, selfName: entry.name }
   const factLinker = makeLinker(links, self)
+  const creature = useMemo(() => (entry.category === 'creature' ? sheetFromCreature(entry) : null), [entry])
   return (
     <>
-      {sb && template ? <StatBlockBody template={template} data={sb.data} libraryLinks /> : (
+      {creature ? <SheetView sheet={creature} libraryLinks /> : sb && template ? <StatBlockBody template={template} data={sb.data} libraryLinks /> : (
         <>
           {t.subtitle && <p className="muted"><i>{t.subtitle}</i></p>}
           {t.facts.length > 0 && <dl className="lib-facts">{t.facts.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{richText(v, factLinker)}</dd></Fragment>)}</dl>}
@@ -114,9 +115,10 @@ function Open5ePreview({ entry }: { entry: LibraryEntry }) {
     }
     return { blocks: out, more: false }
   }, [t])
+  const creature = useMemo(() => (entry.category === 'creature' ? sheetFromCreature(entry) : null), [entry])
   return (
     <>
-      {sb && template ? <StatBlockBody template={template} data={sb.data} libraryLinks /> : (
+      {creature ? <SheetView sheet={creature} libraryLinks /> : sb && template ? <StatBlockBody template={template} data={sb.data} libraryLinks /> : (
         <>
           <h4>{entry.name}</h4>
           {t.subtitle && <div className="muted"><i>{t.subtitle}</i></div>}

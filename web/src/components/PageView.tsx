@@ -323,6 +323,11 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
     schedule({ propsPatch: { sheet: props.sheet ? patch : { ...wholeSheetPatch(base), ...patch } } }, 500)
   }
   const system = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.settings?.system ?? '5e')
+  /** A first creature sheet: from the library, or empty. */
+  const addCreatureSheet = (sheet: Sheet) => {
+    setProps({ ...props, sheet })
+    schedule({ propsPatch: { sheet: wholeSheetPatch(sheet) } }, 200)
+  }
   const addPf2eSheet = () => {
     const sheet = { ...emptyPf2eCreature(), name: title }
     setProps({ ...props, sheet })
@@ -396,7 +401,7 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
   const width = usePageWidth()
   const nextWidth = PAGE_WIDTHS[(PAGE_WIDTHS.findIndex((w) => w.id === width) + 1) % PAGE_WIDTHS.length]
   const hasSide = !!pageType && pageType.layout.columns !== 'single' && pageType.layout.side.length > 0
-  const blockProps = { data: typeData, readOnly, setValue: setTypeValue, pickImage, sheet: { value: sheetOf(props), set: setSheetFields, createPf2e: system === 'pf2e' ? addPf2eSheet : undefined } }
+  const blockProps = { data: typeData, readOnly, setValue: setTypeValue, pickImage, sheet: { value: sheetOf(props), set: setSheetFields, createPf2e: system === 'pf2e' ? addPf2eSheet : undefined, create: addCreatureSheet, name: title, ruleset: system === '5e-2024' ? '5e-2024' as const : '5e' as const } }
   const host: InfoboxHost | null = pageType ? {
     render: (zone) => {
       const blocks = pageType.layout[zone].filter((b) => b.type !== 'body')

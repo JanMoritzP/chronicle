@@ -59,7 +59,11 @@ test.describe('special pages', () => {
   test('a monster page has a stat block', { tag: '@feature:special-pages' }, async ({ app }) => {
     await app.getByTitle('New special page (person, monster, location…)').click()
     await app.locator('.menu').getByRole('button', { name: /Monster/ }).click()
-    await expect(app.locator('main')).toContainText(/Armor|AC|Hit Points|HP/)
+    // a new monster starts from the library or from an empty stat block, which opens as the form
+    await expect(app.getByRole('combobox', { name: 'Start from a library creature' })).toBeVisible()
+    await app.getByRole('button', { name: 'Empty stat block' }).click()
+    await expect(app.getByLabel('Armor class')).toBeVisible()
+    await expect(app.locator('main')).toContainText(/Armor Class/)
   })
 
   test('a location page', { tag: '@feature:special-pages' }, async ({ app }) => {
@@ -123,17 +127,24 @@ test.describe('creature sheet', () => {
     await makePage('Goblin', { props: { type: 'monster', sheet } })
     await app.reload()
     await openPage(app, 'Goblin')
+    // a creature with a stat block reads as one; the form opens on request
+    const block = app.locator('.tl-statblock .statblock')
+    await expect(block).toContainText('Armor Class15 (leather armor)')
+    await app.getByRole('button', { name: 'Edit stat block' }).click()
     await expect(app.getByLabel('Armor class')).toHaveValue('15')
     await expect(app.getByLabel('Strength')).toHaveValue('8')
     await app.getByLabel('Armor class').fill('17')
     await app.getByLabel('Strength').fill('18')
-    await app.getByRole('button', { name: /saves, skills and senses/ }).evaluate((el) => (el as HTMLElement).click())
+    await app.getByRole('button', { name: /saves, skills, senses/ }).evaluate((el) => (el as HTMLElement).click())
     await expect(app.getByLabel('Skills')).toHaveValue('Stealth +6')
     await app.getByRole('button', { name: 'Add a trait' }).click()
     await app.getByLabel('Name of traits 2').fill('Keen Ears')
     await app.waitForTimeout(1500)
     await app.reload()
     await openPage(app, 'Goblin')
+    await expect(block).toContainText('Armor Class17 (leather armor)')
+    await expect(block).toContainText('Keen Ears')
+    await app.getByRole('button', { name: 'Edit stat block' }).click()
     await expect(app.getByLabel('Armor class')).toHaveValue('17')
     await expect(app.getByLabel('Strength')).toHaveValue('18')
     await expect(app.getByLabel('Name of traits 2')).toHaveValue('Keen Ears')
@@ -143,6 +154,7 @@ test.describe('creature sheet', () => {
     await makePage('Old Orc', { props: { type: 'monster', data: { main: { template: '5e-monster', data: { name: 'Old Orc', ac: '13 (hide armor)', hp: '15 (2d8 + 6)', str: '16', actions: '***Greataxe.*** *Melee Weapon Attack:* +5 to hit. *Hit:* 9 (1d12 + 3) slashing damage.' } } } } })
     await app.reload()
     await openPage(app, 'Old Orc')
+    await app.getByRole('button', { name: 'Edit stat block' }).click()
     await expect(app.getByLabel('Hit points')).toHaveValue('15')
     await expect(app.getByLabel('Armor class')).toHaveValue('13')
     await expect(app.getByLabel('Text of Greataxe')).toHaveValue(/9 \(1d12 \+ 3\) slashing damage/)
@@ -150,6 +162,7 @@ test.describe('creature sheet', () => {
     await app.waitForTimeout(1500)
     await app.reload()
     await openPage(app, 'Old Orc')
+    await app.getByRole('button', { name: 'Edit stat block' }).click()
     await expect(app.getByLabel('Hit points')).toHaveValue('20')
     await expect(app.getByLabel('Armor class')).toHaveValue('13')
   })
@@ -238,15 +251,21 @@ test('a creature sheet takes legendary actions, recharges and uses per day', { t
   await makePage('Wyrm', { props: { type: 'monster', sheet } })
   await app.reload()
   await openPage(app, 'Wyrm')
-  await app.getByRole('combobox', { name: 'How often' }).first().click()
-  await app.getByRole('option', { name: 'Recharge' }).click()
+  await app.getByRole('button', { name: 'Edit stat block' }).click()
+  // the form may still redraw right after it opens and close a list: open it again until the pick goes through
+  await expect(async () => {
+    await app.getByRole('combobox', { name: 'How often' }).first().click()
+    await app.getByRole('option', { name: 'Recharge' }).click({ timeout: 1500 })
+  }).toPass()
   await app.getByLabel('Recharges on').fill('5')
   const adds = app.getByRole('button', { name: /^Add a/ })
   await adds.last().click()
   await app.getByLabel('Name of legendary actions 1').fill('Tail Attack')
   await app.getByLabel('Cost in actions').fill('2')
-  await app.getByRole('combobox', { name: 'How often' }).last().click()
-  await app.getByRole('option', { name: 'Per day' }).click()
+  await expect(async () => {
+    await app.getByRole('combobox', { name: 'How often' }).last().click()
+    await app.getByRole('option', { name: 'Per day' }).click({ timeout: 1500 })
+  }).toPass()
   await app.getByLabel('Times per day').fill('3')
   await app.getByLabel('Text of Tail Attack').fill('The wyrm lashes out.')
   await app.getByLabel('Challenge rating').fill('18')
@@ -408,5 +427,40 @@ test('spells are picked from the class list, counted by the rules and prepared f
   await box.click()
   await expect(box).toBeChecked()
   await expect(limits).toContainText('prepared 1 of 4')
+  await api.json('delete', `/api/library/collections/${lib.id}`)
+})
+
+test('a new monster starts from a creature of the library and reads as a stat block with its terms linked', { tag: '@feature:sheet.monster-library' }, async ({ app, api, makePage }) => {
+  // a homebrew creature, so the test does not need the Open5e download
+  const lib = await api.json<{ id: string }>('post', '/api/library/collections', { name: unique('Coast beasts') })
+  const name = unique('Brine stalker')
+  const sheet = {
+    v: 1, ruleset: '5e', name, size: 'Large', type: 'monstrosity', alignment: 'unaligned',
+    abilities: { str: 18, dex: 12, con: 16, int: 3, wis: 12, cha: 6 }, ac: { value: 14, note: 'natural armor' }, hp: { max: 52, formula: '7d10 + 14' },
+    speed: { walk: 30, swim: 40 }, saves: {}, skills: { stealth: 3 }, senses: { darkvision: 60 }, vulnerabilities: '', resistances: 'cold', immunities: '', conditionImmunities: '', languages: '', cr: 3, xp: 700,
+    features: { traits: [{ name: 'Amphibious', text: 'It can breathe air and water.' }], actions: [{ name: 'Bite', text: 'Melee Weapon Attack: +6 to hit.' }], bonus: [], reactions: [],
+      legendary: [{ name: 'Lunge', text: 'It moves 10 feet.' }] },
+    legendaryUses: 2,
+  }
+  await api.json('put', `/api/library/collections/${lib.id}/entries`, { entry: { category: 'creature', name, sheet } })
+  await makePage('The thing in the bay', { props: { type: 'monster' } })
+  await app.reload()
+  await openPage(app, 'The thing in the bay')
+  // a new monster offers a creature of the library, or an empty stat block
+  await expect(app.getByRole('button', { name: 'Empty stat block' })).toBeVisible()
+  const start = app.getByRole('combobox', { name: 'Start from a library creature' })
+  await start.fill(name.split(' ')[0])
+  await app.getByRole('listbox').getByRole('option', { name: new RegExp(name) }).dispatchEvent('mousedown')
+  const block = app.locator('.tl-statblock .statblock')
+  await expect(block).toContainText(name)
+  await expect(block).toContainText('Armor Class14 (natural armor)')
+  // the opening of legendary actions, which library data leaves out, with its own number
+  await expect(block).toContainText('can take 2 legendary actions')
+  await expect(app.getByRole('button', { name: 'Edit stat block' })).toBeVisible()
+  // what was taken is the page's own: it stays after a reload
+  await app.waitForTimeout(800)
+  await app.reload()
+  await openPage(app, 'The thing in the bay')
+  await expect(block).toContainText('Amphibious')
   await api.json('delete', `/api/library/collections/${lib.id}`)
 })

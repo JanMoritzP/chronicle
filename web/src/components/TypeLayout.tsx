@@ -4,7 +4,12 @@ import { StatBlockBody, StatBlockEditor } from '../editor/StatBlock'
 import { findTemplate, TEMPLATES } from '../editor/templates'
 import { useTemplates } from '../editor/useTemplates'
 import type { Block, BoxZone, Layout } from '../lib/pageTypes'
-import type { Sheet } from '../lib/sheet'
+import { api } from '../api'
+import { creatureSheet } from '../lib/creature'
+import { alertDialog } from '../lib/dialog'
+import { creatureFilter, useLibrary } from '../lib/library'
+import { emptySheet, sheetOf, type Sheet } from '../lib/sheet'
+import { LibraryInput, type Picked } from './LibraryInput'
 import { LibraryField, refsOf } from './LibraryField'
 import { Pf2eSheet } from './Pf2eSheet'
 import { SheetView, type SheetPatch } from './SheetView'
@@ -19,7 +24,15 @@ interface Props {
   pickImage: () => Promise<string | null>
   body: ReactNode
   /** The page's structured sheet; creature stat blocks draw and edit it instead of the old text form. */
-  sheet?: { value: Sheet | null; set: (patch: SheetPatch) => void; /** makes a Pathfinder 2e sheet for a page that has none, in a world that plays Pathfinder 2e */ createPf2e?: () => void }
+  sheet?: {
+    value: Sheet | null; set: (patch: SheetPatch) => void
+    /** makes a Pathfinder 2e sheet for a page that has none, in a world that plays Pathfinder 2e */
+    createPf2e?: () => void
+    /** stores a first creature sheet (from the library or empty) on a page that has none */
+    create?: (s: Sheet) => void
+    /** the page's title and the world's 5e edition, for an empty sheet */
+    name?: string; ruleset?: '5e' | '5e-2024'
+  }
   /** zones the page's text already shows as boxes: they are left out here */
   inText?: Set<BoxZone>
   /** puts a zone into the text as a box */
@@ -68,6 +81,9 @@ function StatBlockSlot({ b, value, readOnly, set, sheet }: { b: Extract<Block, {
       </div>
     )
   }
+  if (sheet?.create && !sheet.value && !sheet.createPf2e && !readOnly && !textForm && template.id.startsWith('5e-monster')) {
+    return <div className="tl-statblock"><CreatureStart name={sheet.name ?? ''} ruleset={sheet.ruleset ?? '5e'} create={sheet.create} textForm={() => setTextForm(true)} /></div>
+  }
   if (sheet?.value && template.id.startsWith('5e-monster') && !textForm) {
     return (
       <div className="tl-statblock">
@@ -81,6 +97,33 @@ function StatBlockSlot({ b, value, readOnly, set, sheet }: { b: Extract<Block, {
       {readOnly
         ? <StatBlockBody template={template} data={data} />
         : <StatBlockEditor template={template} data={data} onChange={(k, v, extra) => set({ template: template.id, data: { ...data, [k]: v, ...extra } })} onTemplate={(id) => set({ template: id, data })} />}
+    </div>
+  )
+}
+
+/** A Monster page without a stat block yet: a creature of the library (or a monster page of the world) to start from, or an empty one. */
+function CreatureStart({ name, ruleset, create, textForm }: { name: string; ruleset: '5e' | '5e-2024'; create: (s: Sheet) => void; textForm: () => void }) {
+  const [q, setQ] = useState('')
+  const index = useLibrary((s) => s.index)
+  const start = async (p: Picked) => {
+    if (p.entry) { const s = creatureSheet(p.entry); if (s) create(s); return }
+    if (p.pageId) {
+      const s = sheetOf((await api.getPage(p.pageId)).props)
+      if (s && s.kind !== 'character') create(s)
+    }
+  }
+  return (
+    <div className="statblock sb-classic sb-font-serif sv sv-start">
+      <div className="sb-name">{name || 'New creature'}</div>
+      <div className="sb-sub">No stat block yet</div>
+      <hr className="sb-rule" />
+      <LibraryInput className="sv-text sv-fill" value={q} onChange={setQ} label="Start from a library creature" placeholder="Start from a creature: goblin, adult red dragon"
+        categories={['creature']} filter={creatureFilter(index, ruleset)} onAdd={(p) => { start(p).catch((e) => alertDialog(e.message)) }} />
+      <p className="muted">Everything it has can be changed afterwards. Or start from nothing:</p>
+      <div className="sb-toolbar" style={{ justifyContent: 'flex-start' }}>
+        <button className="btn sm primary" onClick={() => create({ ...emptySheet(ruleset), name })}>Empty stat block</button>
+        <button className="btn sm ghost" onClick={textForm}>Use the text form</button>
+      </div>
     </div>
   )
 }

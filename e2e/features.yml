@@ -494,6 +494,9 @@ areas:
       - id: sheet.spell-lists
         name: "Spells picked from the class list, counted as known or prepared, and prepared for the day"
         files: [web/src/components/SpellBook.tsx, web/src/lib/spells.ts, server/src/library.ts]
+      - id: sheet.monster-library
+        name: "A monster starts from a creature of the library and reads as a stat block, its terms linked"
+        files: [web/src/components/SheetView.tsx, web/src/components/TypeLayout.tsx, web/src/lib/creature.ts]
       - id: sheet.edit-more
         name: "A creature sheet takes legendary actions, recharges and uses per day"
         files: [web/src/components/SheetView.tsx]

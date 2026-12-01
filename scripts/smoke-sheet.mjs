@@ -115,6 +115,14 @@ r = await call('PATCH', `/api/pages/${heroId}`, { propsPatch: { sheet: { 'profs'
 check('an unknown ability is refused', r.status === 400)
 r = await call('PATCH', `/api/pages/${heroId}`, { propsPatch: { sheet: { 'inventory': Array.from({ length: 201 }, () => ({ name: 'x', qty: 1, equipped: false, note: '' })) } } })
 check('an endless inventory is refused', r.status === 400)
+// a creature's habitat and its legendary actions a round
+r = await call('PATCH', `/api/pages/${id}`, { propsPatch: { sheet: { habitat: 'Hills, Mountain', legendaryUses: 4 } } })
+check('habitat and legendary actions a round are saved', r.status === 200)
+r = await call('GET', `/api/pages/${id}`)
+check('and kept', r.data.props.sheet.habitat === 'Hills, Mountain' && r.data.props.sheet.legendaryUses === 4)
+r = await call('PATCH', `/api/pages/${id}`, { propsPatch: { sheet: { legendaryUses: 12 } } })
+check('more than nine legendary actions a round is refused', r.status === 400)
+
 // the spell list
 r = await call('PATCH', `/api/pages/${heroId}`, { propsPatch: { sheet: { spellList: [{ name: 'Fire Bolt', level: 0, key: 'spell:srd_fire-bolt' }, { name: 'Shield', level: 1, prepared: true }, { name: 'Bless', level: 1, class: 'Cleric', always: true }] } } })
 check('a spell list is saved', r.status === 200)

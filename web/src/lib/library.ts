@@ -128,3 +128,14 @@ export function searchLibrary(index: LibraryIndex | null, q: string, category: L
 
 /** False for an entry of the other edition of the System Reference Document than the sheet plays by (the 2014 Fighter on a 2024 sheet). */
 export const fitsRules = (row: LibraryRow, ruleset: string) => row[3] !== (ruleset === '5e-2024' ? 'srd-2014' : 'srd-2024')
+
+const nameKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+/**
+ * For pickers of creatures: the copy of the rules' own edition when the library has both, else whichever it has (a library
+ * downloaded before both editions of creatures were kept has only the 2024 ones).
+ */
+export function creatureFilter(index: LibraryIndex | null, ruleset: string): (row: LibraryRow) => boolean {
+  const own = ruleset === '5e-2024' ? 'srd-2024' : 'srd-2014'
+  const ownNames = new Set((index?.rows ?? []).filter((r) => r[1] === 'creature' && r[3] === own).map((r) => nameKey(r[2])))
+  return (row) => row[1] !== 'creature' || fitsRules(row, ruleset) || !ownNames.has(nameKey(row[2]))
+}

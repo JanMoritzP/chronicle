@@ -8,6 +8,8 @@ import { sliceSection } from '../lib/linkSearch'
 import { useStore } from '../store'
 import type { FullPage, LibraryEntry } from '../types'
 import { EntryPreview } from './LibraryEntry'
+import { sheetOf } from '../lib/sheet'
+import { SheetView } from './SheetView'
 
 function firstParagraph(doc: any): string {
   for (const n of doc?.content ?? []) {
@@ -32,8 +34,11 @@ function findNode(doc: any, type: string): any | null {
   return null
 }
 
-/** Statblock → show it (plus portrait if any). Portrait only → portrait. Neither → first paragraph. */
+/** A creature sheet → its stat block. A stat block in the text → it (plus portrait if any). Portrait only → portrait. Neither → first paragraph. */
 export function PreviewBody({ page, anchor }: { page: FullPage; anchor?: string | null }) {
+  // a creature page shows its stat block, unless the link is to a section of its text
+  const creature = !anchor ? sheetOf(page.props) : null
+  if (creature && creature.kind !== 'character' && !creature.pf2e) return <SheetView sheet={creature} />
   const doc = sliceSection(page.content, anchor)
   const stat = findNode(doc, 'statblock')
   const image = page.props?.portrait ?? findNode(doc, 'image')?.attrs?.src ?? null

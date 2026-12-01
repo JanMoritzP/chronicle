@@ -137,6 +137,10 @@ export interface Sheet extends CharacterPart {
   conditionImmunities: string
   languages: string
   cr?: number
+  /** legendary actions a round, 3 when not set */
+  legendaryUses?: number
+  /** where it lives ("Hills, Mountain"), as the library says */
+  habitat?: string
   xp?: number
   features: Record<FeatureGroup, Feature[]>
 }
@@ -326,6 +330,25 @@ export const speedText = (s: Sheet) => {
 // ---------- from the library ----------
 
 const clean = (s: unknown) => String(s ?? '').replace(/\s*\r?\n\s*/g, ' ').trim()
+/**
+ * The text of a trait or an action. Lines wrapped in the source are joined, but paragraphs and list items keep their line
+ * (a spell list: "- **At Will:** Command, Detect Magic"), so the sheet can show them as a list.
+ */
+export function featureText(s: unknown): string {
+  const out: string[] = []
+  let blank = false
+  for (const raw of String(s ?? '').replace(/\r\n?/g, '\n').split('\n')) {
+    const line = raw.replace(/\s+/g, ' ').trim()
+    if (!line) { blank = true; continue }
+    const item = /^[-*•]\s/.test(line)
+    if (out.length && !item && !blank) out[out.length - 1] += ` ${line}`
+    else out.push(item ? `- ${line.replace(/^[-*•]\s+/, '')}` : line)
+    blank = false
+  }
+  return out.join('\n')
+}
+/** The 2024 attacks of the library leave out "Hit:" before the damage ("reach 10 ft. 13 (1d10 + 8) Slashing damage"); it is put back. */
+export const hitFix = (text: string) => text.replace(/^((?:Melee|Ranged|Melee or Ranged) Attack Roll: [+\-−]?\d+, [^.]*?(?:ft|feet)\.)\s+(?=\d+ \()/, '$1 Hit: ')
 const named = (list: any[]) => (list ?? []).map((x) => String(x.name ?? x).toLowerCase()).join(', ')
 const resist = (r: any, key: string) => r?.[`${key}_display`] || named(r?.[key])
 
@@ -343,7 +366,8 @@ function featuresOf(list: any[], type: string): Feature[] {
     .filter((a) => a.action_type === type)
     .sort((a, b) => (a.order_in_statblock ?? 0) - (b.order_in_statblock ?? 0))
     .map((a) => {
-      const f: Feature = { name: clean(a.name), text: clean(a.desc) }
+      const text = featureText(a.desc)
+      const f: Feature = { name: clean(a.name), text: Array.isArray(a.attacks) && a.attacks.length ? hitFix(text) : text }
       const usage = usageOf(a)
       if (usage) f.usage = usage
       if (type === 'LEGENDARY_ACTION' && a.legendary_action_cost > 1) f.cost = Number(a.legendary_action_cost)
@@ -386,7 +410,9 @@ export function sheetFromCreature(e: LibraryEntry): Sheet {
   const cr = Number(d.challenge_rating)
   if (Number.isFinite(cr)) s.cr = cr
   if (d.experience_points != null) s.xp = Number(d.experience_points)
-  s.features.traits = (d.traits ?? []).map((t: any) => ({ name: clean(t.name), text: clean(t.desc) }))
+  s.features.traits = (d.traits ?? []).map((t: any) => ({ name: clean(t.name), text: featureText(t.desc) }))
+  const habitat = (Array.isArray(d.environments) ? d.environments : []).map((x: any) => clean(x?.name ?? x)).filter(Boolean)
+  if (habitat.length) s.habitat = habitat.join(', ')
   const acts = d.actions ?? []
   s.features.actions = featuresOf(acts, 'ACTION')
   s.features.bonus = featuresOf(acts, 'BONUS_ACTION')

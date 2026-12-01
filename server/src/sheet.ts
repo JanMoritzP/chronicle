@@ -88,6 +88,8 @@ export const sheetSchema = z.object({
   languages: text(500),
   cr: z.number().min(0).max(40).optional(),
   xp: optInt(0, 10_000_000),
+  legendaryUses: optInt(1, 9),
+  habitat: text(300).optional(),
   features: z.object({ traits: features, actions: features, bonus: features, reactions: features, legendary: features }),
 })
 export type Sheet = z.infer<typeof sheetSchema>
