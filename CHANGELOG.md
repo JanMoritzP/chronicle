@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.92.0 (2026-12-01)
+
+### Features
+- a GM can give a world its own look and set a mood over everyone's app during play (storm, night, fire, mist or snow), and shared pages show their cover
+
 ## 0.91.1 (2026-12-01)
 
 ### Bug Fixes
