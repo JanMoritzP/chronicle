@@ -30,6 +30,8 @@ test.describe('map markers', () => {
     await app.locator('.map-panel button[style*="background"]').nth(2).click()
     await app.getByRole('button', { name: 'Changes' }).click()
     await app.getByRole('button', { name: 'Static' }).click()
+    // making a marker static asks before it drops its keyframes
+    await confirmDialog(app)
     await app.getByRole('button', { name: 'Close (Esc)' }).click()
     await expect(app.getByRole('textbox', { name: 'Name', exact: true })).toBeHidden()
   })
