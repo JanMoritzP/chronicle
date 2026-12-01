@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.94.0 (2026-12-01)
+
+### Features
+- monster pages start from a creature of the library, read as a stat block with library links, suggest library terms when edited, and write weapon attacks; stat blocks follow the theme and atmosphere, and library creatures are complete (2014 copies, spell lists, habitat, legendary actions)
+
 ## 0.93.0 (2026-12-01)
 
 ### Features
