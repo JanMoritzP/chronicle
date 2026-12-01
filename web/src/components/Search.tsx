@@ -18,6 +18,13 @@ export function SearchDialog() {
   const close = () => useStore.getState().setUi({ searchOpen: false })
 
   useEffect(() => { if (searchOpen) { setQ(searchInitial); setIdx(0); setTimeout(() => input.current?.focus(), 0) } }, [searchOpen, searchInitial])
+  // Escape closes the dialog wherever the focus is: right after Ctrl+K the field may not have it yet
+  useEffect(() => {
+    if (!searchOpen) return
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [searchOpen])
 
   const rows = useMemo<Row[]>(() => {
     if (!searchOpen) return []
@@ -111,11 +118,10 @@ export function SearchDialog() {
   return (
     <div className="overlay" onMouseDown={close}>
       <div className="dialog" onMouseDown={(e) => e.stopPropagation()}>
-        <input ref={input} className="big" aria-label="Search pages, text, tags, or commands" aria-autocomplete="list" aria-controls="search-results" role="combobox" placeholder="Search pages, text, #tags… or type / for commands" value={q}
+        <input ref={input} autoFocus className="big" aria-label="Search pages, text, tags, or commands" aria-autocomplete="list" aria-controls="search-results" role="combobox" placeholder="Search pages, text, #tags… or type / for commands" value={q}
           onChange={(e) => { setQ(e.target.value); setIdx(0) }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') close()
-            else if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => Math.min(rows.length - 1, i + 1)) }
+            if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => Math.min(rows.length - 1, i + 1)) }
             else if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => Math.max(0, i - 1)) }
             else if (e.key === 'Enter') {
               if (e.ctrlKey && rows[idx]?.key.startsWith('p:')) { close(); useStore.getState().navigate({ type: 'page', id: rows[idx].key.slice(2) }, { newTab: true }) }

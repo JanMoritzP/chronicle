@@ -31,8 +31,10 @@ export function AudioPlayer() {
       el.volume = muted ? 0 : volume
       el.onended = () => { map.delete(id); if (useTable.getState().role === 'gm' && t.name.includes('/')) sendTable({ t: 'jukebox.next', id }) }
       map.set(id, el)
-      el.play().then(() => setBlocked(false)).catch(() => setBlocked(true))
+      // only a refusal to start sound counts as held back: a track stopped while it was starting also rejects (AbortError)
+      el.play().then(() => setBlocked(false)).catch((e) => { if (map.get(id) === el && e?.name === 'NotAllowedError') setBlocked(true) })
     }
+    if (!playing.length) setBlocked(false)
   }, [playing, tracks])
 
   useEffect(() => {
