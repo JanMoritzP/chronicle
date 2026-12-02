@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.97.0 (2026-12-02)
+
+### Features
+- a GM can keep single map markers and timeline events from players, and open world maps follow other people's changes live; difficult terrain drawn by the GM costs double on the drag ruler and in combat; an effect can bring a condition that ends with it; Ctrl+Z takes back your last drawing; the end-of-fight summary shares out XP and lists the loot; copying pages to another world brings their special page types, events, history and map pins; the world export includes the tabletop
+
 ## 0.96.0 (2026-12-01)
 
 ### Features
