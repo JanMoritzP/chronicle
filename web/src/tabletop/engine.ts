@@ -643,16 +643,22 @@ export class TableEngine {
       // in a dark scene, rain and snow catch the light of the lamps they fall through
       const glints = this.lights.length > 0 && !!this.scene && darknessOf(this.scene) > 0.2
       const sc = this.world.scale.x
+      // the plain drops go into one path drawn at once; only the few that catch a lamp's light are drawn one by one, in its colour
+      const lit: { d: { x: number; y: number; s: number }; c: number }[] = []
       for (const d of this.drops) {
-        const lit = glints ? this.glint({ x: (d.x - this.world.x) / sc, y: (d.y - this.world.y) / sc }) : null
-        if (wet) {
-          g.moveTo(d.x, d.y).lineTo(d.x - slant * d.s, d.y + 14 * d.s).stroke({ width: lit != null ? 1.6 : 1, color: lit != null ? mix(0xffffff, lit, 0.5) : 0xbcd4ff, alpha: lit != null ? 0.9 : 0.42 })
-          d.x -= slant * d.s * 0.5; d.y += d.v
-        } else {
-          g.circle(d.x, d.y, (lit != null ? 1.8 : 1.4) * d.s).fill({ color: lit != null ? mix(0xffffff, lit, 0.4) : 0xffffff, alpha: lit != null ? 0.95 : 0.8 })
-          d.y += d.v; d.x += Math.sin((d.y + d.v * 40) / 40) * 0.7
-        }
+        const c = glints ? this.glint({ x: (d.x - this.world.x) / sc, y: (d.y - this.world.y) / sc }) : null
+        if (c != null) lit.push({ d: { ...d }, c })
+        else if (wet) g.moveTo(d.x, d.y).lineTo(d.x - slant * d.s, d.y + 14 * d.s)
+        else g.circle(d.x, d.y, 1.4 * d.s)
+        if (wet) { d.x -= slant * d.s * 0.5; d.y += d.v }
+        else { d.y += d.v; d.x += Math.sin((d.y + d.v * 40) / 40) * 0.7 }
         if (d.y > h + 10 || d.x < -10) { d.y = -10; d.x = Math.random() * (w + 40) }
+      }
+      if (wet) g.stroke({ width: 1, color: 0xbcd4ff, alpha: 0.42 })
+      else g.fill({ color: 0xffffff, alpha: 0.8 })
+      for (const { d, c } of lit) {
+        if (wet) g.moveTo(d.x, d.y).lineTo(d.x - slant * d.s, d.y + 14 * d.s).stroke({ width: 1.6, color: mix(0xffffff, c, 0.5), alpha: 0.9 })
+        else g.circle(d.x, d.y, 1.8 * d.s).fill({ color: mix(0xffffff, c, 0.4), alpha: 0.95 })
       }
     }
     // snow settles on the ground over two minutes
