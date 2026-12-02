@@ -2,7 +2,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { db, now } from '../db.js'
 import { uid } from '../pages.js'
-import { tableChanged, tableSnapshot } from '../table.js'
+import type { AuthUser } from '../auth.js'
+import type { WorldRole } from '../access.js'
+import { mayTakeSeat, tableChanged, tableSettings, tableSnapshot } from '../table.js'
 
 // More than one table in a world: the world's own table is always there, and a GM can add more (a second group, a side
 // session, a one-shot). Each has its own scenes, chat, combat and settings; pages, handouts, roll tables, decks and the
@@ -19,20 +21,24 @@ const onlyGm = (req: FastifyRequest, reply: FastifyReply) => {
   return true
 }
 
-/** The tables of a world, the world's own first, each with how many scenes it has and who sits at it now. */
-export function tablesOf(ws: string) {
+/**
+ * The tables of a world, the world's own first, each with how many scenes it has, who sits at it now, and whether the
+ * asking person may sit there (a table whose seats are given out is only for those people and its GMs).
+ */
+export function tablesOf(ws: string, user: AuthUser, wr: WorldRole) {
   const rows = db.prepare('SELECT id, workspace_id, name, sort, created_at FROM tables WHERE workspace_id = ? ORDER BY sort, created_at').all(ws) as Row[]
   const scenes = new Map((db.prepare('SELECT table_id AS t, COUNT(*) AS n FROM scenes WHERE workspace_id = ? GROUP BY table_id').all(ws) as { t: string | null; n: number }[]).map((r) => [r.t, r.n]))
   const seated = tableSnapshot().filter((s) => s.worldId === ws)
   const online = (t: string | null) => [...new Set(seated.filter((s) => s.tableId === t).map((s) => s.username))]
-  return [
-    { id: null, name: 'Main table', scenes: scenes.get(null) ?? 0, online: online(null) },
-    ...rows.map((r) => ({ id: r.id, name: r.name, scenes: scenes.get(r.id) ?? 0, online: online(r.id) })),
-  ]
+  const info = (id: string | null, name: string) => {
+    const s = tableSettings(ws, id)
+    return { id, name, scenes: scenes.get(id) ?? 0, online: online(id), seats: s.seats.length, open: mayTakeSeat(s, user, wr) }
+  }
+  return [info(null, 'Main table'), ...rows.map((r) => info(r.id, r.name))]
 }
 
 export async function tableRoutes(app: FastifyInstance) {
-  app.get('/api/workspaces/:ws/tables', async (req) => tablesOf((req.params as { ws: string }).ws))
+  app.get('/api/workspaces/:ws/tables', async (req) => tablesOf((req.params as { ws: string }).ws, req.user!, req.worldRole ?? 'viewer'))
 
   app.post('/api/workspaces/:ws/tables', async (req, reply) => {
     if (!onlyGm(req, reply)) return
@@ -44,7 +50,7 @@ export async function tableRoutes(app: FastifyInstance) {
     const id = uid()
     db.prepare('INSERT INTO tables(id,workspace_id,name,sort,created_at) VALUES(?,?,?,?,?)').run(id, ws, b.data.name, count + 1, now())
     tableChanged(ws, id, false)
-    return { id, name: b.data.name, scenes: 0, online: [] }
+    return { id, name: b.data.name, scenes: 0, online: [], seats: 0, open: true }
   })
 
   app.patch('/api/tables/:id', async (req, reply) => {

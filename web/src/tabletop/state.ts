@@ -20,6 +20,8 @@ export const isLightSource = (t: Pick<Token, 'data'>) => t.data?.lightSource ===
 export interface Settings {
   gms: string[]; playersMoveOwn: boolean; playersCreateTokens: boolean; playersEditOwnStats: boolean; playersOpenDoors: boolean; playersDraw: boolean; playersPing: boolean; playersRuler: boolean; wallsBlockMovement?: boolean; showCursors: boolean; sharedVision: boolean
   banned?: string[]; muted?: string[]
+  /** who may sit at this table besides its GMs; everyone when empty */
+  seats?: string[]
   /** the hour of the day at the table, and the scenes whose darkness follows it */
   hour?: number; daylight?: string[]
   /** Rules the table applies for the GM (all off by default). */
@@ -188,11 +190,19 @@ function open() {
     if (socket !== s) return
     socket = null
     set({ conn: 'closed' })
-    // the table was taken away, or never was: sit at the world's own table instead
-    if (wanted && wantedTable && e.code === 4004) { const ws = wanted; remember(ws, null); joinTable(ws, null); return }
-    if (wanted && wantedTable && retry > 1) {
+    // the table was taken away, its seats are for others now, or it cannot be opened: sit at another table of the world
+    const now = e.code === 4004 || e.code === 4005
+    if (wanted && (now || retry > 1)) {
       const ws = wanted, table = wantedTable
-      void api.tables(ws).then((list) => { if (wanted === ws && wantedTable === table && !list.some((t) => t.id === table)) { remember(ws, null); joinTable(ws, null) } }).catch(() => {})
+      void api.tables(ws).then((list) => {
+        if (wanted !== ws || wantedTable !== table) return
+        if (list.find((t) => t.id === table)?.open) { if (now) open(); return }
+        clearTimeout(timer)
+        const other = list.find((t) => t.open && t.id !== table)
+        if (other) joinTable(ws, other.id)
+        else set({ error: 'There is no seat for you at any table of this world. Ask the GM for one.' })
+      }).catch(() => { if (now) open() })
+      if (now) return
     }
     if (wanted) { timer = window.setTimeout(open, Math.min(8000, 400 * 2 ** retry++)) }
   }

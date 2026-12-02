@@ -20,6 +20,7 @@ export type View =
   | { type: 'timeline' }
   | { type: 'relations' }
   | { type: 'sessions' }
+  | { type: 'party' }
   | { type: 'todos' }
   | { type: 'comments' }
   | { type: 'library'; key?: string }

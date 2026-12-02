@@ -7,7 +7,7 @@ import { addMember } from './access.js'
 import { adminUi } from './admin-ui.js'
 import { hashPassword, verifyPassword } from './auth.js'
 import { editorsSnapshot, revalidateCollab } from './collab.js'
-import { revalidateTable } from './table.js'
+import { revalidateTable, tableSnapshot } from './table.js'
 import { config } from './config.js'
 import { db, now } from './db.js'
 import { onlineSnapshot, revalidateLive } from './live.js'
@@ -75,10 +75,19 @@ function overview() {
     cur.since = Math.min(cur.since, c.since)
     online.set(c.userId, cur)
   }
+  // who sits at a table, and which one of the world
+  const tableNames = new Map((db.prepare('SELECT id, name FROM tables').all() as { id: string; name: string }[]).map((r) => [r.id, r.name]))
+  const seated = new Map<string, Set<string>>()
+  for (const s of tableSnapshot()) {
+    if (!worldName.has(s.worldId)) continue
+    const set = seated.get(s.userId) ?? new Set<string>()
+    set.add(`${worldName.get(s.worldId)}: ${s.tableId ? tableNames.get(s.tableId) ?? 'a table' : 'main table'}`)
+    seated.set(s.userId, set)
+  }
   return {
     users: users.map((u) => ({ ...u, worlds: members.filter((m) => m.userId === u.id).map((m) => ({ id: m.worldId, role: m.role })) })),
     worlds: worlds.map((w) => ({ ...w, pages: pages.get(w.id) ?? 0, members: members.filter((m) => m.worldId === w.id).map((m) => ({ userId: m.userId, role: m.role })) })),
-    online: [...online.values()].map((o) => ({ userId: o.userId, username: o.username, worlds: [...o.worlds], since: o.since, editing: editing.get(o.userId) ?? [] })),
+    online: [...online.values()].map((o) => ({ userId: o.userId, username: o.username, worlds: [...o.worlds], since: o.since, editing: editing.get(o.userId) ?? [], tables: [...(seated.get(o.userId) ?? [])] })),
   }
 }
 

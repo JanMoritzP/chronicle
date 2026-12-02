@@ -129,13 +129,60 @@ check('the recap of a table is its own chat', recap.data.lines.some((l) => l.inc
 list = await call('GET', `/api/workspaces/${ws}/tables`, null, gmCookie)
 check('the list says who sits at each table and how many scenes it has', list.data.find((t) => t.id === side.id)?.online.includes(`tbob${suffix}`) && list.data.find((t) => t.id === side.id)?.scenes === 1)
 
+// ---------- triggers belong to the table of their scene ----------
+gmSide.send({ t: 'trigger.save', name: 'Cave bats', scene: cave.id, event: 'enter', x: 70, y: 70, radius: 2, action: 'say', arg: 'Bats!', once: false })
+check('a trigger on a scene of the added table is shown there', !!(await gmSide.until((m) => m.t === 'triggers' && m.triggers.some((t) => t.name === 'Cave bats'))))
+await sleep(150)
+const caveTrigger = gmSide.msgs.filter((m) => m.t === 'triggers').at(-1).triggers.find((t) => t.name === 'Cave bats')
+check('and not at the main table', gmMain.msgs.filter((m) => m.t === 'triggers').every((m) => !m.triggers.some((t) => t.name === 'Cave bats')))
+gmMain.send({ t: 'trigger.delete', id: caveTrigger.id, op: 'td' })
+check('it cannot be removed from the other table', !!(await gmMain.until((m) => m.t === 'nack' && m.op === 'td')))
+
+// ---------- scenes go to another table ----------
+gmMain.send({ t: 'scene.create', name: 'Market' })
+const market = (await gmMain.until((m) => m.t === 'scene' && m.scene.name === 'Market'))?.scene
+gmMain.send({ t: 'token.add', sceneId: market.id, token: { name: 'Merchant', x: 70, y: 70 } })
+await gmMain.until((m) => m.t === 'token' && m.token.name === 'Merchant')
+gmMain.send({ t: 'scene.duplicate', id: market.id, table: side.id })
+const copied = await gmSide.until((m) => m.t === 'scene' && m.scene.name === 'Market')
+check('a scene is copied to another table, keeping its name', !!copied && gmMain.msgs.filter((m) => m.t === 'scene' && m.scene.name === 'Market').length === 1)
+gmMain.send({ t: 'scene.move', id: market.id, table: side.id })
+check('a scene is moved to another table: it leaves this one', !!(await gmMain.until((m) => m.t === 'scene.remove' && m.id === market.id)))
+check('and arrives at the other', !!(await gmSide.until((m) => m.t === 'scene' && m.scene.id === market.id)))
+gmSide.send({ t: 'view', sceneId: market.id })
+const moved = await gmSide.until((m) => m.t === 'view' && m.sceneId === market.id)
+check('its tokens come along', moved?.tokens.some((t) => t.name === 'Merchant'))
+gmMain.send({ t: 'scene.move', id: hall.id, table: 'nope', op: 'mv' })
+check('a scene cannot go to a table that does not exist', !!(await gmMain.until((m) => m.t === 'nack' && m.op === 'mv')))
+
+// ---------- seats ----------
+const nSeat = pSide.mark()
+gmSide.send({ t: 'settings.set', patch: { seats: [alice.id] } })
+await sleep(300)
+check('a player without a seat gets up from the table', pSide.closed === 4005, String(pSide.closed))
+check('and cannot sit down again', (await refusedWith(bob.cookie, ws, side.id)) === 403)
+check('the person with the seat may', (await refusedWith(alice.cookie, ws, side.id)) === 101)
+check('a GM always may', (await refusedWith(gmCookie, ws, side.id)) === 101)
+const bobList = await call('GET', `/api/workspaces/${ws}/tables`, null, bob.cookie)
+check('the list says which tables have a seat for whom', bobList.data.find((t) => t.id === side.id)?.open === false && bobList.data.find((t) => t.id === null)?.open === true)
+const aliceList = await call('GET', `/api/workspaces/${ws}/tables`, null, alice.cookie)
+check('the seated player sees it open', aliceList.data.find((t) => t.id === side.id)?.open === true && aliceList.data.find((t) => t.id === side.id)?.seats === 1)
+void nSeat
+
+// ---------- order ----------
+const third = (await call('POST', `/api/workspaces/${ws}/tables`, { name: 'Sunday one-shot' }, gmCookie)).data
+await call('PATCH', `/api/tables/${third.id}`, { sort: 0 }, gmCookie)
+list = await call('GET', `/api/workspaces/${ws}/tables`, null, gmCookie)
+check('the GM puts the tables in order, the world own table first', list.data.map((t) => t.name).join() === 'Main table,Sunday one-shot,Thursday group')
+await call('DELETE', `/api/tables/${third.id}`, null, gmCookie)
+
 // ---------- rename and remove ----------
 const nm = pMain.mark()
 check('the GM renames the table', (await call('PATCH', `/api/tables/${side.id}`, { name: 'Friday group' }, gmCookie)).status === 200)
 check('everyone in the world is told the tables changed', !!(await pMain.until((m, i) => m.t === 'tables' && pMain.msgs.indexOf(m) >= nm)))
 check('the GM removes the table', (await call('DELETE', `/api/tables/${side.id}`, null, gmCookie)).status === 200)
 await sleep(200)
-check('the people at it are sent away', pSide.closed === 4004 && gmSide.closed === 4004)
+check('the people at it are sent away', gmSide.closed === 4004)
 check('its scenes go with it', (await call('GET', `/api/workspaces/${ws}/replay?table=${side.id}`, null, gmCookie)).data.scenes.length === 0)
 list = await call('GET', `/api/workspaces/${ws}/tables`, null, gmCookie)
 check('the world is back to its own table', list.data.length === 1)

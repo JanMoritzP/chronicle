@@ -1,6 +1,7 @@
 import { useUnreadComments } from './Comments'
 import {
   BookOpen, Swords, CalendarDays, Check, ChevronDown, ChevronRight, ChevronsUpDown, CircleHelp, FilePlus2, FolderPlus, Hash, Home, Inbox, LayoutTemplate, Library, ListTodo, Lock, Map as MapIcon, MessageSquare, Network, Plus, ScrollText, Search, Settings, Shapes, Trash2, Upload, Users, Zap,
+  HeartPulse,
 } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { api } from '../api'
@@ -50,6 +51,7 @@ export function Sidebar() {
   const { data, tabs, activeTab, user, workspaces, wsId } = useStore()
   const navigate = useStore((s) => s.navigate)
   const readOnly = user?.role === 'viewer'
+  const worldGm = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role === 'gm')
   const world = workspaces.find((w) => w.id === wsId)
   const [worldMenu, setWorldMenu] = useState<{ x: number; y: number; w: number } | null>(null)
   const types = useTypes()
@@ -219,6 +221,7 @@ export function Sidebar() {
           <NavItem icon={<Inbox size={15} />} label="Zettelkasten" badge={unprocessed} to={{ type: 'zettels' }} />
           <NavItem icon={<Swords size={15} />} label="Tabletop" to={{ type: 'tabletop' }} />
           <NavItem icon={<BookOpen size={15} />} label="Sessions" to={{ type: 'sessions' }} />
+          {worldGm && <NavItem icon={<HeartPulse size={15} />} label="Party" to={{ type: 'party' }} />}
           <NavItem icon={<ListTodo size={15} />} label="Todos" badge={openTodos} to={{ type: 'todos' }} />
           <NavItem icon={<MessageSquare size={15} />} label="Comments" badge={unreadComments} badgeTitle="Open comments for you" to={{ type: 'comments' }} />
         </nav>

@@ -304,11 +304,12 @@ const js = String.raw`
     var o = state.data.online
     if (!o.length) return h('p', { class: 'muted' }, 'Nobody is signed in to a notebook right now.')
     return h('table', {},
-      h('thead', {}, h('tr', {}, h('th', {}, 'Person'), h('th', {}, 'In world'), h('th', {}, 'Editing'), h('th', {}, 'Connected'))),
+      h('thead', {}, h('tr', {}, h('th', {}, 'Person'), h('th', {}, 'In world'), h('th', {}, 'At the table'), h('th', {}, 'Editing'), h('th', {}, 'Connected'))),
       h('tbody', {}, o.map(function (p) {
         return h('tr', {},
           h('td', {}, h('span', { class: 'dot' }), p.username),
           h('td', {}, p.worlds.join(', ') || 'None'),
+          h('td', {}, (p.tables || []).join(', ') || 'None'),
           h('td', {}, p.editing.map(function (e) { return h('span', { class: 'chip' }, (e.title || 'Untitled') + (e.canWrite ? '' : ' (reading)')) })),
           h('td', { class: 'muted' }, ago(p.since)))
       })))

@@ -694,6 +694,9 @@ areas:
       - id: table.terrain
         name: "Difficult terrain drawn by the GM costs double on the drag ruler and in combat; Ctrl+Z takes back a drawing"
         files: [web/src/tabletop/terrain.ts, web/src/tabletop/engine.ts, server/src/terrain.ts]
+      - id: party
+        name: "The party overview for GMs: hit points, AC, passive senses, slots, conditions, inspiration and a long rest for everyone"
+        files: [web/src/components/Party.tsx, server/src/routes/party.ts]
       - id: table.tables
         name: "More than one table in a world, each with its own scenes, chat, combat and settings"
         files: [server/src/routes/tables.ts, server/src/table.ts, web/src/tabletop/state.ts, web/src/components/Tabletop.tsx]
@@ -760,6 +763,9 @@ areas:
       - id: mobile.table
         name: "On a phone: bottom bar, chat sheet and a strip with your hit points"
         files: [web/src/components/Tabletop.tsx]
+      - id: mobile.sheet
+        name: "A phone sheet for characters: rolls with an advantage switch, hit points, attacks, spells, gear and rests"
+        files: [web/src/components/PhoneSheet.tsx, web/src/lib/dice.ts]
       - id: pf2e.character
         name: "A Pathfinder 2e character works out its numbers from level and ranks"
         files: [web/src/components/Pf2eCharacterSheet.tsx]

@@ -206,3 +206,40 @@ test('a page names who plays it, and a reader who plays it may change its sheet'
   // their place in the world stays the GM's
   await expect(reader.getByLabel('Add tags')).toHaveCount(0)
 })
+
+test('the party overview: hit points, inspiration and a long rest for everyone', { tag: '@feature:party' }, async ({ app, makePage, api }) => {
+  const sheet = (name: string, hp: number) => ({
+    v: 1, kind: 'character', ruleset: '5e', name, size: 'Medium', type: 'humanoid', alignment: '', abilities: { str: 10, dex: 14, con: 12, int: 10, wis: 14, cha: 10 },
+    ac: { value: 15, note: '' }, hp: { max: hp, formula: '', current: hp, temp: 0 }, speed: { walk: 30 }, saves: {}, skills: {}, senses: {}, vulnerabilities: '', resistances: '', immunities: '', conditionImmunities: '', languages: '',
+    features: { traits: [], actions: [], bonus: [], reactions: [], legendary: [] }, classes: [{ name: 'Ranger', level: 2 }], profs: { saves: [], skills: { perception: 'p' } },
+    spellcasting: { ability: 'wis', slots: [{ total: 2, used: 1 }] },
+  })
+  const arwen = await makePage('Arwen', { props: { type: 'pc', sheet: sheet('Arwen', 20) } }) as { id: string }
+  await makePage('Borin', { props: { type: 'pc', sheet: sheet('Borin', 30) } })
+  await app.reload()
+  await app.getByRole('navigation', { name: 'Play' }).getByRole('button', { name: 'Party' }).click()
+  const card = app.getByRole('article', { name: 'Arwen' })
+  await expect(card).toContainText('Level 2 · Ranger')
+  await expect(card).toContainText('Perception14')
+  await expect(app.getByRole('article', { name: 'Borin' })).toBeVisible()
+
+  await card.getByRole('button', { name: 'Damage Arwen' }).click()
+  await app.getByRole('dialog').getByRole('textbox').fill('6')
+  await app.getByRole('dialog').locator('button[type=submit]').click()
+  await expect(card.locator('.party-hp b')).toHaveText('14')
+  await app.getByRole('radio', { name: 'Most hurt first' }).click()
+  await expect(app.locator('.party-card').first()).toHaveAttribute('aria-label', 'Arwen')
+
+  await card.getByRole('button', { name: 'Inspiration for Arwen' }).click()
+  await expect(card.getByRole('button', { name: 'Inspiration for Arwen' })).toHaveAttribute('aria-pressed', 'true')
+
+  await app.getByRole('button', { name: 'Long rest for everyone' }).click()
+  await app.getByRole('dialog').getByRole('button', { name: 'Rest' }).click()
+  await expect(card.locator('.party-hp b')).toHaveText('20')
+  await expect(async () => {
+    const p = await api.json<{ props: { sheet: { hp: { current: number }; inspiration: boolean; spellcasting: { slots: { used: number }[] } } } }>('get', `/api/pages/${arwen.id}`)
+    expect(p.props.sheet.hp.current).toBe(20)
+    expect(p.props.sheet.inspiration).toBe(true)
+    expect(p.props.sheet.spellcasting.slots[0].used).toBe(0)
+  }).toPass()
+})

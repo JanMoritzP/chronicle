@@ -12,6 +12,7 @@ import { MapsView, TimelineView } from './components/MapsViews'
 import { TableView } from './components/Tabletop'
 import { RelationsView } from './components/Relations'
 import { SessionsView } from './components/Sessions'
+import { PartyView } from './components/Party'
 import { TemplateEditor, TemplatesView } from './components/Templates'
 import { DialogHost } from './components/DialogHost'
 import { PageTypeEditor, PageTypesView } from './components/PageTypes'
@@ -76,6 +77,7 @@ function viewTitle(v: View, pages: { id: string; title: string }[]) {
     case 'timeline': return 'Timeline'
     case 'relations': return 'Relations'
     case 'sessions': return 'Sessions'
+    case 'party': return 'Party'
     case 'todos': return 'Todos'
     case 'comments': return 'Comments'
     case 'library': return 'Library'
@@ -104,6 +106,7 @@ function ViewRouter({ view }: { view: View }) {
     case 'timeline': return <TimelineView />
     case 'relations': return <RelationsView />
     case 'sessions': return <SessionsView />
+    case 'party': return <PartyView />
     case 'todos': return <TodosView />
     case 'comments': return <CommentsView />
     case 'library': return <LibraryView entryKey={view.key} />

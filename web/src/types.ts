@@ -35,8 +35,15 @@ export type AccessLevel = 'none' | 'view' | 'edit'
 /** Who sees a page or a folder: a level for everyone in the world and levels for single people (user ids). */
 export interface AccessRule { everyone?: AccessLevel; people?: Record<string, AccessLevel> }
 export type WorldRole = 'gm' | 'editor' | 'viewer'
+/** A player character as the party overview shows it. */
+export interface PartyMember {
+  id: string; title: string; portrait: string | null; players: string[]
+  sheet: import('./lib/sheet').Sheet | null
+  conditions: string[]; effects: string[]
+  at: { scene: string; table: string | null } | null
+}
 /** A table of a world: the world's own (id null) or one a GM added. */
-export interface TableInfo { id: string | null; name: string; scenes: number; online: string[] }
+export interface TableInfo { id: string | null; name: string; scenes: number; online: string[]; seats: number; open: boolean }
 export interface Member { id: string; username: string; role: 'owner' | WorldRole; readOnlyAccount: boolean }
 export interface TodoItem {
   pageId: string; id: string; message: string; done: boolean; context: string

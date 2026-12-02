@@ -13,6 +13,8 @@ import { Select } from './Select'
 import { lightItems } from '../lib/lightitems'
 import { LightFields } from './TableLight'
 import { SheetCard, catchRoll, loadSheet, useSheet, type AttackKit } from './TableSheet'
+import { PhoneSheet } from './PhoneSheet'
+import { useNarrow } from '../lib/useNarrow'
 
 const VALUED = new Set(['Clumsy', 'Doomed', 'Drained', 'Dying', 'Enfeebled', 'Frightened', 'Sickened', 'Slowed', 'Stunned', 'Stupefied', 'Wounded'])
 interface Effect { id: string; until?: 'turn'; name: string; rounds: number | null; ac?: number; attack?: string; save?: string; from?: string; concentration?: boolean; condition?: string }
@@ -237,6 +239,7 @@ export function TokenSheet({ token }: { token: Token }) {
   const selected = useTable((s) => s.selected)
   const drawings = useTable((s) => s.drawings)
   const scene = useTable((s) => s.scenes.find((x) => x.id === s.sceneId))
+  const narrow = useNarrow()
   const nameOf = token.name || 'Token'
   if (!token.pageId) return null
   if (loading) return <p className="muted tt-hint">Loading the sheet…</p>
@@ -252,9 +255,13 @@ export function TokenSheet({ token }: { token: Token }) {
   } : undefined
   const lit = (token.data.litItem as string | undefined) ?? ''
   const lights = lightItems(sheet.inventory)
+  const tableRoll = (expr: string, label: string) => { if (!catchRoll(expr, `${nameOf}: ${label}`)) rollText(expr, `${nameOf}: ${label}`) }
+  // on a phone, a character is played from the phone sheet; its hit points are the token's
+  const phone = narrow && sheet.kind === 'character' && sheet.ruleset !== 'pf2e'
   return (
     <>
-      <SheetCard sheet={sheet} roll={(expr, label) => { if (!catchRoll(expr, `${nameOf}: ${label}`)) rollText(expr, `${nameOf}: ${label}`) }} onPatch={can && sheet.kind === 'character' ? patch : undefined} attack={kit} />
+      {phone ? <PhoneSheet sheet={sheet} name={nameOf} portrait={token.image || undefined} roll={tableRoll} set={can ? patch : undefined}
+        onHp={can && (token.data.hp as { max?: number } | undefined)?.max ? (n) => sendTable({ t: 'token.stat', id: token.id, damage: n }) : undefined} /> : <SheetCard sheet={sheet} roll={(expr, label) => { if (!catchRoll(expr, `${nameOf}: ${label}`)) rollText(expr, `${nameOf}: ${label}`) }} onPatch={can && sheet.kind === 'character' ? patch : undefined} attack={kit} />}
       {can && lights.length > 0 && (
         <div className="tt-form" role="group" aria-label="Light from what is carried">
           <b>Light</b>

@@ -2,6 +2,7 @@ import { Color } from 'pixi.js'
 import { BrickWall, ChevronRight, Dices, Eraser, Eye, EyeOff, Focus, Lightbulb, Lock, LockOpen, Map as MapIcon, MapPin, Maximize, MessageSquare, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Plus, Ruler, RotateCw, ScanEye, ScrollText, Settings2, Skull, SquareDashed, Sun, SunDim, Swords, Trash2, UserPlus, UserRound, Users, Ellipsis, Crosshair, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
+import { useNarrow } from '../lib/useNarrow'
 import { askText, confirmDialog } from '../lib/dialog'
 import { colorFor } from '../lib/collab'
 import { useStore } from '../store'
@@ -52,18 +53,6 @@ const TERRAIN_KINDS = new Set<DrawKind>(['rect', 'ellipse', 'polygon'])
 const PALETTE = ['#c0392b', '#2e86c1', '#27ae60', '#d68910', '#8e44ad', '#16a085', '#7f8c8d', '#d35400']
 const colorNum = (id: string) => new Color(colorFor(id)).toNumber()
 
-/** True on a phone-sized screen; follows a rotation or a resized window. */
-function useNarrow() {
-  const query = '(max-width: 900px)'
-  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches)
-  useEffect(() => {
-    const m = window.matchMedia(query)
-    const on = () => setNarrow(m.matches)
-    m.addEventListener('change', on)
-    return () => m.removeEventListener('change', on)
-  }, [])
-  return narrow
-}
 
 export function TableView() {
   const wsId = useStore((s) => s.wsId)
@@ -758,9 +747,32 @@ function ScenePanel({ scene, active, wsId, onPlaceLight, centre }: { scene: Scen
           <button className="btn sm" title="Make a new scene from a map file made by Dungeondraft or another map tool" onClick={() => void importUvtt(wsId)}>Import a Universal VTT map</button>
           <button className="btn sm" title="Save this scene, its walls and lights as a map file" onClick={() => void exportUvtt(scene)}>Export as Universal VTT</button>
         </div>
+        <SceneToTable scene={scene} />
         <button className="btn sm danger" onClick={async () => { if (await confirmDialog(`“${scene.name}” and every token on it are deleted for good.`, { title: 'Delete scene', okLabel: 'Delete', danger: true })) sendTable({ t: 'scene.delete', id: scene.id }) }}><Trash2 size={13} /> Delete scene</button>
       </Fold>
     </div>
+  )
+}
+
+/** A copy of the scene for another table of the world, or the scene itself taken there with all that is on it. */
+function SceneToTable({ scene }: { scene: Scene }) {
+  const tables = useTable((s) => s.tables)
+  const tableId = useTable((s) => s.tableId)
+  const others = tables.filter((t) => t.id !== tableId)
+  if (!others.length) return null
+  const go = async (v: string) => {
+    const [how, raw] = [v.slice(0, 1), v.slice(2)]
+    const table = raw || null
+    const name = others.find((t) => (t.id ?? '') === raw)?.name ?? 'that table'
+    if (how === 'm' && !(await confirmDialog(`“${scene.name}” goes to ${name} with its tokens, walls and drawings. The people at this table no longer see it.`, { title: 'Move the scene', okLabel: 'Move' }))) return
+    sendTable(how === 'm' ? { t: 'scene.move', id: scene.id, table } : { t: 'scene.duplicate', id: scene.id, table })
+  }
+  return (
+    <Select className="input" value="" placeholder="To another table" title="Copy or move this scene to another table" onChange={(v) => void go(v)}>
+      <option value="">To another table</option>
+      {others.map((t) => <option key={'c' + t.id} value={`c:${t.id ?? ''}`}>Copy to {t.name}</option>)}
+      {others.map((t) => <option key={'m' + t.id} value={`m:${t.id ?? ''}`}>Move to {t.name}</option>)}
+    </Select>
   )
 }
 
@@ -771,7 +783,9 @@ function ScenePanel({ scene, active, wsId, onPlaceLight, centre }: { scene: Scen
 function TablePicker({ wsId, gm }: { wsId: string; gm: boolean }) {
   const tables = useTable((s) => s.tables)
   const tableId = useTable((s) => s.tableId)
-  if (!gm && tables.length < 2) return null
+  // a player sees the tables that have a seat for them
+  const shown = gm ? tables : tables.filter((t) => t.open || t.id === tableId)
+  if (!gm && shown.length < 2) return null
   const current = tables.find((t) => t.id === tableId)
   const onPick = async (v: string) => {
     try {
@@ -783,6 +797,14 @@ function TablePicker({ wsId, gm }: { wsId: string; gm: boolean }) {
       } else if (v === '*rename' && tableId) {
         const name = await askText('Rename this table', { label: 'Name', initial: current?.name ?? '', okLabel: 'Rename' })
         if (name?.trim()) { await api.renameTable(tableId, name.trim()); void loadTables() }
+      } else if ((v === '*up' || v === '*down') && tableId) {
+        // the world's own table stays first; the added ones are put in the new order
+        const extra = tables.filter((t) => t.id).map((t) => t.id!)
+        const i = extra.indexOf(tableId), j = v === '*up' ? i - 1 : i + 1
+        if (i < 0 || j < 0 || j >= extra.length) return
+        ;[extra[i], extra[j]] = [extra[j], extra[i]]
+        await Promise.all(extra.map((id, n) => api.renameTable(id, undefined, n + 1)))
+        void loadTables()
       } else if (v === '*delete' && tableId) {
         if (!(await confirmDialog(`"${current?.name ?? 'This table'}" goes away with its scenes, tokens, drawings and chat. Pages, handouts and tracks stay in the world.`, { title: 'Remove this table', okLabel: 'Remove', danger: true }))) return
         await api.deleteTable(tableId)
@@ -792,11 +814,38 @@ function TablePicker({ wsId, gm }: { wsId: string; gm: boolean }) {
   }
   return (
     <Select className="input tt-table" title="Which table" value={tableId ?? ''} onChange={(v) => void onPick(v)}>
-      {tables.map((t) => <option key={t.id ?? ''} value={t.id ?? ''}>{t.name}{t.online.length ? ` (${t.online.length} here)` : ''}</option>)}
+      {shown.map((t) => <option key={t.id ?? ''} value={t.id ?? ''}>{t.name}{t.online.length ? ` (${t.online.length} here)` : ''}{gm && t.seats ? ` · ${t.seats} ${t.seats === 1 ? 'seat' : 'seats'}` : ''}</option>)}
       {gm && <option value="*new">New table…</option>}
       {gm && tableId && <option value="*rename">Rename this table…</option>}
+      {gm && tableId && tables.findIndex((t) => t.id === tableId) > 1 && <option value="*up">Move this table up</option>}
+      {gm && tableId && tables.findIndex((t) => t.id === tableId) < tables.length - 1 && <option value="*down">Move this table down</option>}
       {gm && tableId && <option value="*delete">Remove this table…</option>}
     </Select>
+  )
+}
+
+/** Who may sit at this table besides its GMs: everyone in the world, or only the people ticked (one group per table). */
+function Seats() {
+  const settings = useTable((s) => s.settings)
+  const members = useTable((s) => s.members)
+  const seats = settings.seats ?? []
+  const people = members.filter((m) => m.role !== 'owner' && !(settings.gms ?? []).includes(m.id))
+  const set = (next: string[]) => sendTable({ t: 'settings.set', patch: { seats: next } })
+  return (
+    <div className="tt-form" role="group" aria-label="Who sits at this table">
+      <b><Users size={13} /> Who sits at this table</b>
+      <Select className="input" title="Who may sit here" value={seats.length ? 'some' : 'all'} onChange={(v) => set(v === 'all' ? [] : people.slice(0, 1).map((p) => p.id))}>
+        <option value="all">Everyone in the world</option>
+        <option value="some">Only the people ticked</option>
+      </Select>
+      {seats.length > 0 && people.map((p) => (
+        <label key={p.id} className="tt-check"><input type="checkbox" checked={seats.includes(p.id)} onChange={(e) => {
+          const next = e.target.checked ? [...seats, p.id] : seats.filter((id) => id !== p.id)
+          set(next.length ? next : seats)
+        }} />{p.username}</label>
+      ))}
+      {seats.length > 0 && <small className="muted">Others in the world sit at another table. GMs may always sit here.</small>}
+    </div>
   )
 }
 
@@ -860,6 +909,7 @@ function TablePanel() {
       {gm && <button className="btn sm" title="Watch the last session again: tokens moving over the map, and what was said" onClick={() => setReplaying(true)}>Replay the last session</button>}
       {replaying && <Replay wsId={wsId} tableId={useTable.getState().tableId} onClose={() => setReplaying(false)} />}
       {gm && <button className="btn sm" title="Ask everyone whether they are ready" onClick={() => sendTable({ t: 'ready.start' })}>Ready check</button>}
+      {gm && <Seats />}
       {gm && (
         <>
           <b><Crosshair size={13} /> Rules of the table</b>

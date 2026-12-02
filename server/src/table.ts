@@ -41,6 +41,8 @@ import {
  * stores the result and tells everyone who may see it. Nothing hidden is ever sent to a connection that may not see it.
  */
 const CLOSE_DENIED = 4003
+/** The table's seats are for others: the browser goes to another table. */
+const CLOSE_UNSEATED = 4005
 
 interface Conn {
   socket: WebSocket; user: AuthUser; ws: string; wr: WorldRole; role: TableRole; scene: string | null
@@ -446,10 +448,14 @@ function applyDaylight(ws: string, s: TableSettings) {
 // ---------- triggers ----------
 
 interface TriggerDb { id: string; scene_id: string | null; name: string; event: string; x: number; y: number; radius: number; action: string; arg: string; once: number; fired: number }
-const triggerRows = (ws: string) => db.prepare('SELECT id, scene_id, name, event, x, y, radius, action, arg, once, fired FROM triggers WHERE workspace_id = ? ORDER BY created_at').all(W(ws)) as TriggerDb[]
+/** The triggers of a table: those on its scenes, and those on no scene (which go off at any table of the world). */
+const triggerRows = (ws: string) => db.prepare(
+  'SELECT id, scene_id, name, event, x, y, radius, action, arg, once, fired FROM triggers WHERE workspace_id = ? AND (scene_id IS NULL OR scene_id IN (SELECT id FROM scenes WHERE workspace_id = ? AND table_id IS ?)) ORDER BY created_at',
+).all(W(ws), W(ws), T(ws)) as TriggerDb[]
+const triggerHere = (ws: string, id: string) => triggerRows(ws).some((t) => t.id === id)
 const triggerJson = (t: TriggerDb) => ({ id: t.id, name: t.name, scene: t.scene_id, event: t.event, x: t.x, y: t.y, radius: t.radius, action: t.action, arg: t.arg, once: !!t.once, fired: !!t.fired })
 /** Only the GM is told about triggers: a player must not learn where the traps are. */
-function sendTriggers(ws: string) { const triggers = triggerRows(ws).map(triggerJson); for (const c of allOf(ws)) if (c.role === 'gm') send(c, { t: 'triggers', triggers }) }
+function sendTriggers(ws: string) { for (const c of allOf(ws)) if (c.role === 'gm') send(c, { t: 'triggers', triggers: triggerRows(c.ws).map(triggerJson) }) }
 
 /** The scene, column and row a travel trigger sends a token to, from its text "sceneId|column|row". */
 const travelArg = (arg: string) => { const m = /^([A-Za-z0-9-]{1,60})\|(\d{1,4})\|(\d{1,4})$/.exec(arg); return m ? { scene: m[1], col: Number(m[2]), row: Number(m[3]) } : null }
@@ -744,6 +750,36 @@ function combatSummary(ws: string, userId: string, combat: Combat) {
   postChat(ws, userId, 'Combat', 'gmroll', [], [{ t: 'text', text: lines.join(' ') }])
 }
 
+/** May this person sit at a table with these settings: its GMs always, others when the seats are open or one is theirs. */
+export function mayTakeSeat(settings: TableSettings, user: AuthUser, wr: WorldRole) {
+  return !settings.seats.length || settings.seats.includes(user.id) || roleAt(user, wr, settings, false) === 'gm'
+}
+const seated = (settings: TableSettings, c: Conn) => mayTakeSeat(settings, c.user, c.wr)
+
+/** The table a scene is copied or moved to: the world's own (null) or an added one of the same world. */
+function otherTable(ws: string, table: string | null): string | null {
+  if (table && !db.prepare('SELECT 1 FROM tables WHERE id = ? AND workspace_id = ?').get(table, W(ws))) return null
+  return tableKey(W(ws), table)
+}
+/** A scene is no longer at this table (deleted or moved away): it leaves everyone's list, and whoever looked at it goes to the table's scene. */
+function sceneLeft(ws: string, id: string) {
+  const st = stateOf(ws)
+  const next = st.active === id ? scenesOf(ws)[0]?.id ?? null : st.active
+  if (next !== st.active) saveState(ws, next, st.settings)
+  for (const x of inWorld(ws)) {
+    send(x, { t: 'scene.remove', id, active: next })
+    if (x.scene === id) { viewFor(x, null); sendView(x) }
+  }
+}
+/** A scene came to a table (made as a copy or moved there): everyone at it is told, and a table with no scene yet starts on it. */
+function sceneArrived(ws: string, id: string) {
+  const st = stateOf(ws)
+  if (!st.active) saveState(ws, id, st.settings)
+  const row = sceneRow(id, ws)!
+  for (const x of inWorld(ws)) send(x, { t: 'scene', scene: sceneFor(x, row), ...(!st.active ? { active: id } : {}) })
+  for (const x of inWorld(ws)) if (!st.active && !x.scene) { x.scene = id; sendView(x) }
+}
+
 async function handle(c: Conn, m: ClientMessage) {
   const ws = c.ws
   const { settings } = stateOf(ws)
@@ -790,12 +826,14 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!gm) return nack(c, m, 'only the GM can do that')
       const src = sceneRow(m.id, ws)
       if (!src) return nack(c, m, 'no such scene')
-      if (scenesOf(ws).length >= 200) return nack(c, m, 'That is as many scenes as a world can keep.')
+      const to = m.table === undefined ? ws : otherTable(ws, m.table)
+      if (!to) return nack(c, m, 'There is no such table in this world.')
+      if (scenesOf(to).length >= 200) return nack(c, m, 'That is as many scenes as a world can keep.')
       const id = uid(), t = now()
       const sort = ((db.prepare('SELECT MAX(sort) AS s FROM scenes WHERE workspace_id = ?').get(W(ws)) as { s: number | null }).s ?? 0) + 1
       db.transaction(() => {
         db.prepare(`INSERT INTO scenes(id,workspace_id,table_id,name,sort,bg,width,height,grid,grid_size,unit,dist,diagonal,fog,darkness,lighting,weather,folder,notes,grid_color,grid_opacity,ambient,layers,created_at,updated_at)
-          SELECT ?,workspace_id,table_id,?,?,bg,width,height,grid,grid_size,unit,dist,diagonal,fog,darkness,lighting,weather,folder,notes,grid_color,grid_opacity,ambient,layers,?,? FROM scenes WHERE id = ?`).run(id, `${src.name} copy`.slice(0, 120), sort, t, t, src.id)
+          SELECT ?,workspace_id,?,?,?,bg,width,height,grid,grid_size,unit,dist,diagonal,fog,darkness,lighting,weather,folder,notes,grid_color,grid_opacity,ambient,layers,?,? FROM scenes WHERE id = ?`).run(id, T(to), (to === ws ? `${src.name} copy` : src.name).slice(0, 120), sort, t, t, src.id)
         for (const w of db.prepare('SELECT x1,y1,x2,y2,kind,open,locked FROM scene_walls WHERE scene_id = ?').all(src.id) as { x1: number; y1: number; x2: number; y2: number; kind: string; open: number; locked: number }[])
           db.prepare('INSERT INTO scene_walls(id,scene_id,workspace_id,x1,y1,x2,y2,kind,open,locked) VALUES(?,?,?,?,?,?,?,?,?,?)').run(uid(), id, W(ws), w.x1, w.y1, w.x2, w.y2, w.kind, w.open, w.locked)
         for (const tl of db.prepare('SELECT image,x,y,w,h,rotation,layer,locked,hidden,z,flip,layer_id FROM scene_tiles WHERE scene_id = ?').all(src.id) as Record<string, any>[])
@@ -805,8 +843,23 @@ async function handle(c: Conn, m: ClientMessage) {
         const md = db.prepare('SELECT doc FROM map_docs WHERE scene_id = ?').get(src.id) as { doc: string } | undefined
         if (md) db.prepare('INSERT INTO map_docs(scene_id,workspace_id,doc,updated_at) VALUES(?,?,?,?)').run(id, W(ws), md.doc, t)
       })()
-      const row = sceneRow(id, ws)!
-      for (const x of inWorld(ws)) send(x, { t: 'scene', scene: sceneFor(x, row) })
+      sceneArrived(to, id)
+      return
+    }
+    case 'scene.move': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      if (!sceneRow(m.id, ws)) return nack(c, m, 'no such scene')
+      const to = otherTable(ws, m.table)
+      if (!to) return nack(c, m, 'There is no such table in this world.')
+      if (to === ws) return
+      if (scenesOf(to).length >= 200) return nack(c, m, 'That is as many scenes as a world can keep.')
+      db.prepare('UPDATE scenes SET table_id = ?, updated_at = ? WHERE id = ?').run(T(to), now(), m.id)
+      // its fighters leave this table's fight with it
+      const fight = combatOf(ws)
+      const left = new Set((db.prepare('SELECT id FROM tokens WHERE scene_id = ?').all(m.id) as { id: string }[]).map((r) => r.id))
+      if (fight.list.some((x) => x.tokenId && left.has(x.tokenId))) saveCombat(ws, withList(fight, fight.list.filter((x) => !x.tokenId || !left.has(x.tokenId))))
+      sceneLeft(ws, m.id)
+      sceneArrived(to, m.id)
       return
     }
     case 'scene.send': {
@@ -820,13 +873,7 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!gm) return nack(c, m, 'only the GM can do that')
       if (!sceneRow(m.id, ws)) return nack(c, m, 'no such scene')
       db.prepare('DELETE FROM scenes WHERE id = ?').run(m.id)
-      const st = stateOf(ws)
-      const next = st.active === m.id ? scenesOf(ws)[0]?.id ?? null : st.active
-      if (next !== st.active) saveState(ws, next, st.settings)
-      for (const x of inWorld(ws)) {
-        send(x, { t: 'scene.remove', id: m.id, active: next })
-        if (x.scene === m.id) { viewFor(x, null); sendView(x) }
-      }
+      sceneLeft(ws, m.id)
       return
     }
     case 'scene.activate': {
@@ -1100,14 +1147,14 @@ async function handle(c: Conn, m: ClientMessage) {
     case 'user.mute': {
       if (!gm) return nack(c, m, 'only the GM can do that')
       if (m.user === c.user.id) return nack(c, m, 'You cannot do that to yourself.')
-      const target = allOf(ws).find((x) => x.user.id === m.user)
+      const target = inWorld(ws).find((x) => x.user.id === m.user)
       if (target?.role === 'gm') return nack(c, m, 'You cannot do that to another GM.')
       if (m.t === 'user.kick') { if (target) target.socket.close(CLOSE_DENIED, 'sent away'); return }
       const key = m.t === 'user.ban' ? 'banned' : 'muted', on = m.t === 'user.ban' ? m.banned : m.muted
       const list = new Set(settings[key])
       if (on) list.add(m.user); else list.delete(m.user)
       await handle(c, { t: 'settings.set', patch: { [key]: [...list] } } as ClientMessage)
-      if (m.t === 'user.ban' && m.banned) for (const x of allOf(ws)) if (x.user.id === m.user) x.socket.close(CLOSE_DENIED, 'banned')
+      if (m.t === 'user.ban' && m.banned) for (const x of inWorld(ws)) if (x.user.id === m.user) x.socket.close(CLOSE_DENIED, 'banned')
       return
     }
     case 'call.join': {
@@ -1208,22 +1255,24 @@ async function handle(c: Conn, m: ClientMessage) {
       if (m.action === 'say' && !m.arg.trim()) return nack(c, m, 'Write what is said.')
       if (m.action === 'travel') { const d = travelArg(m.arg); if (!d || !sceneRow(d.scene, ws)) return nack(c, m, 'Choose a scene of this world to go to.') }
       if (m.id) {
-        if (!db.prepare('SELECT 1 FROM triggers WHERE id = ? AND workspace_id = ?').get(m.id, W(ws))) return nack(c, m, 'no such trigger')
+        if (!triggerHere(ws, m.id)) return nack(c, m, 'no such trigger')
         db.prepare('UPDATE triggers SET name = ?, scene_id = ?, event = ?, x = ?, y = ?, radius = ?, action = ?, arg = ?, once = ?, fired = 0 WHERE id = ?').run(m.name, m.scene, m.event, m.x, m.y, m.radius, m.action, m.arg, m.once ? 1 : 0, m.id)
       } else {
-        if (triggerRows(ws).length >= 100) return nack(c, m, 'That is as many triggers as a world can keep.')
+        if ((db.prepare('SELECT COUNT(*) AS n FROM triggers WHERE workspace_id = ?').get(W(ws)) as { n: number }).n >= 100) return nack(c, m, 'That is as many triggers as a world can keep.')
         db.prepare('INSERT INTO triggers(id,workspace_id,scene_id,name,event,x,y,radius,action,arg,once,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(uid(), W(ws), m.scene, m.name, m.event, m.x, m.y, m.radius, m.action, m.arg, m.once ? 1 : 0, now())
       }
       return sendTriggers(ws)
     }
     case 'trigger.delete': {
       if (!gm) return nack(c, m, 'only the GM can do that')
-      db.prepare('DELETE FROM triggers WHERE id = ? AND workspace_id = ?').run(m.id, W(ws))
+      if (!triggerHere(ws, m.id)) return nack(c, m, 'no such trigger')
+      db.prepare('DELETE FROM triggers WHERE id = ?').run(m.id)
       return sendTriggers(ws)
     }
     case 'trigger.reset': {
       if (!gm) return nack(c, m, 'only the GM can do that')
-      db.prepare('UPDATE triggers SET fired = 0 WHERE id = ? AND workspace_id = ?').run(m.id, W(ws))
+      if (!triggerHere(ws, m.id)) return nack(c, m, 'no such trigger')
+      db.prepare('UPDATE triggers SET fired = 0 WHERE id = ?').run(m.id)
       return sendTriggers(ws)
     }
     case 'deck.save': {
@@ -1690,8 +1739,11 @@ async function handle(c: Conn, m: ClientMessage) {
     }
     case 'settings.set': {
       if (!gm) return nack(c, m, 'only the GM can do that')
-      const next = settingsSchema.parse({ ...settings, ...m.patch })
+      const next = settingsSchema.parse({ ...settings, ...m.patch, ...(m.patch.seats ? { seats: realUsers(m.patch.seats) } : {}) })
       saveState(ws, stateOf(ws).active, next)
+      // people who no longer have a seat here get up (they can sit at another table of the world)
+      if (m.patch.seats) for (const x of inWorld(ws)) if (!seated(next, x)) x.socket.close(CLOSE_UNSEATED, 'no seat')
+      if (m.patch.seats) for (const x of allOf(ws)) send(x, { t: 'tables' })
       if (m.patch.hour !== undefined || m.patch.daylight !== undefined) applyDaylight(ws, next)
       for (const x of inWorld(ws)) {
         const was = x.role
@@ -1775,6 +1827,8 @@ export function attachTable(server: HttpServer) {
     const settings = stateOf(key).settings
     // someone the GM banned cannot sit at the table (the GMs themselves cannot be banned)
     if (settings.banned.includes(user.id) && roleAt(user, role, settings, plays(key, user.id, role)) !== 'gm') return refuse(socket, '403 Forbidden')
+    // a table whose seats are given out is only for those people and its GMs
+    if (!mayTakeSeat(settings, user, role)) return refuse(socket, '403 Forbidden')
     wss.handleUpgrade(req, socket, head, (socket) => {
       const c: Conn = {
         socket, user, ws: key, wr: role, role: roleAt(user, role, settings, plays(key, user.id, role)), scene: null, alive: true,
@@ -1860,7 +1914,33 @@ contentHooks.playersChanged = (ws, pageId, before, after) => {
   revalidateCollab(changed)
 }
 
+/**
+ * Damage (positive) or healing (negative) to a character from outside the table (the party overview): temporary hit points go
+ * first, healing stops at the maximum, and every token of the character shows the new hit points. Null when the page has no character sheet.
+ */
+export function pageHp(ws: string, pageId: string, damage: number) {
+  const row = db.prepare('SELECT props FROM pages WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL').get(pageId, ws) as { props: string } | undefined
+  const props = parse<{ sheet?: { kind?: string; hp?: { max?: number; current?: number; temp?: number }; deathSaves?: unknown } }>(row?.props ?? '{}', {})
+  const h = props.sheet?.hp
+  if (props.sheet?.kind !== 'character' || !h || typeof h.max !== 'number') return null
+  const cur = h.current ?? h.max, temp = h.temp ?? 0
+  if (damage > 0) { const fromTemp = Math.min(temp, damage); h.temp = temp - fromTemp; h.current = Math.max(0, cur - (damage - fromTemp)) }
+  else { h.current = Math.min(h.max, cur - damage); if (cur === 0 && h.current > 0) props.sheet.deathSaves = { ok: 0, fail: 0 } }
+  db.prepare('UPDATE pages SET props = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(props), now(), pageId)
+  publishWorld(ws, { k: 'refresh', area: 'pages', pageId })
+  for (const t of (db.prepare('SELECT * FROM tokens WHERE page_id = ? AND workspace_id = ?').all(pageId, ws) as TokenDb[]).map(tokenJson)) {
+    const k = keyOfScene(t.sceneId) ?? ws
+    const data = { ...t.data, hp: { ...(t.data.hp as object | undefined), value: h.current, max: h.max, temp: h.temp ?? 0 } }
+    db.prepare('UPDATE tokens SET data = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(data), now(), t.id)
+    emitToken(k, t, tokenRow(t.id, k)!)
+  }
+  return { current: h.current, max: h.max, temp: h.temp ?? 0 }
+}
+
 /** Who sits at a table right now, for the admin dashboard. */
+/** The settings of a table, for the list of tables. */
+export const tableSettings = (ws: string, table: string | null) => stateOf(tableKey(ws, table)).settings
+
 export const tableSnapshot = () => [...conns].map((c) => ({ userId: c.user.id, username: c.user.username, worldId: W(c.ws), tableId: T(c.ws), role: c.role }))
 
 /** An added table was renamed or removed: the people at it are told, or sent away. */

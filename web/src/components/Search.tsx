@@ -45,6 +45,7 @@ export function SearchDialog() {
         { id: 'tabletop', label: 'Open the tabletop', run: () => st.navigate({ type: 'tabletop' }) },
         { id: 'timeline', label: 'Open timeline', run: () => st.navigate({ type: 'timeline' }) },
         { id: 'sessions', label: 'Open sessions and statistics', run: () => st.navigate({ type: 'sessions' }) },
+        ...(st.workspaces.find((w) => w.id === st.wsId)?.role === 'gm' ? [{ id: 'party', label: 'Open the party overview', run: () => st.navigate({ type: 'party' }) }] : []),
         { id: 'templates', label: 'Open templates', run: () => st.navigate({ type: 'templates' }) },
         ...(st.user?.role === 'viewer' ? [] : [{ id: 'library', label: 'Add from the library', hint: bindings.library[0], run: () => st.setUi({ libraryOpen: true }) }]),
         { id: 'libraryview', label: 'Open library', run: () => st.navigate({ type: 'library' }) },

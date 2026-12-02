@@ -27,6 +27,8 @@ import { InfoboxContext, type InfoboxHost } from '../editor/Infobox'
 import type { SheetPatch } from './SheetView'
 import { emptyCharacter, emptyPf2eCharacter, emptyPf2eCreature, pfDerived, patchSheetLocal, sheetOf, wholeSheetPatch, type Sheet } from '../lib/sheet'
 import { CharacterBuilder } from './CharacterBuilder'
+import { PhoneSheet } from './PhoneSheet'
+import { useNarrow } from '../lib/useNarrow'
 import { CharacterSheet, type PictureKey } from './CharacterSheet'
 import { PushDialog, RulesPanel } from './Homebrew'
 import { emptyRules, hasRules, isHomebrewKey } from '../lib/homebrew'
@@ -350,6 +352,9 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
     schedule({ propsPatch: { rules } }, 100)
   }
   const [building, setBuilding] = useState(false)
+  // on a phone a character is played from the phone sheet; the full sheet (and its form) is a tap away
+  const narrow = useNarrow('(max-width: 700px)')
+  const [fullSheet, setFullSheet] = useState(false)
   const createBuilt = (sheet: Sheet) => {
     setBuilding(false)
     setProps({ ...props, sheet })
@@ -573,12 +578,15 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
         {sheetOf(props)?.kind === 'character' ? (
           sheetOf(props)!.pf2e?.char
             ? <Pf2eCharacterSheet sheet={sheetOf(props)!} set={readOnly ? undefined : setSheetFields} />
-            : <CharacterSheet sheet={sheetOf(props)!} set={readOnly ? undefined : setSheetFields} pictures={{
+            : narrow && !fullSheet && !zen && (sheetOf(props)!.classes ?? []).some((c) => c.name.trim())
+            ? <PhoneSheet sheet={sheetOf(props)!} name={title || page.title || 'Character'} portrait={typeof props.portrait === 'string' ? props.portrait : undefined}
+                set={readOnly ? undefined : setSheetFields} onFullSheet={() => setFullSheet(true)} />
+            : <>{narrow && <button className="btn sm ps-back" onClick={() => setFullSheet(false)}>Phone sheet</button>}<CharacterSheet sheet={sheetOf(props)!} set={readOnly ? undefined : setSheetFields} pictures={{
               banner: typeof props.data?.banner === 'string' ? props.data.banner : undefined,
               portrait: typeof props.portrait === 'string' ? props.portrait : undefined,
               token: typeof props.data?.token === 'string' ? props.data.token : undefined,
               ...(readOnly ? {} : { set: (k: PictureKey, url: string | null) => setTypeValue(k, url), pick: pickImage }),
-            }} />
+            }} /></>
         ) : pageType?.id === 'pc' && !readOnly && !zen ? (
           <div className="cs-start">
             <div>

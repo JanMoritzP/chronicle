@@ -26,6 +26,8 @@ export const settingsSchema = z.object({
   /** Accounts that may not sit at this table, and accounts that may not talk. */
   banned: z.array(z.string().max(64)).max(50).default([]),
   muted: z.array(z.string().max(64)).max(50).default([]),
+  /** Who may sit at this table besides its GMs: everyone in the world when empty (a world with more than one group gives each its own). */
+  seats: z.array(z.string().max(64)).max(100).default([]),
   /** The hour of the day at the table (0 to 23), and the scenes whose darkness follows it. */
   hour: z.number().int().min(0).max(23).default(12),
   daylight: z.array(z.string().max(64)).max(200).default([]),
@@ -39,6 +41,7 @@ export const settingsPatch = z.object({
   automation: z.object({ damage: z.boolean(), concentration: z.boolean(), deathSaves: z.boolean(), attacks: z.boolean() }),
   hour: z.number().int().min(0).max(23),
   daylight: z.array(z.string().max(64)).max(200),
+  seats: z.array(z.string().max(64)).max(100),
 }).partial().strict()
 export type TableSettings = z.infer<typeof settingsSchema>
 export const DEFAULT_SETTINGS: TableSettings = settingsSchema.parse({})
@@ -193,7 +196,10 @@ export const clientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('scene.create'), name: z.string().min(1).max(120).optional(), patch: scenePatch.optional() }),
   z.object({ t: z.literal('scene.update'), id, patch: scenePatch }),
   z.object({ t: z.literal('scene.delete'), id }),
-  z.object({ t: z.literal('scene.duplicate'), id }),
+  /** a copy at this table, or at another table of the world (null: the world's own) */
+  z.object({ t: z.literal('scene.duplicate'), id, table: id.nullable().optional() }),
+  /** takes the scene with everything on it to another table of the world */
+  z.object({ t: z.literal('scene.move'), id, table: id.nullable() }),
   /** some players look at this scene while the rest stay at the table's */
   z.object({ t: z.literal('scene.send'), id, to: z.array(id).max(50) }),
   z.object({ t: z.literal('scene.activate'), id }),

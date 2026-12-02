@@ -35,6 +35,7 @@ import { inviteRoutes } from './routes/invites.js'
 import { macroRoutes } from './routes/macros.js'
 import { recapRoutes } from './routes/recap.js'
 import { tableRoutes } from './routes/tables.js'
+import { partyRoutes } from './routes/party.js'
 import { packRoutes } from './routes/packs.js'
 import { mapDocRoutes } from './routes/mapdocs.js'
 import { accessRuleRoutes } from './routes/access.js'
@@ -97,6 +98,7 @@ await app.register(inviteRoutes)
 await app.register(macroRoutes)
 await app.register(recapRoutes)
 await app.register(tableRoutes)
+await app.register(partyRoutes)
 await app.register(packRoutes)
 await app.register(mapDocRoutes)
 await app.register(accessRuleRoutes)
