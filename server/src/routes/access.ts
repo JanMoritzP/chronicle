@@ -57,6 +57,21 @@ export async function accessRuleRoutes(app: FastifyInstance) {
     return { ok: true }
   })
 
+  // a world map marker or a timeline event kept from players on its own
+  for (const [route, table] of [['/api/items/:id/access', 'map_items'], ['/api/events/:id/access', 'events']] as const) {
+    app.put(route, { preHandler: requireUser }, async (req, reply) => {
+      if (!onlyGm(req, reply)) return
+      const { id } = req.params as { id: string }
+      const b = body.safeParse(req.body)
+      if (!b.success) return reply.code(400).send({ error: 'bad request' })
+      const rule = cleanRule(req.worldId!, b.data.rule)
+      // a rule here only hides: "can change" means nothing for a marker or an event
+      const hide = rule && { ...(rule.everyone === 'none' ? { everyone: 'none' as const } : {}), people: Object.fromEntries(Object.entries(rule.people ?? {}).map(([k, v]) => [k, v === 'none' ? 'none' as const : 'view' as const])) }
+      db.prepare(`UPDATE ${table} SET access = ? WHERE id = ?`).run(storedRule(hide), id)
+      return { ok: true }
+    })
+  }
+
   app.put('/api/folders/:id/access', { preHandler: requireUser }, async (req, reply) => {
     if (!onlyGm(req, reply)) return
     const { id } = req.params as { id: string }

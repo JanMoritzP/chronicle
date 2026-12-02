@@ -4,6 +4,7 @@ import type { Pin } from './state'
 import type { DrawKind, Drawing, Tile } from './state'
 import { formatDistance, hexCentres, hexCorners, inTemplate, measure, snap, tokenPixels, type Pt } from './grid'
 import { blockedPath, reach } from './movement'
+import { terrainExtra } from './terrain'
 import { isLightSource, type Cursor, type Ruler, type Scene, type Token } from './state'
 
 // The picture of a scene: background, grid, tokens, rulers, pings and other people's cursors, drawn with WebGL.
@@ -702,7 +703,30 @@ export class TableEngine {
     this.drawings = list
     if (!this.ready) return
     this.drawLayer.removeChildren().forEach((c) => c.destroy({ children: true }))
-    for (const d of list) this.drawLayer.addChild(this.shape(d.kind, d.points, d.color, d.width, d.fill, d.text, d.gmOnly ? 0.6 : 1))
+    for (const d of list) {
+      this.drawLayer.addChild(this.shape(d.kind, d.points, d.color, d.width, d.fill, d.text, d.gmOnly ? 0.6 : 1))
+      if (d.terrain) this.drawLayer.addChild(this.terrainLabel(d))
+    }
+  }
+
+  /** "Difficult terrain" written in the middle of an area marked as such. */
+  private terrainLabel(d: Drawing): Container {
+    const xs = d.points.map((p) => p.x), ys = d.points.map((p) => p.y)
+    const t = new Text({ text: 'Difficult terrain', style: { fontSize: 13, fill: 0xffffff, fontFamily: 'sans-serif', fontWeight: '600', stroke: { color: 0x000000, width: 3 } } })
+    t.anchor.set(0.5)
+    t.alpha = 0.75
+    t.position.set((Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2)
+    return t
+  }
+
+  /** What walking from a to b costs in the scene's units, difficult terrain counted twice. */
+  private walkCost(a: Pt, b: Pt): number {
+    const g = this.scene!
+    const base = measure([a, b], g).distance
+    const areas = this.drawings.filter((d) => d.terrain)
+    if (!areas.length) return base
+    const steps = g.grid === 'square' && g.diagonal !== 'manhattan' ? measure([a, b], { ...g, diagonal: '5-5-5' }).cells : measure([a, b], g).cells
+    return base + terrainExtra(a, b, Math.round(steps), g.grid === 'none', g.gridSize, areas) * g.dist
   }
 
   /** One drawing as a picture. */
@@ -1142,10 +1166,10 @@ export class TableEngine {
         const path = [o, target]
         if (d.origins!.size === 1 && this.scene) {
           const left = this.hooks.moveLeft(lead)
-          const cost = measure(path, this.scene).distance
+          const cost = this.walkCost(o, target)
           // green while the walk is within what is left, yellow up to a dash, red beyond
           const colour = left == null ? 0xffd23f : cost <= left ? 0x4caf50 : cost <= left * 2 ? 0xf1c40f : 0xe74c3c
-          this.drawRuler(path, colour, null, undefined, left == null ? undefined : ` of ${formatDistance(left, this.scene.unit)} left`)
+          this.drawRuler(path, colour, null, undefined, left == null ? undefined : ` of ${formatDistance(left, this.scene.unit)} left`, cost)
         }
         if (now - d.sent > 70) { d.sent = now; d.sentOff = d.off; this.flushMove(d, false); this.hooks.onRuler(path) }
         break
@@ -1308,7 +1332,7 @@ export class TableEngine {
 
   // ---------- drawing the overlays ----------
 
-  private drawRuler(points: Pt[], color: number, into: Container | null, who?: string, suffix = '') {
+  private drawRuler(points: Pt[], color: number, into: Container | null, who?: string, suffix = '', cost?: number) {
     const scene = this.scene
     if (!scene || points.length < 2) return
     const g = into ? new Graphics() : this.ruleG
@@ -1318,7 +1342,7 @@ export class TableEngine {
     g.stroke({ width: 3 / this.world.scale.x, color, alpha: 0.9 })
     for (const p of points) g.circle(p.x, p.y, 5 / this.world.scale.x).fill({ color })
     const m = measure(points, scene)
-    const text = `${who ? `${who}: ` : ''}${formatDistance(m.distance, scene.unit)}${suffix}`
+    const text = `${who ? `${who}: ` : ''}${formatDistance(cost ?? m.distance, scene.unit)}${cost !== undefined && cost > m.distance ? ' (difficult terrain)' : ''}${suffix}`
     const last = points[points.length - 1]
     const label = into ? new Text({ text, style: { fontSize: 14, fill: 0xffffff, fontFamily: 'sans-serif', stroke: { color: 0x000000, width: 3 } } }) : this.ruleLabel
     label.text = text

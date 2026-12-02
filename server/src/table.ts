@@ -15,19 +15,20 @@ import { darknessAt } from './daylight.js'
 import { parseChat, readable, withInline, type Kind, type Part } from './chat.js'
 import { buildSight, canSee, type ObscureData, type Sight, type SightToken } from './sight.js'
 import { blockedPath, type MoveWall } from './movement.js'
+import { terrainExtra } from './terrain.js'
 import { playersOf, playsInWorld } from './players.js'
 import { revalidateCollab } from './collab.js'
 
 /** Only a read-only member needs asking: everyone else is a player anyway. */
 const plays = (ws: string, userId: string, wr: WorldRole) => wr === 'viewer' && playsInWorld(ws, userId)
-import { advance, delay as delayTurn, marker as lairMarker, emptyCombat, end as endCombat, start as startCombat, visible as visibleCombat, withList, type Combat } from './combat.js'
+import { advance, delay as delayTurn, marker as lairMarker, emptyCombat, end as endCombat, spoilsOf, start as startCombat, visible as visibleCombat, withList, type Combat, type Spoils } from './combat.js'
 import { cryptoRng, parseRoll } from './dice.js'
 import { DAMAGE_TYPES_PF2E, firstAttack, leftReach, adjustDamage, concentrationDc, deathSave, longRest, modOf, saveBonusOf, shortRest, type Effect } from './rules5e.js'
 import { parseSheet, type Sheet } from './sheet.js'
 import { cardsText, discardFromHand, drawCards, entriesText, freshDeck, handOf, parseCards, parseEntries, pick, toDiscard, toHand, type DeckState } from './tables.js'
 import { activePack } from './routes/packs.js'
 import { packDamageTypes } from './pack.js'
-import { effectsOf, MAX_EFFECTS, modsOf, tick } from './effects.js'
+import { addEffect, effectsOf, MAX_EFFECTS, modsOf, tick, withEffects } from './effects.js'
 import { encounterRow } from './routes/encounters.js'
 import {
   canCreateToken, canEditStats, canMoveToken, canPing, canRuler, canSeeToken, clientMessage, makeLimiter, parseSettings, redact, roleAt, settingsSchema,
@@ -195,7 +196,10 @@ function trackMove(ws: string, before: TokenRow, after: TokenRow) {
   if (!who || who.tokenId !== after.id) return
   const sc = sceneRow(after.sceneId, ws)
   if (!sc) return
-  const cells = Math.max(Math.abs(after.x - before.x), Math.abs(after.y - before.y)) / sc.grid_size
+  const steps = Math.max(Math.abs(after.x - before.x), Math.abs(after.y - before.y)) / sc.grid_size
+  const terrain = (db.prepare('SELECT kind, points FROM drawings WHERE scene_id = ? AND terrain = 1').all(sc.id) as { kind: string; points: string }[]).map((r) => ({ kind: r.kind, points: parse<{ x: number; y: number }[]>(r.points, []) }))
+  // walking through difficult terrain costs double
+  const cells = steps + terrainExtra(before, after, Math.round(steps), sc.grid === 'none', sc.grid_size, terrain)
   const moved = Math.round(((who.moved ?? 0) + cells * sc.dist) * 10) / 10
   saveCombat(ws, withList(combat, combat.list.map((x) => (x.id === who.id ? { ...x, moved } : x))))
   // stepping away from someone who could hit back: whoever has their reaction ready may make an opportunity attack
@@ -260,9 +264,9 @@ function postChat(ws: string, userId: string, name: string, kind: Kind, to: stri
   for (const x of inWorld(ws)) if (readable(msg, x.user.id, x.role === 'gm')) send(x, { t: 'chat.msg', msg: { ...msg } })
 }
 
-interface DrawingDb { id: string; scene_id: string; user_id: string; kind: string; points: string; color: string; width: number; fill: string; text: string; gm_only: number }
+interface DrawingDb { id: string; scene_id: string; user_id: string; kind: string; points: string; color: string; width: number; fill: string; text: string; gm_only: number; terrain: number }
 const drawingJson = (r: DrawingDb) => ({
-  id: r.id, sceneId: r.scene_id, userId: r.user_id, kind: r.kind, points: parse<{ x: number; y: number }[]>(r.points, []), color: r.color, width: r.width, fill: r.fill, text: r.text, gmOnly: !!r.gm_only,
+  id: r.id, sceneId: r.scene_id, userId: r.user_id, kind: r.kind, points: parse<{ x: number; y: number }[]>(r.points, []), color: r.color, width: r.width, fill: r.fill, text: r.text, gmOnly: !!r.gm_only, terrain: !!r.terrain,
 })
 interface PinDb { id: string; x: number; y: number; label: string; page_id: string | null; gm_only: number }
 /** Pins on a scene; the GM's own are left out for everyone else. */
@@ -645,7 +649,7 @@ function endConcentration(ws: string, userId: string, caster: TokenRow) {
     const all = effectsOf(t.data)
     const gone = all.filter((e) => e.concentration && e.from === caster.id)
     if (!gone.length) continue
-    const data = { ...t.data, effects: all.filter((e) => !gone.includes(e)) }
+    const data = withEffects(t.data, all.filter((e) => !gone.includes(e)))
     db.prepare('UPDATE tokens SET data = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(data), now(), id)
     postChat(ws, userId, t.name, t.hidden || t.data.hpPrivate ? 'gmroll' : 'emote', [], [{ t: 'text', text: `${gone.map((e) => e.name).join(', ')} ends: ${caster.name} stopped concentrating` }])
     emitToken(ws, t, tokenRow(id, ws)!)
@@ -660,7 +664,7 @@ function tickEffects(ws: string, userId: string) {
     const all = t ? effectsOf(t.data) : []
     if (!t || !all.some((e) => e.rounds != null)) continue
     const { kept, ended } = tick(all)
-    db.prepare('UPDATE tokens SET data = ?, updated_at = ? WHERE id = ?').run(JSON.stringify({ ...t.data, effects: kept }), now(), id)
+    db.prepare('UPDATE tokens SET data = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(withEffects(t.data, kept)), now(), id)
     if (ended.length) postChat(ws, userId, t.name, t.hidden || t.data.hpPrivate ? 'gmroll' : 'emote', [], [{ t: 'text', text: `${ended.map((e) => e.name).join(', ')} ${ended.length === 1 ? 'ends' : 'end'}` }])
     emitToken(ws, t, tokenRow(id, ws)!)
   }
@@ -674,7 +678,7 @@ function endTurnEffects(ws: string, userId: string, combat: Combat) {
   const all = effectsOf(t.data)
   const over = all.filter((e) => e.until === 'turn' && e.armed)
   if (!over.length) return
-  db.prepare('UPDATE tokens SET data = ?, updated_at = ? WHERE id = ?').run(JSON.stringify({ ...t.data, effects: all.filter((e) => !over.includes(e)) }), now(), t.id)
+  db.prepare('UPDATE tokens SET data = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(withEffects(t.data, all.filter((e) => !over.includes(e)))), now(), t.id)
   postChat(ws, userId, t.name, t.hidden || t.data.hpPrivate ? 'gmroll' : 'emote', [], [{ t: 'text', text: `${over.map((e) => e.name).join(', ')} ${over.length === 1 ? 'ends' : 'end'}` }])
   emitToken(ws, t, tokenRow(t.id, ws)!)
 }
@@ -694,18 +698,24 @@ function announceTurn(ws: string, userId: string, combat: Combat) {
   if (who.note) postChat(ws, userId, who.name, who.hidden || t?.hidden ? 'gmroll' : 'emote', [], [{ t: 'text', text: `${who.name}: ${who.note}` }])
 }
 
-/** When a fight ends: who was put out of it and what that is worth in experience, said to the GM. */
+/** When a fight ends: who was put out of it, what that is worth in experience and each character's share, and what they leave behind, said to the GM. */
 function combatSummary(ws: string, userId: string, combat: Combat) {
   if (!combat.active) return
-  const beaten: { name: string; xp: number }[] = []
+  const beaten: (Spoils & { xp: number })[] = []
+  let characters = 0
   for (const x of combat.list) {
-    if (!x.done || !x.tokenId) continue
-    const t = tokenRow(x.tokenId, ws)
+    const t = x.tokenId ? tokenRow(x.tokenId, ws) : undefined
     const sheet = t ? readSheet(ws, t.pageId)?.sheet : undefined
-    if (sheet && sheet.kind !== 'character' && typeof sheet.xp === 'number') beaten.push({ name: x.name, xp: sheet.xp })
+    if (sheet?.kind === 'character' || (t && t.owners.length > 0)) { characters++; continue }
+    if (!x.done || !sheet) continue
+    beaten.push({ name: x.name, xp: typeof sheet.xp === 'number' ? sheet.xp : 0, inventory: sheet.inventory, currency: sheet.currency })
   }
-  const total = beaten.reduce((n, b) => n + b.xp, 0)
-  postChat(ws, userId, 'Combat', 'gmroll', [], [{ t: 'text', text: `The fight ended in round ${combat.round}.${beaten.length ? ` Beaten: ${beaten.map((b) => `${b.name} (${b.xp} XP)`).join(', ')}. ${total} XP in all.` : ' Nothing with an experience value was beaten.'}` }])
+  const s = spoilsOf(beaten, characters)
+  const lines = [`The fight ended in round ${combat.round}.`]
+  if (beaten.some((b) => b.xp)) lines.push(`Beaten: ${beaten.map((b) => `${b.name} (${b.xp} XP)`).join(', ')}. ${s.xp} XP in all${s.share ? `, ${s.share} XP for each of ${characters} ${characters === 1 ? 'character' : 'characters'}` : ''}.`)
+  else lines.push('Nothing with an experience value was beaten.')
+  if (s.items || s.coins) lines.push(`Left behind: ${[s.items, s.coins].filter(Boolean).join('; ')}.`)
+  postChat(ws, userId, 'Combat', 'gmroll', [], [{ t: 'text', text: lines.join(' ') }])
 }
 
 async function handle(c: Conn, m: ClientMessage) {
@@ -960,7 +970,7 @@ async function handle(c: Conn, m: ClientMessage) {
       const all = effectsOf(before.data)
       if (all.length >= MAX_EFFECTS) return nack(c, m, 'That token has as many effects as it can carry.')
       if (m.effect.from && !tokenRow(m.effect.from, ws)) return nack(c, m, 'no such token')
-      const data = { ...before.data, effects: [...all, { id: uid(), ...m.effect }] }
+      const data = addEffect(before.data, { id: uid(), ...m.effect })
       db.prepare('UPDATE tokens SET data = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(data), now(), m.id)
       const quiet = before.hidden || !!before.data.hpPrivate
       postChat(ws, c.user.id, before.name, quiet ? 'gmroll' : 'emote', [], [{ t: 'text', text: `is under ${m.effect.name}${m.effect.rounds ? ` for ${m.effect.rounds} ${m.effect.rounds === 1 ? 'round' : 'rounds'}` : ''}` }])
@@ -972,7 +982,7 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!canEditStats(c.role, c.user.id, before, settings)) return nack(c, m, 'not allowed')
       const all = effectsOf(before.data)
       if (!all.some((e) => e.id === m.effectId)) return nack(c, m, 'no such effect')
-      const data = { ...before.data, effects: all.filter((e) => e.id !== m.effectId) }
+      const data = withEffects(before.data, all.filter((e) => e.id !== m.effectId))
       db.prepare('UPDATE tokens SET data = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(data), now(), m.id)
       return emitToken(ws, before, tokenRow(m.id, ws)!)
     }
@@ -1391,8 +1401,10 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!(gm || (c.role === 'player' && settings.playersDraw))) return nack(c, m, 'not allowed')
       if (!sceneRow(m.sceneId, ws)) return nack(c, m, 'no such scene')
       const id = uid()
-      db.prepare('INSERT INTO drawings(id,scene_id,workspace_id,user_id,kind,points,color,width,fill,text,gm_only,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
-        .run(id, m.sceneId, ws, c.user.id, m.kind, JSON.stringify(m.points), m.color, m.width, m.fill ?? '', m.text ?? '', gm && m.gmOnly ? 1 : 0, now())
+      // only the GM marks difficult terrain, and only an area can be one
+      const terrain = gm && m.terrain && (m.kind === 'rect' || m.kind === 'ellipse' || (m.kind === 'polygon' && m.points.length > 2)) ? 1 : 0
+      db.prepare('INSERT INTO drawings(id,scene_id,workspace_id,user_id,kind,points,color,width,fill,text,gm_only,terrain,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(id, m.sceneId, ws, c.user.id, m.kind, JSON.stringify(m.points), m.color, m.width, m.fill ?? '', m.text ?? '', gm && m.gmOnly ? 1 : 0, terrain, now())
       const d = drawingRow(id)!
       for (const x of inWorld(ws)) if (x.scene === m.sceneId && (x.role === 'gm' || !d.gmOnly)) send(x, { t: 'draw', drawing: d })
       // a temporary drawing goes by itself

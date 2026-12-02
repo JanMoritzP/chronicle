@@ -140,6 +140,32 @@ check('nor are todos of hidden pages', !todos.some((t) => t.pageId === inFolder.
 check('the GM sees it', (await call('GET', `/api/workspaces/${ws}/todos`, null, gmCookie)).data.some((t) => t.message === 'plant the clue'))
 check('the trash leaves hidden pages out', (await call('DELETE', `/api/pages/${inFolder.id}`, null, gmCookie)).status === 200 && !(await call('GET', `/api/workspaces/${ws}/trash`, null, alice.cookie)).data.some((p) => p.id === inFolder.id))
 
+// ---------- map markers and timeline events kept on their own ----------
+const ev = (await call('POST', `/api/workspaces/${ws}/events`, { title: 'The duke poisons the king', tStart: 10 }, gmCookie)).data
+check('an editor can not hide an event', (await call('PUT', `/api/events/${ev.id}/access`, { rule: { everyone: 'none' } }, alice.cookie)).status === 403)
+check('a GM hides an event from players', (await call('PUT', `/api/events/${ev.id}/access`, { rule: { everyone: 'none', people: { [bob.id]: 'view' } } }, gmCookie)).status === 200)
+const evFor = async (c) => (await call('GET', `/api/workspaces/${ws}/events`, null, c)).data.some((e) => e.id === ev.id)
+check('the hidden event is not listed for a player', !(await evFor(alice.cookie)))
+check('it is listed for the player it is shown to', await evFor(bob.cookie))
+check('and for the GM, with its rule', (await call('GET', `/api/workspaces/${ws}/events`, null, gmCookie)).data.find((e) => e.id === ev.id)?.access?.everyone === 'none')
+check('a player who does not see it can not change it', (await call('PATCH', `/api/events/${ev.id}`, { title: 'x' }, alice.cookie)).status === 404)
+check('nor delete it', (await call('DELETE', `/api/events/${ev.id}`, null, alice.cookie)).status === 404)
+
+const png1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+const form = new FormData()
+form.append('name', 'Realm')
+form.append('file', new Blob([png1], { type: 'image/png' }), 'realm.png')
+const map = await (await fetch(`${base}/api/workspaces/${ws}/maps`, { method: 'POST', headers: { cookie: gmCookie }, body: form })).json()
+const marker = (await call('POST', `/api/maps/${map.id}/items`, { kind: 'point', title: 'Hidden cave', geometry: [0, 0], pageId: plot.id }, gmCookie)).data
+const town = (await call('POST', `/api/maps/${map.id}/items`, { kind: 'point', title: 'Town', geometry: [1, 1] }, gmCookie)).data
+check('a GM hides a marker from one player', (await call('PUT', `/api/items/${marker.id}/access`, { rule: { people: { [alice.id]: 'none' } } }, gmCookie)).status === 200)
+const itemsFor = async (c) => (await call('GET', `/api/maps/${map.id}`, null, c)).data.items.map((i) => i.id)
+check('the marker is not on the map for that player', !(await itemsFor(alice.cookie)).includes(marker.id) && (await itemsFor(alice.cookie)).includes(town.id))
+check('it is for another player', (await itemsFor(bob.cookie)).includes(marker.id))
+check('nor where its page is pinned', !(await call('GET', `/api/pages/${plot.id}/pins`, null, alice.cookie)).data.some((p) => p.id === marker.id))
+check('a player who does not see it can not move it', (await call('PATCH', `/api/items/${marker.id}`, { geometry: [5, 5] }, alice.cookie)).status === 404)
+check('a rule on a marker can not give the right to change', (await call('PUT', `/api/items/${town.id}/access`, { rule: { everyone: 'edit' } }, gmCookie)).status === 200 && (await call('GET', `/api/maps/${map.id}`, null, gmCookie)).data.items.find((i) => i.id === town.id).access === null)
+
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await sleep(100)
 console.log(failed ? `\n${failed} FAILED` : '\nall passed')

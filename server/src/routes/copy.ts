@@ -117,6 +117,7 @@ export async function copyRoutes(app: FastifyInstance) {
     const upMap = new Map<string, string>()
     const titleOf = (id: string) => (db.prepare('SELECT title FROM pages WHERE id = ?').get(id) as { title: string } | undefined)?.title ?? ''
     let ghosted = 0
+    const extra = { events: 0, pins: 0, pinsLeft: 0, versions: 0 }
     const copiedFiles: string[] = []
 
     const copyUpload = (url: string): string => {
@@ -152,6 +153,24 @@ export async function copyRoutes(app: FastifyInstance) {
         db.prepare('INSERT INTO stat_templates(id,workspace_id,name,definition,created_at,updated_at) VALUES(?,?,?,?,?,?)').run(nid, target, row.name, row.definition, t, t)
       }
       tplMap.set(id, nid)
+      return nid
+    }
+
+    // a custom special page type goes along with its pages (one of the same name in the target world is used instead)
+    const typeMap = new Map<string, string>()
+    const copyType = (id: unknown): unknown => {
+      if (typeof id !== 'string') return id
+      const hit = typeMap.get(id)
+      if (hit) return hit
+      const row = db.prepare('SELECT name, icon, tag, source, definition FROM page_types WHERE id = ? AND workspace_id = ?').get(id, srcWs) as { name: string; icon: string; tag: string; source: string; definition: string } | undefined
+      if (!row) return id // a built-in type
+      const same = db.prepare('SELECT id FROM page_types WHERE workspace_id = ? AND name = ? COLLATE NOCASE').get(target, row.name) as { id: string } | undefined
+      const nid = same?.id ?? uid()
+      if (!same) {
+        const t = now()
+        db.prepare('INSERT INTO page_types(id,workspace_id,name,icon,tag,source,definition,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').run(nid, target, row.name, row.icon, row.tag, row.source, row.definition, t, t)
+      }
+      typeMap.set(id, nid)
       return nid
     }
 
@@ -194,6 +213,7 @@ export async function copyRoutes(app: FastifyInstance) {
           rewrite(doc)
           const props = JSON.parse(p.props)
           if (typeof props?.portrait === 'string') props.portrait = copyUpload(props.portrait)
+          if (props?.type) props.type = copyType(props.type)
           if (props?.data && typeof props.data === 'object') {
             for (const [k, v] of Object.entries(props.data) as [string, any][]) {
               if (Array.isArray(v)) {
@@ -241,6 +261,40 @@ export async function copyRoutes(app: FastifyInstance) {
         for (const r of rels) {
           if (idMap.has(r.source_id) && idMap.has(r.target_id)) ins.run(uid(), target, idMap.get(r.source_id), idMap.get(r.target_id), r.kind, r.label, t)
         }
+        const marks = `(${pages.map(() => '?').join(',')})`
+        const srcIds = pages.map((p) => p.id)
+        // timeline events of the copied pages; dates are day counts, so they keep their place in the target's calendar
+        for (const e of db.prepare(`SELECT title, page_id, t_start, t_end, access FROM events WHERE workspace_id = ? AND page_id IN ${marks}`).all(srcWs, ...srcIds) as { title: string; page_id: string; t_start: number; t_end: number | null; access: string | null }[]) {
+          db.prepare('INSERT INTO events(id,workspace_id,page_id,title,t_start,t_end,access,created_at) VALUES(?,?,?,?,?,?,?,?)').run(uid(), target, idMap.get(e.page_id), e.title, e.t_start, e.t_end, e.access, t)
+          extra.events++
+        }
+        // map pins of the copied pages land on the map of the same name in the target world, where there is one
+        const mapByName = new Map((db.prepare('SELECT id, name FROM maps WHERE workspace_id = ?').all(target) as { id: string; name: string }[]).map((m) => [m.name.toLowerCase(), m.id]))
+        const items = db.prepare(
+          `SELECT i.*, m.name AS map_name, l.name AS layer_name, tm.name AS target_name FROM map_items i JOIN maps m ON m.id = i.map_id
+           LEFT JOIN map_layers l ON l.id = i.layer_id LEFT JOIN maps tm ON tm.id = i.target_map_id
+           WHERE m.workspace_id = ? AND i.page_id IN ${marks}`,
+        ).all(srcWs, ...srcIds) as Record<string, any>[]
+        for (const i of items) {
+          const mapId = mapByName.get(String(i.map_name).toLowerCase())
+          if (!mapId) { extra.pinsLeft++; continue }
+          const layer = i.layer_name ? (db.prepare('SELECT id FROM map_layers WHERE map_id = ? AND name = ? COLLATE NOCASE').get(mapId, i.layer_name) as { id: string } | undefined)?.id ?? null : null
+          db.prepare(
+            `INSERT INTO map_items(id,map_id,layer_id,kind,title,geometry,page_id,target_map_id,style,time_mode,keyframes,journey,access,created_at,updated_at)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          ).run(uid(), mapId, layer, i.kind, i.title, i.geometry, idMap.get(i.page_id), i.target_name ? mapByName.get(String(i.target_name).toLowerCase()) ?? null : null, i.style, i.time_mode, i.keyframes, i.journey, i.access, t, t)
+          extra.pins++
+        }
+        // the history of each page, with its links and pictures carried the same way as the page itself
+        const ghostedBefore = ghosted
+        for (const v of db.prepare(`SELECT * FROM page_versions WHERE page_id IN ${marks} ORDER BY created_at`).all(...srcIds) as Record<string, any>[]) {
+          let content = v.content
+          try { const d = JSON.parse(v.content) as DocNode; rewrite(d); content = JSON.stringify(d) } catch { /* an old entry that is not a document stays as it was */ }
+          db.prepare('INSERT INTO page_versions(id,page_id,title,content,word_count,created_at,author_id,author_name,props,meta,reason,restored_from) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+            .run(uid(), idMap.get(v.page_id), v.title, content, v.word_count, v.created_at, v.author_id, v.author_name, v.props, v.meta, v.reason, v.restored_from)
+          extra.versions++
+        }
+        ghosted = ghostedBefore
       })()
     } catch (e) {
       for (const f of copiedFiles) fs.rmSync(f, { force: true })
@@ -250,6 +304,6 @@ export async function copyRoutes(app: FastifyInstance) {
     const ghostNames = (db.prepare(
       `SELECT COUNT(DISTINCT lower(target_name)) n FROM links WHERE target_id IS NULL AND lib_key IS NULL AND source_id IN (${result.map(() => '?').join(',')})`,
     ).get(...result.map((r) => r.to)) as { n: number }).n
-    return { workspaceId: target, pages: result, ghostLinks: ghosted, unresolvedNames: ghostNames, images: upMap.size }
+    return { workspaceId: target, pages: result, ghostLinks: ghosted, unresolvedNames: ghostNames, images: upMap.size, pageTypes: typeMap.size, ...extra }
   })
 }

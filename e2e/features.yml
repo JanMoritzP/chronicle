@@ -330,9 +330,19 @@ areas:
         files: [web/src/components/TimeBar.tsx]
       - id: maps.child
         name: "Child maps"
+      - id: maps.hidden
+        name: "Keep a marker from the players"
+        files: [web/src/components/ThingAccess.tsx, web/src/components/MapInspector.tsx]
+      - id: maps.live
+        name: "An open map follows other people's changes"
+        status: planned
+        note: Needs two people on one map; the server side is in smoke-maps and smoke-access.
       - id: timeline
         name: "Timeline events"
         files: [web/src/components/MapsViews.tsx]
+      - id: timeline.hidden
+        name: "Keep an event from the players"
+        files: [web/src/components/ThingAccess.tsx, web/src/components/MapsViews.tsx]
       - id: timeline.calendar
         name: "Custom calendar"
         files: [web/src/lib/calendar.ts]
@@ -423,6 +433,10 @@ areas:
       - id: copy
         name: "Copy a page to another world"
         files: [web/src/components/CopyDialog.tsx]
+      - id: copy.extras
+        name: "Special page types, timeline events, map pins and history go along with copied pages"
+        status: planned
+        note: Covered on the server by scripts/smoke-copy.mjs.
       - id: import
         name: "Import pages from other apps (Markdown files with links)"
         files: [web/src/components/ImportDialog.tsx, web/src/lib/import/formats.ts, web/src/lib/import/markdown.ts, web/src/lib/import/run.ts]
@@ -677,6 +691,14 @@ areas:
       - id: table.draw-more
         name: "Arrows, shapes, fill strength, fading marks, moving a drawing, covered squares of an area, pins that open pages, ping and pull"
         files: [web/src/tabletop/engine.ts, web/src/components/PinDialog.tsx]
+      - id: table.terrain
+        name: "Difficult terrain drawn by the GM costs double on the drag ruler and in combat; Ctrl+Z takes back a drawing"
+        files: [web/src/tabletop/terrain.ts, web/src/tabletop/engine.ts, server/src/terrain.ts]
+      - id: table.effect-conditions
+        name: "An effect brings a condition that goes when the effect ends"
+        files: [web/src/components/TableParts.tsx, server/src/effects.ts]
+        status: planned
+        note: The rule is covered by scripts/test-effects.ts.
       - id: table.combat-more
         name: "Waiting in the order, lair lines, legendary actions, reminders, effects that end with a turn, hidden groups, the end-of-fight summary"
         files: [web/src/components/TableParts.tsx, server/src/combat.ts, server/src/table.ts]

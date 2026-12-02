@@ -1,4 +1,4 @@
-import { Map as MapIcon, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { EyeOff, Map as MapIcon, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import {
@@ -6,11 +6,13 @@ import {
 } from '../lib/calendar'
 import { startMapUpload } from '../lib/mapUpload'
 import { useWorld } from '../lib/world'
-import { confirmDialog } from '../lib/dialog'
+import { useIsGm } from '../lib/access'
+import { alertDialog, confirmDialog } from '../lib/dialog'
 import { useStore } from '../store'
-import type { EventRow } from '../types'
+import type { AccessRule, EventRow } from '../types'
 import { DateField } from './DateField'
 import { PagePicker } from './PagePicker'
+import { isHidden, ThingAccess } from './ThingAccess'
 
 function useWorldLoaded() {
   const wsId = useStore((s) => s.wsId)
@@ -166,7 +168,8 @@ export function TimelineView() {
   const canEdit = useStore((s) => s.user?.role) !== 'viewer'
   const nav = useStore.getState().navigate
   const [editCal, setEditCal] = useState(false)
-  const [draft, setDraft] = useState<{ id?: string; title: string; pageId: string | null; t: number; end: number | null } | null>(null)
+  const [draft, setDraft] = useState<{ id?: string; title: string; pageId: string | null; t: number; end: number | null; access?: AccessRule | null } | null>(null)
+  const gm = useIsGm()
   const [q, setQ] = useState('')
 
   const pageOf = (id: string | null) => (id ? pages.find((p) => p.id === id) : undefined)
@@ -215,10 +218,15 @@ export function TimelineView() {
             {draft.pageId ? <div className="row"><span className="chip">{pageOf(draft.pageId)?.title}</span><button className="btn sm" onClick={() => setDraft({ ...draft, pageId: null })}>Clear</button></div>
               : <PagePicker placeholder="Attach to a page…" onPick={(p) => setDraft({ ...draft, pageId: p.id, title: draft.title || p.title })} />}
           </div>
+          {gm && <ThingAccess rule={draft.access} onChange={(access) => setDraft({ ...draft, access })} />}
           <div className="row">
             <button className="btn primary" disabled={!draft.title.trim()} onClick={async () => {
               const body = { title: draft.title.trim(), pageId: draft.pageId, tStart: draft.t, tEnd: draft.end }
-              if (draft.id) await api.patchEvent(draft.id, body); else await api.createEvent(wsId, body)
+              try {
+                const saved = draft.id ? await api.patchEvent(draft.id, body) : await api.createEvent(wsId, body)
+                const before = events.find((e) => e.id === saved.id)?.access ?? null
+                if (gm && JSON.stringify(before) !== JSON.stringify(draft.access ?? null)) await api.setEventAccess(saved.id, draft.access ?? null)
+              } catch (e: any) { alertDialog(e.message); return }
               await useWorld.getState().reloadEvents()
               setDraft(null)
             }}>{draft.id ? 'Save event' : 'Add event'}</button>
@@ -241,10 +249,11 @@ export function TimelineView() {
                 <div className="tl-date">{formatRange(cal, e.tStart, e.tEnd)}</div>
                 <div className="grow">
                   <b>{e.title}</b>
+                  {gm && isHidden(e.access) && <span className="muted" title="Kept from some or all players"> <EyeOff size={12} /></span>}
                   {pg && <> · <a data-page-id={pg.id} onClick={() => nav({ type: 'page', id: pg.id })}>{pg.title || 'Untitled'}</a></>}
                   {pin && <> · <a title={pin.mapName} onClick={() => { localStorage.setItem(`mapT:${pin.mapId}`, String(e.tStart)); localStorage.setItem(`mapTimeOn:${pin.mapId}`, '1'); nav({ type: 'map', id: pin.mapId }) }}>on map “{pin.mapName}”</a></>}
                 </div>
-                {canEdit && <button className="icon-btn" title="Edit" onClick={() => { setDraft({ id: e.id, title: e.title, pageId: e.pageId, t: e.tStart, end: e.tEnd }); window.scrollTo?.(0, 0); document.querySelector('.view')?.scrollTo?.(0, 0) }}><Pencil size={14} /></button>}
+                {canEdit && <button className="icon-btn" title="Edit" onClick={() => { setDraft({ id: e.id, title: e.title, pageId: e.pageId, t: e.tStart, end: e.tEnd, access: e.access ?? null }); window.scrollTo?.(0, 0); document.querySelector('.view')?.scrollTo?.(0, 0) }}><Pencil size={14} /></button>}
                 {canEdit && <button className="icon-btn" title="Delete" onClick={async () => { if (await confirmDialog('Delete this event?', { okLabel: 'Delete', danger: true })) { await api.deleteEvent(e.id); useWorld.getState().reloadEvents() } }}><Trash2 size={14} /></button>}
               </div>
             )

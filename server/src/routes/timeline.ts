@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { requireEditor, requireUser } from '../auth.js'
 import { accessOf } from '../access.js'
 import { db, now } from '../db.js'
+import { parseRule, seesThing } from '../pageAccess.js'
 import { uid } from '../pages.js'
 
 const unit = z.object({
@@ -58,10 +59,10 @@ export async function timelineRoutes(app: FastifyInstance) {
   app.get('/api/workspaces/:ws/events', { preHandler: requireUser }, async (req) => {
     const { ws } = req.params as { ws: string }
     const a = accessOf(req, ws)
-    // an event about a page kept from this person is kept from them too
+    // an event about a page kept from this person is kept from them too, and so is one hidden on its own
     return (db.prepare(
-      `SELECT id, page_id AS pageId, title, t_start AS tStart, t_end AS tEnd FROM events WHERE workspace_id = ? ORDER BY t_start`,
-    ).all(ws) as { pageId: string | null }[]).filter((e) => a.sees(e.pageId))
+      `SELECT id, page_id AS pageId, title, t_start AS tStart, t_end AS tEnd, access FROM events WHERE workspace_id = ? ORDER BY t_start`,
+    ).all(ws) as { pageId: string | null; access: string | null }[]).filter((e) => seesThing(a, e.access, e.pageId)).map((e) => ({ ...e, access: parseRule(e.access) }))
   })
 
   const eventBody = z.object({
@@ -80,13 +81,13 @@ export async function timelineRoutes(app: FastifyInstance) {
     const id = uid()
     db.prepare('INSERT INTO events(id,workspace_id,page_id,title,t_start,t_end,created_at) VALUES(?,?,?,?,?,?,?)')
       .run(id, ws, d.pageId ?? null, d.title, d.tStart, d.tEnd ?? null, now())
-    return { id, pageId: d.pageId ?? null, title: d.title, tStart: d.tStart, tEnd: d.tEnd ?? null }
+    return { id, pageId: d.pageId ?? null, title: d.title, tStart: d.tStart, tEnd: d.tEnd ?? null, access: null }
   })
 
   app.patch('/api/events/:id', { preHandler: requireEditor }, async (req, reply) => {
     const { id } = req.params as { id: string }
     const cur = db.prepare('SELECT * FROM events WHERE id = ?').get(id) as any
-    if (!cur) return reply.code(404).send({ error: 'not found' })
+    if (!cur || !seesThing(accessOf(req), cur.access, cur.page_id)) return reply.code(404).send({ error: 'not found' })
     const b = eventBody.partial().safeParse(req.body)
     if (!b.success) return reply.code(400).send({ error: 'bad event' })
     const d = b.data
@@ -95,11 +96,13 @@ export async function timelineRoutes(app: FastifyInstance) {
     if (tEnd != null && tEnd < tStart) return reply.code(400).send({ error: 'End is before start' })
     db.prepare('UPDATE events SET title=?, page_id=?, t_start=?, t_end=? WHERE id=?')
       .run(d.title ?? cur.title, d.pageId !== undefined ? d.pageId : cur.page_id, tStart, tEnd, id)
-    return { id, pageId: d.pageId !== undefined ? d.pageId : cur.page_id, title: d.title ?? cur.title, tStart, tEnd }
+    return { id, pageId: d.pageId !== undefined ? d.pageId : cur.page_id, title: d.title ?? cur.title, tStart, tEnd, access: parseRule(cur.access) }
   })
 
-  app.delete('/api/events/:id', { preHandler: requireEditor }, async (req) => {
+  app.delete('/api/events/:id', { preHandler: requireEditor }, async (req, reply) => {
     const { id } = req.params as { id: string }
+    const cur = db.prepare('SELECT page_id, access FROM events WHERE id = ?').get(id) as { page_id: string | null; access: string | null } | undefined
+    if (cur && !seesThing(accessOf(req), cur.access, cur.page_id)) return reply.code(404).send({ error: 'not found' })
     db.prepare('DELETE FROM events WHERE id = ?').run(id)
     return { ok: true }
   })

@@ -15,7 +15,7 @@ import { LightFields } from './TableLight'
 import { SheetCard, catchRoll, loadSheet, useSheet, type AttackKit } from './TableSheet'
 
 const VALUED = new Set(['Clumsy', 'Doomed', 'Drained', 'Dying', 'Enfeebled', 'Frightened', 'Sickened', 'Slowed', 'Stunned', 'Stupefied', 'Wounded'])
-interface Effect { id: string; until?: 'turn'; name: string; rounds: number | null; ac?: number; attack?: string; save?: string; from?: string; concentration?: boolean }
+interface Effect { id: string; until?: 'turn'; name: string; rounds: number | null; ac?: number; attack?: string; save?: string; from?: string; concentration?: boolean; condition?: string }
 const PRESETS: Record<string, Omit<Effect, 'id'>> = {
   Bless: { name: 'Bless', rounds: 10, attack: '+1d4', save: '+1d4', concentration: true },
   Bane: { name: 'Bane', rounds: 10, attack: '-1d4', save: '-1d4', concentration: true },
@@ -34,6 +34,8 @@ function Effects({ token, can }: { token: Token; can: boolean }) {
   const [ac, setAc] = useState('')
   const [preset, setPreset] = useState('')
   const [untilTurn, setUntilTurn] = useState(false)
+  const [condition, setCondition] = useState('')
+  const conditionNames = useRules().conditions
   const caster = ((token.data.conditions ?? []) as string[]).includes('Concentrating')
   const add = (e: Omit<Effect, 'id'>) => sendTable({ t: 'effect.add', id: token.id, effect: { ...e, ...(e.concentration ? { from: token.id } : {}) } })
   if (!can && !effects.length) return null
@@ -42,7 +44,7 @@ function Effects({ token, can }: { token: Token; can: boolean }) {
       <div className="tt-chips" role="group" aria-label="Effects">
         {effects.map((e) => (
           <span key={e.id} className="tt-chip on" title={modsText(e)}>
-            {e.name}{e.rounds != null ? ` (${e.rounds})` : e.until ? ' (until their turn ends)' : ''}{modsText(e) ? ` ${modsText(e)}` : ''}
+            {e.name}{e.rounds != null ? ` (${e.rounds})` : e.until ? ' (until their turn ends)' : ''}{modsText(e) ? ` ${modsText(e)}` : ''}{e.condition && e.condition !== e.name ? `, ${e.condition}` : ''}
             {can && <button className="tt-x" aria-label={`End ${e.name}`} onClick={() => sendTable({ t: 'effect.remove', id: token.id, effectId: e.id })}>×</button>}
           </span>
         ))}
@@ -56,7 +58,11 @@ function Effects({ token, can }: { token: Token; can: boolean }) {
           <input className="input" placeholder="Effect" aria-label="Spell effect" value={name} onChange={(e) => setName(e.target.value)} />
           <input className="input tt-num" inputMode="numeric" placeholder="Rounds" aria-label="Duration in rounds" value={rounds} onChange={(e) => setRounds(e.target.value.replace(/[^\d]/g, ''))} />
           <input className="input tt-num" inputMode="numeric" placeholder="AC" aria-label="Bonus to armor of the effect" value={ac} onChange={(e) => setAc(e.target.value.replace(/[^\d-]/g, ''))} />
-          <button className="btn sm" disabled={!name.trim()} onClick={() => { add({ name: name.trim(), rounds: untilTurn ? null : rounds ? Math.min(999, Number(rounds)) : null, ...(untilTurn ? { until: 'turn' as const } : {}), ...(Number(ac) ? { ac: Math.max(-10, Math.min(10, Number(ac))) } : {}) }); setName(''); setRounds(''); setAc(''); setUntilTurn(false) }}>Apply</button>
+          <button className="btn sm" disabled={!name.trim()} onClick={() => { add({ name: name.trim(), rounds: untilTurn ? null : rounds ? Math.min(999, Number(rounds)) : null, ...(untilTurn ? { until: 'turn' as const } : {}), ...(Number(ac) ? { ac: Math.max(-10, Math.min(10, Number(ac))) } : {}), ...(condition ? { condition } : {}) }); setName(''); setRounds(''); setAc(''); setUntilTurn(false); setCondition('') }}>Apply</button>
+          <Select className="input tt-type" value={condition} title="A condition that lasts as long as the effect" onChange={(v) => { setCondition(v); if (v && !name.trim()) setName(v) }}>
+            <option value="">No condition</option>
+            {conditionNames.map((c) => <option key={c} value={c}>{c}</option>)}
+          </Select>
           <label className="tt-check"><input type="checkbox" checked={untilTurn} onChange={(e) => setUntilTurn(e.target.checked)} />Until the end of their next turn</label>
           {caster && <small className="muted">Spell effects end when this token stops concentrating.</small>}
         </div>

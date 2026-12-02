@@ -291,6 +291,8 @@ export const clientMessage = z.discriminatedUnion('t', [
     t: z.literal('draw.add'), sceneId: id, kind: z.enum(['free', 'line', 'arrow', 'polygon', 'rect', 'ellipse', 'text', 'cone', 'beam', 'blast', 'cube']), points: z.array(point).min(1).max(600),
     color: z.string().regex(/^#[0-9a-fA-F]{3,8}$/), width: z.number().min(1).max(40), fill: z.string().regex(/^(#[0-9a-fA-F]{3,8}|)$/).optional(),
     text: z.string().max(200).optional(), gmOnly: z.boolean().optional(),
+    /** walking through it costs double (an area drawn by the GM) */
+    terrain: z.boolean().optional(),
     /** fades away by itself after a few seconds (pointing something out) */
     temp: z.boolean().optional(),
   }),

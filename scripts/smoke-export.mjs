@@ -87,6 +87,7 @@ check('trashed pages are not exported', !names.some((n) => text(n).includes('del
 const wj = JSON.parse(text('world.json'))
 check('world.json has the structure', wj.format === 'chronicle-world' && wj.pages.length === 3 && wj.folders.length === 1 && wj.relations.length === 1 && wj.relations[0].label === 'lives in' && wj.uploads.length === 1)
 check('world.json keeps the editor documents', wj.pages.find((x) => x.id === hero.id).content.content[1].content[1].attrs.pageId === city.id)
+check('world.json has the tabletop', Array.isArray(wj.tabletop))
 check('other worlds are not in the export', !JSON.stringify(wj).includes('Exp World') || wj.workspace.name === 'Exp World')
 
 // the export is the whole world, secrets and hidden pages included: only its GMs take it, and only owners the whole instance

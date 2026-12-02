@@ -1,13 +1,16 @@
 import { Eye, EyeOff, LocateFixed, Map as MapIcon, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { formatDate, formatShort, type Calendar } from '../lib/calendar'
-import { confirmDialog } from '../lib/dialog'
+import { api } from '../api'
+import { useIsGm } from '../lib/access'
+import { alertDialog, confirmDialog } from '../lib/dialog'
 import { dist, formatDistance, formatMeters, journeyTimes } from '../lib/mapTime'
 import { useStore } from '../store'
 import type { Geometry, MapItem, MapLayer, MapMeta, Pt } from '../types'
 import { DateField } from './DateField'
 import { PagePicker } from './PagePicker'
 import { Select } from './Select'
+import { ThingAccess } from './ThingAccess'
 
 export const PALETTE = ['#c0392b', '#d68910', '#b7950b', '#239b56', '#1f8a9e', '#2e5fa3', '#7d3c98', '#6b4f3a']
 export const DEFAULT_COLOR = PALETTE[0]
@@ -58,6 +61,7 @@ export function MapInspector(p: Props) {
   const pages = useStore((s) => s.data.pages)
   const nav = useStore.getState().navigate
   const page = item.pageId ? pages.find((x) => x.id === item.pageId) : null
+  const gm = useIsGm()
   const [title, setTitle] = useState(item.title)
   useEffect(() => setTitle(item.title), [item.id, item.title])
 
@@ -125,6 +129,13 @@ export function MapInspector(p: Props) {
           </>
         ) : <span className="muted">None</span>}
       </div>
+
+      {gm && (
+        <ThingAccess rule={item.access} onChange={(rule) => {
+          p.onUpdate({ access: rule })
+          api.setItemAccess(item.id, rule).catch((e) => alertDialog(e.message))
+        }} />
+      )}
 
       <div className="field"><span>Colour</span>
         <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>

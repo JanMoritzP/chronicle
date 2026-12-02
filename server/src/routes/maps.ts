@@ -8,6 +8,7 @@ import { requireEditor, requireUser } from '../auth.js'
 import { accessOf } from '../access.js'
 import { config } from '../config.js'
 import { db, now } from '../db.js'
+import { parseRule, seesThing } from '../pageAccess.js'
 import { uid } from '../pages.js'
 
 const MAX_MAP_BYTES = 600 * 1024 * 1024
@@ -22,7 +23,7 @@ interface MapRow {
 interface ItemRow {
   id: string; map_id: string; layer_id: string | null; kind: string; title: string; geometry: string; page_id: string | null
   target_map_id: string | null; style: string; time_mode: string; keyframes: string; journey: string | null
-  created_at: number; updated_at: number
+  created_at: number; updated_at: number; access: string | null
 }
 
 const mapOut = (m: MapRow) => ({
@@ -32,7 +33,7 @@ const mapOut = (m: MapRow) => ({
 const itemOut = (i: ItemRow) => ({
   id: i.id, mapId: i.map_id, layerId: i.layer_id, kind: i.kind, title: i.title, geometry: JSON.parse(i.geometry),
   pageId: i.page_id, targetMapId: i.target_map_id, style: JSON.parse(i.style), timeMode: i.time_mode,
-  keyframes: JSON.parse(i.keyframes), journey: i.journey ? JSON.parse(i.journey) : null,
+  keyframes: JSON.parse(i.keyframes), journey: i.journey ? JSON.parse(i.journey) : null, access: parseRule(i.access),
 })
 
 // ---------- tiling: one image at a time, so a huge map can't starve the server ----------
@@ -165,8 +166,8 @@ export async function mapRoutes(app: FastifyInstance) {
     const layers = db.prepare('SELECT id, name, sort, visible FROM map_layers WHERE map_id = ? ORDER BY sort, rowid').all(id)
       .map((l: any) => ({ ...l, visible: !!l.visible }))
     const a = accessOf(req, m.workspace_id)
-    // a pin of a page kept from this person is kept from them too
-    const items = (db.prepare('SELECT * FROM map_items WHERE map_id = ?').all(id) as ItemRow[]).filter((i) => a.sees(i.page_id)).map(itemOut)
+    // a pin of a page kept from this person is kept from them too, and so is one hidden on its own
+    const items = (db.prepare('SELECT * FROM map_items WHERE map_id = ?').all(id) as ItemRow[]).filter((i) => seesThing(a, i.access, i.page_id)).map(itemOut)
     return { ...mapOut(m), layers, items }
   })
 
@@ -255,7 +256,7 @@ export async function mapRoutes(app: FastifyInstance) {
   app.patch('/api/items/:id', { preHandler: requireEditor }, async (req, reply) => {
     const { id } = req.params as { id: string }
     const cur = db.prepare('SELECT * FROM map_items WHERE id = ?').get(id) as ItemRow | undefined
-    if (!cur) return reply.code(404).send({ error: 'not found' })
+    if (!cur || !seesThing(accessOf(req), cur.access, cur.page_id)) return reply.code(404).send({ error: 'not found' })
     const b = itemPatch.safeParse(req.body)
     if (!b.success) return reply.code(400).send({ error: 'bad item' })
     const d = b.data
@@ -281,8 +282,10 @@ export async function mapRoutes(app: FastifyInstance) {
     return itemOut(db.prepare('SELECT * FROM map_items WHERE id = ?').get(id) as ItemRow)
   })
 
-  app.delete('/api/items/:id', { preHandler: requireEditor }, async (req) => {
+  app.delete('/api/items/:id', { preHandler: requireEditor }, async (req, reply) => {
     const { id } = req.params as { id: string }
+    const cur = db.prepare('SELECT page_id, access FROM map_items WHERE id = ?').get(id) as { page_id: string | null; access: string | null } | undefined
+    if (cur && !seesThing(accessOf(req), cur.access, cur.page_id)) return reply.code(404).send({ error: 'not found' })
     db.prepare('DELETE FROM map_items WHERE id = ?').run(id)
     return { ok: true }
   })
@@ -290,9 +293,10 @@ export async function mapRoutes(app: FastifyInstance) {
   /** Where a page appears on maps, for the page's "on the map" panel and /pin. */
   app.get('/api/pages/:id/pins', { preHandler: requireUser }, async (req) => {
     const { id } = req.params as { id: string }
-    return db.prepare(
-      `SELECT i.id, i.map_id AS mapId, m.name AS mapName, i.kind FROM map_items i JOIN maps m ON m.id = i.map_id WHERE i.page_id = ?`,
-    ).all(id)
+    const a = accessOf(req)
+    return (db.prepare(
+      `SELECT i.id, i.map_id AS mapId, m.name AS mapName, i.kind, i.access FROM map_items i JOIN maps m ON m.id = i.map_id WHERE i.page_id = ?`,
+    ).all(id) as { access: string | null }[]).filter((r) => seesThing(a, r.access, id)).map(({ access: _, ...r }) => r)
   })
 }
 

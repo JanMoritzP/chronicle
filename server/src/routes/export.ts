@@ -85,6 +85,12 @@ function* worldArchive(ws: string): Generator<ZipEntry> {
   const mapIds = maps.map((m) => m.id)
   const mapRows = (table: string) => mapIds.length ? db.prepare(`SELECT * FROM ${table} WHERE map_id IN (${mapIds.map(() => '?').join(',')})`).all(...mapIds) : []
   const calendar = db.prepare('SELECT definition FROM calendars WHERE workspace_id = ?').get(ws) as { definition: string } | undefined
+  // the tabletop: every scene with what is on it (pictures are among the images)
+  const scenes = db.prepare('SELECT * FROM scenes WHERE workspace_id = ? ORDER BY sort').all(ws) as { id: string }[]
+  const sceneIds = scenes.map((x) => x.id)
+  const sceneRows = (table: string) => (sceneIds.length ? db.prepare(`SELECT * FROM ${table} WHERE scene_id IN (${sceneIds.map(() => '?').join(',')})`).all(...sceneIds) : []) as { scene_id: string }[]
+  const onScene = Object.fromEntries(['tokens', 'scene_walls', 'scene_tiles', 'drawings', 'scene_pins', 'scene_reveals', 'map_docs'].map((t) => [t, sceneRows(t)]))
+  const of = (t: string, id: string) => onScene[t].filter((r) => r.scene_id === id)
 
   const json = {
     format: 'chronicle-world',
@@ -97,7 +103,7 @@ function* worldArchive(ws: string): Generator<ZipEntry> {
       props: JSON.parse(p.props), content: JSON.parse(p.content), createdAt: p.created_at, updatedAt: p.updated_at, markdown: files[p.id],
     })),
     relations: all('SELECT id, source_id AS sourceId, target_id AS targetId, kind, label FROM relations WHERE workspace_id = ?'),
-    events: all('SELECT id, page_id AS pageId, title, t_start AS tStart, t_end AS tEnd FROM events WHERE workspace_id = ?'),
+    events: all('SELECT id, page_id AS pageId, title, t_start AS tStart, t_end AS tEnd, access FROM events WHERE workspace_id = ?'),
     sessions: all('SELECT id, number, title, played_on AS playedOn, t_start AS tStart, t_end AS tEnd, page_id AS pageId FROM game_sessions WHERE workspace_id = ? ORDER BY number'),
     zettels: all('SELECT id, body, tags, created_at AS createdAt, page_id AS pageId, processed_at AS processedAt FROM zettels WHERE workspace_id = ? AND deleted_at IS NULL'),
     templates: all('SELECT id, name, slug, description, content FROM templates WHERE workspace_id = ?').map((t: any) => ({ ...t, content: JSON.parse(t.content) })),
@@ -105,6 +111,10 @@ function* worldArchive(ws: string): Generator<ZipEntry> {
     statTemplates: all('SELECT id, name, definition FROM stat_templates WHERE workspace_id = ?').map((t: any) => ({ id: t.id, name: t.name, sections: JSON.parse(t.definition).sections, look: JSON.parse(t.definition).look ?? {} })),
     calendar: calendar ? JSON.parse(calendar.definition) : null,
     maps: maps.map((m) => ({ ...m, layers: (mapRows('map_layers') as any[]).filter((l) => l.map_id === m.id), items: (mapRows('map_items') as any[]).filter((i) => i.map_id === m.id) })),
+    tabletop: scenes.map((sc) => ({
+      ...sc, tokens: of('tokens', sc.id), walls: of('scene_walls', sc.id), tiles: of('scene_tiles', sc.id), drawings: of('drawings', sc.id),
+      pins: of('scene_pins', sc.id), revealed: of('scene_reveals', sc.id), mapEditor: of('map_docs', sc.id)[0] ?? null,
+    })),
     uploads: uploads.filter((u) => images.has(u.id)).map((u) => ({ ...u, file: `images/${images.get(u.id)}` })),
   }
   yield { name: 'world.json', data: Buffer.from(JSON.stringify(json, null, 2), 'utf8') }
@@ -117,7 +127,7 @@ function* worldArchive(ws: string): Generator<ZipEntry> {
   yield {
     name: 'README.txt',
     data: Buffer.from(
-      `Export of the world "${workspace.name}" from Chronicle.\n\npages/       one Markdown file per page, in the same folders. Links are [[Page]], [[Page#Section]] and [[Page|shown text]]; embeds are ![[Page]]. Stat blocks are fenced \`\`\`statblock blocks.\nimages/      uploaded images used by the world (Markdown links point here).\nmaps/        original map images.\nworld.json   everything in one machine-readable file (pages as editor documents, relations, events, sessions, calendar, map pins, zettels).\n`,
+      `Export of the world "${workspace.name}" from Chronicle.\n\npages/       one Markdown file per page, in the same folders. Links are [[Page]], [[Page#Section]] and [[Page|shown text]]; embeds are ![[Page]]. Stat blocks are fenced \`\`\`statblock blocks.\nimages/      uploaded images used by the world (Markdown links point here).\nmaps/        original map images.\nworld.json   everything in one machine-readable file (pages as editor documents, relations, events, sessions, calendar, map pins, zettels, the tabletop's scenes).\n`,
     ),
   }
 }

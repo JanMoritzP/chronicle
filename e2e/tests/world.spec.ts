@@ -27,6 +27,18 @@ test.describe('maps', () => {
     await expect(app.locator('.leaflet-marker-icon, .leaflet-interactive').first()).toBeVisible()
   })
 
+  test('a GM keeps a marker from the players', { tag: '@feature:maps.hidden' }, async ({ app }) => {
+    await uploadMap(app, 'Secrets')
+    await app.getByRole('button', { name: 'Marker' }).click()
+    const box = (await app.locator('.leaflet-container').boundingBox())!
+    await app.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await app.getByRole('button', { name: 'Select' }).first().click()
+    await app.locator('.map-dot').first().click()
+    await app.getByRole('combobox', { name: 'Who sees it' }).click()
+    await app.getByRole('option', { name: 'Only GMs' }).click()
+    await expect(app.locator('.map-dot.kept')).toBeVisible()
+  })
+
   test('draw a line and a region', { tag: '@feature:maps.shapes' }, async ({ app }) => {
     await uploadMap(app, 'Shapes')
     const box = (await app.locator('.leaflet-container').boundingBox())!
@@ -73,6 +85,16 @@ test.describe('timeline', () => {
     await expect(app.locator('main')).not.toContainText('The sack of Phandalin')
     await app.getByRole('textbox', { name: 'Filter events…' }).fill('phandalin')
     await expect(app.locator('main')).toContainText('The sack of Phandalin')
+  })
+
+  test('a GM keeps an event from the players', { tag: '@feature:timeline.hidden' }, async ({ app }) => {
+    await openView(app, 'Timeline')
+    await app.getByRole('button', { name: 'Event', exact: true }).click()
+    await app.getByRole('textbox', { name: 'What happened?' }).fill('The duke takes poison')
+    await app.getByRole('combobox', { name: 'Who sees it' }).click()
+    await app.getByRole('option', { name: 'Only GMs' }).click()
+    await app.getByRole('button', { name: 'Add event' }).click()
+    await expect(app.locator('.tl-event', { hasText: 'The duke takes poison' }).getByTitle('Kept from some or all players')).toBeVisible()
   })
 
   test('set up a custom calendar', { tag: '@feature:timeline.calendar' }, async ({ app }) => {

@@ -638,6 +638,13 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
       try { for (const id of (JSON.parse(r.settings).gms ?? []) as string[]) promote.run(r.workspace_id, id) } catch { /* a damaged settings row names no GMs */ }
     }
   },
+  // a world map marker and a timeline event can be kept from players on their own, with the rule pages use;
+  // a drawn area on a scene can be difficult terrain
+  `
+  ALTER TABLE map_items ADD COLUMN access TEXT;
+  ALTER TABLE events ADD COLUMN access TEXT;
+  ALTER TABLE drawings ADD COLUMN terrain INTEGER NOT NULL DEFAULT 0;
+  `,
 ]
 
 export const SCHEMA_VERSION = migrations.length

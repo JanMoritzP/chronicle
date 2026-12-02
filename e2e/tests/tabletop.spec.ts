@@ -1300,6 +1300,30 @@ test('drawing: arrows, shapes, fading marks and pins on the map', { tag: '@featu
   await expect(async () => { expect((await canvas.screenshot()).equals(before)).toBe(false) }).toPass()
 })
 
+test('drawing: an area of difficult terrain, and Ctrl+Z takes a drawing back', { tag: '@feature:table.terrain' }, async ({ app }) => {
+  await openTable(app)
+  await makeScene(app, 'Marsh')
+  const canvas = app.locator('.tt-canvas canvas')
+  const box = (await canvas.boundingBox())!
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2
+  await app.getByRole('button', { name: 'Draw', exact: true }).click()
+  const kinds = app.getByRole('group', { name: 'Tool options' })
+  await kinds.getByRole('button', { name: 'Pen', exact: true }).click()
+  await expect(app.getByLabel('Difficult terrain')).toHaveCount(0)
+  await kinds.getByRole('button', { name: 'Box', exact: true }).click()
+  await app.getByLabel('Difficult terrain').check()
+  const blank = await canvas.screenshot()
+  await app.mouse.move(cx - 100, cy - 60)
+  await app.mouse.down()
+  await app.mouse.move(cx + 100, cy + 60, { steps: 5 })
+  await app.mouse.up()
+  await expect(async () => { expect((await canvas.screenshot()).equals(blank)).toBe(false) }).toPass()
+  await app.mouse.move(box.x + 5, box.y + 5)
+  const withBox = await canvas.screenshot()
+  await app.keyboard.press('ControlOrMeta+z')
+  await expect(async () => { expect((await canvas.screenshot()).equals(withBox)).toBe(false) }).toPass()
+})
+
 test('combat: waiting, a lair line, legendary actions, reminders and effects that end with a turn', { tag: '@feature:table.combat-more' }, async ({ app }) => {
   await openTable(app)
   await makeScene(app, 'Throne room')

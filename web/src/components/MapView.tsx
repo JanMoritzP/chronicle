@@ -6,12 +6,14 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { itemTimes, itemStateAt, journeyAt, journeyTimes, niceNumber, pathLength, formatDistance, formatMeters, isPoint } from '../lib/mapTime'
+import { liveBus } from '../lib/bus'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { startMapUpload } from '../lib/mapUpload'
 import { useWorld } from '../lib/world'
 import { useStore } from '../store'
 import type { Geometry, MapFull, MapItem, Pt } from '../types'
 import { DEFAULT_COLOR, MapInspector } from './MapInspector'
+import { isHidden } from './ThingAccess'
 import { TimeBar, type TimeTick } from './TimeBar'
 import { Select } from './Select'
 
@@ -19,6 +21,8 @@ type Tool = 'select' | 'point' | 'line' | 'polygon' | 'measure'
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
 const MIN_VERTS = { line: 2, polygon: 3 }
+// changes by others that reach an open map
+const LIVE_AREAS = new Set(['items', 'layers', 'maps', 'access'])
 
 export function MapView({ id, itemId, place }: { id: string; itemId?: string; place?: string }) {
   const [full, setFull] = useState<MapFull | null>(null)
@@ -102,6 +106,22 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
     pending.current.set(itemId, { patch: merged, timer: window.setTimeout(() => flushItem(itemId), 350) })
   }, [flushItem, setFull])
   useEffect(() => () => { for (const k of [...pending.current.keys()]) flushItem(k) }, [flushItem])
+
+  // someone else changed a marker, a layer or the map: take their version, keeping our own changes still on the way
+  useEffect(() => {
+    let timer: number | undefined
+    const off = liveBus.on((c) => {
+      if (!LIVE_AREAS.has(c.area ?? '')) return
+      clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        api.map(full.id).then((fresh) => setFull((f) => f && {
+          ...fresh,
+          items: fresh.items.map((i) => { const mine = pending.current.get(i.id); return mine ? { ...i, ...mine.patch } : i }),
+        })).catch(() => {})
+      }, 250)
+    })
+    return () => { off(); clearTimeout(timer) }
+  }, [full.id, setFull])
 
   // Timed items record a keyframe at T when moved; journeys keep waypoints in step with their vertices.
   const commitGeometry = useCallback((item: MapItem, geom: Geometry, op?: { insert?: number; remove?: number }) => {
@@ -188,7 +208,7 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
 
       if (item.kind === 'point') {
         const ll = toLL(st.geometry as Pt)
-        const html = `<div class="map-dot ${sel ? 'sel' : ''} ${item.targetMapId ? 'portal' : ''}" style="--c:${esc(color)}"><i></i>${label ? `<span>${esc(label)}</span>` : ''}</div>`
+        const html = `<div class="map-dot ${sel ? 'sel' : ''} ${item.targetMapId ? 'portal' : ''} ${isHidden(item.access) ? 'kept' : ''}" style="--c:${esc(color)}"><i></i>${label ? `<span>${esc(label)}</span>` : ''}</div>`
         const m = L.marker(ll, {
           icon: L.divIcon({ className: 'map-marker', html, iconSize: [18, 18], iconAnchor: [9, 9] }),
           draggable: sel && canEdit && toolRef.current === 'select', bubblingMouseEvents: false, riseOnHover: true,

@@ -134,6 +134,17 @@ export function worldAccess(user: AuthUser, ws: string, role: MemberRole): World
   }
 }
 
+/**
+ * A map marker or a timeline event: seen when its page is seen and its own rule (stored like a page's) does not hide it.
+ * Its rule can only hide; what may be changed still follows the role.
+ */
+export function seesThing(a: WorldAccess, raw: string | null | undefined, pageId: string | null | undefined): boolean {
+  if (a.gm) return true
+  if (!a.sees(pageId)) return false
+  const rule = parseRule(raw)
+  return !rule || (rule.people?.[a.userId] ?? rule.everyone ?? 'view') !== 'none'
+}
+
 /** The level of one person on one page, without loading the whole world. */
 export function levelOnPage(user: AuthUser, pageId: string, role: MemberRole): Level {
   if (role === 'gm') return 'edit'

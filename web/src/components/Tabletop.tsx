@@ -46,6 +46,8 @@ const WALL_HINTS = {
   terrain: 'A hill or hedge: seen past once, but two of them in a row block the view. Tokens walk over it.',
 } as const
 
+// shapes that can be marked as difficult terrain: areas, not lines
+const TERRAIN_KINDS = new Set<DrawKind>(['rect', 'ellipse', 'polygon'])
 const PALETTE = ['#c0392b', '#2e86c1', '#27ae60', '#d68910', '#8e44ad', '#16a085', '#7f8c8d', '#d35400']
 const colorNum = (id: string) => new Color(colorFor(id)).toNumber()
 
@@ -81,6 +83,19 @@ export function TableView() {
   const styleRef = useRef({ color: '#ff5252', width: 4 })
   const gmOnlyRef = useRef(false)
   const tempRef = useRef(false)
+  const terrainRef = useRef(false)
+  // your own drawings on this table, newest last, so Ctrl+Z can take them back
+  const myDrawings = useRef<string[]>([])
+  useEffect(() => {
+    const seen = new Set<string>()
+    return onTableMessage((m) => {
+      if (m.t === 'draw' && m.drawing.userId === useTable.getState().you?.id && !seen.has(m.drawing.id)) {
+        seen.add(m.drawing.id)
+        myDrawings.current.push(m.drawing.id)
+        if (myDrawings.current.length > 50) myDrawings.current.shift()
+      } else if (m.t === 'draw.remove') myDrawings.current = myDrawings.current.filter((id) => !m.ids.includes(id))
+    })
+  }, [])
   const [pinAt, setPinAt] = useState<{ x: number; y: number } | null>(null)
   const engine = useRef<TableEngine | null>(null)
   const scene = scenes.find((s) => s.id === sceneId) ?? null
@@ -122,7 +137,7 @@ export function TableView() {
       onUnreveal: (id) => { sendTable({ t: 'fog.unreveal', id }) },
       onWallMove: (updates) => { for (const u of updates) sendTable({ t: 'wall.update', id: u.id, patch: u.patch }) },
       onDoor: (id) => { sendTable({ t: 'door.toggle', id }) },
-      onDraw: (d) => { const id = useTable.getState().sceneId; if (id && d.points.length) sendTable({ t: 'draw.add', sceneId: id, kind: d.kind, points: d.points, color: d.color, width: d.width, ...(d.fill ? { fill: d.fill } : {}), gmOnly: gmOnlyRef.current && useTable.getState().role === 'gm', ...(tempRef.current ? { temp: true } : {}) }) },
+      onDraw: (d) => { const id = useTable.getState().sceneId; if (id && d.points.length) sendTable({ t: 'draw.add', sceneId: id, kind: d.kind, points: d.points, color: d.color, width: d.width, ...(d.fill ? { fill: d.fill } : {}), gmOnly: gmOnlyRef.current && useTable.getState().role === 'gm', ...(tempRef.current ? { temp: true } : {}), ...(terrainRef.current && useTable.getState().role === 'gm' && TERRAIN_KINDS.has(d.kind) ? { terrain: true } : {}) }) },
       onDrawMove: (id, dx, dy) => { sendTable({ t: 'draw.move', id, dx, dy }) },
       onPull: (p) => { const v = engine.current?.getView(); if (v) sendTable({ t: 'camera.pull', x: p.x - v.w / 2, y: p.y - v.h / 2, w: v.w, h: v.h }) },
       onPinPlace: (p) => setPinAt(p),
@@ -199,13 +214,14 @@ export function TableView() {
     return () => { off(); e.destroy(); engine.current = null }
   }, [])
 
-  const [draw, setDraw] = useState<{ kind: DrawKind; color: string; width: number; fill: boolean; opacity: number; temp: boolean }>({ kind: 'free', color: '#ff5252', width: 4, fill: false, opacity: 35, temp: false })
+  const [draw, setDraw] = useState<{ kind: DrawKind; color: string; width: number; fill: boolean; opacity: number; temp: boolean; terrain: boolean }>({ kind: 'free', color: '#ff5252', width: 4, fill: false, opacity: 35, temp: false, terrain: false })
   const [gmOnly, setGmOnly] = useState(false)
   const canDraw = useTable((s) => s.role === 'gm' || (s.role === 'player' && s.settings.playersDraw))
   useEffect(() => {
     styleRef.current = { color: draw.color, width: draw.width }
     gmOnlyRef.current = gmOnly
     tempRef.current = draw.temp
+    terrainRef.current = draw.terrain
     engine.current?.setDrawStyle({ kind: draw.kind, color: draw.color, width: draw.width, fill: draw.fill ? draw.color + Math.round((draw.opacity / 100) * 255).toString(16).padStart(2, '0') : '' })
   }, [draw, gmOnly])
   const [wallKind, setWallKind] = useState<'wall' | 'door' | 'secret' | 'window' | 'oneway' | 'terrain'>('wall')
@@ -260,13 +276,19 @@ export function TableView() {
   useEffect(() => { const on = () => setKeys(loadKeys()); window.addEventListener('tt-keys', on); return () => window.removeEventListener('tt-keys', on) }, [])
   // keys act on the selection
   const onKey = (e: React.KeyboardEvent) => {
-    if ((e.target as HTMLElement).closest('input, textarea, [role=listbox]')) return
+    // a ticked option keeps the focus, but keys still belong to the table; only typing in a field is left alone
+    if ((e.target as HTMLElement).closest('input:not([type=checkbox]), textarea, [role=listbox]')) return
     const st = useTable.getState()
     const sel = st.tokens.filter((t) => st.selected.includes(t.id))
     if (e.key === 'Enter' && tool === 'wall') engine.current?.finishWalls()
     else if (e.key === 'Enter' && tool === 'draw') engine.current?.finishPolygon()
     else if (e.key === 'Escape') { engine.current?.finishWalls(); useTable.setState({ selected: [] }); setTool('select') }
-    else if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z') && !e.shiftKey) { e.preventDefault(); engine.current?.undoMove() }
+    else if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z') && !e.shiftKey) {
+      e.preventDefault()
+      // while drawing, Ctrl+Z takes back your last drawing; otherwise your last move
+      const last = (tool === 'draw' || tool === 'erase') ? myDrawings.current.pop() : undefined
+      if (last) sendTable({ t: 'draw.delete', ids: [last] }); else engine.current?.undoMove()
+    }
     else if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C') && sel.length) { clipboard = sel.map((t) => structuredClone(t)) }
     else if ((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V') && clipboard.length && scene) {
       e.preventDefault()
@@ -408,6 +430,7 @@ export function TableView() {
                   {draw.fill && <label className="tt-inline" title="How solid the fill is">Fill<input type="range" min={10} max={100} aria-label="Fill strength" value={draw.opacity} onChange={(e) => setDraw({ ...draw, opacity: Number(e.target.value) })} /></label>}
                   <label className="tt-inline" title="Gone after a few seconds, to point something out"><input type="checkbox" checked={draw.temp} onChange={(e) => setDraw({ ...draw, temp: e.target.checked })} />Fades away</label>
                   {gm && <label className="tt-inline" title="Only you see it"><input type="checkbox" checked={gmOnly} onChange={(e) => setGmOnly(e.target.checked)} />GM only</label>}
+                  {gm && TERRAIN_KINDS.has(draw.kind) && <label className="tt-inline" title="Walking through this area costs double"><input type="checkbox" checked={draw.terrain} onChange={(e) => setDraw({ ...draw, terrain: e.target.checked, temp: e.target.checked ? false : draw.temp })} />Difficult terrain</label>}
                 </>
               )}
               {tool === 'erase' && (

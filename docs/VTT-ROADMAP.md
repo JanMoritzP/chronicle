@@ -293,4 +293,4 @@ Spatial sound (sound that fades with distance) is cut. Arbitrary GM scripts stay
 6. **Time and places.** Time of day (done as the table's own hour; the calendar has no hours). Levels and stairs (done, as a travel trigger between scenes). Animated backgrounds (done, as looping video).
 7. **Map editor extras.** Freehand caves (done), windows and secret doors (done), procedural dungeons (done), diagonal walls (done), picture props (done).
 8. **People.** Voice and video (done, peer to peer). E-mail invites (done, through the person's own mail program). 3D dice (done, as tumbling cubes).
-9. **Far back.** Difficult terrain that costs double movement on the drag ruler.
+9. **Far back.** Difficult terrain that costs double movement on the drag ruler (done, as drawn areas the GM marks).

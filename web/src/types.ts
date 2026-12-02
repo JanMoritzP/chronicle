@@ -80,10 +80,15 @@ export interface MapItem {
   id: string; mapId: string; layerId: string | null; kind: 'point' | 'line' | 'polygon'; title: string; geometry: Geometry
   pageId: string | null; targetMapId: string | null; style: { color?: string; glide?: boolean; [k: string]: any }
   timeMode: 'static' | 'timed' | 'journey'; keyframes: Keyframe[]; journey: Journey | null
+  /** who it is kept from, besides those who do not see its page (sent by newer servers) */
+  access?: AccessRule | null
 }
 export interface MapFull extends MapMeta { layers: MapLayer[]; items: MapItem[] }
 export interface CopyPreview { pages: { id: string; title: string; exists: boolean }[]; linked: { id: string; title: string; mentions: number; exists: boolean }[]; alreadyUnresolved: number }
-export interface CopyResult { workspaceId: string; pages: { from: string; to: string; title: string; renamed: boolean }[]; ghostLinks: number; unresolvedNames: number; images: number }
+export interface CopyResult { workspaceId: string; pages: { from: string; to: string; title: string; renamed: boolean }[]; ghostLinks: number; unresolvedNames: number; images: number
+  /** sent by newer servers */
+  pageTypes?: number; events?: number; pins?: number; pinsLeft?: number; versions?: number
+}
 export interface SessionStats { pagesCreated: number; wordsWritten: number; pagesTouched: number }
 export interface GameSession {
   id: string; number: number; title: string; playedOn: string; tStart: number | null; tEnd: number | null
@@ -96,7 +101,7 @@ export interface StatsResult {
   world: { pages: number; words: number }
 }
 export interface Relation { id: string; sourceId: string; targetId: string; kind: 'parent' | 'spouse' | 'sibling' | 'other'; label: string }
-export interface EventRow { id: string; pageId: string | null; title: string; tStart: number; tEnd: number | null }
+export interface EventRow { id: string; pageId: string | null; title: string; tStart: number; tEnd: number | null; access?: AccessRule | null }
 export interface Template { id: string; name: string; slug: string; description: string; content: any; updatedAt: number }
 export interface PageType { id: string; name: string; icon: string; tag: string; source: string; definition: Record<string, any>; updatedAt: number }
 export interface EncounterBody { name: string; party: number[]; notes: string; monsters: { pageId: string; count: number }[] }

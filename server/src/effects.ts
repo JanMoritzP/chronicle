@@ -20,6 +20,8 @@ export const effectSchema = z.object({
   /** 'turn': ends when the token's next turn ends (it counts from the start of that turn: `armed`) */
   until: z.enum(['turn']).optional(),
   armed: z.boolean().optional(),
+  /** a condition the effect puts on the token while it lasts ("Frightened" for 1 minute); it goes when the effect does */
+  condition: z.string().trim().min(1).max(30).optional(),
 })
 export type EffectInput = z.infer<typeof effectSchema>
 export type ActiveEffect = EffectInput & { id: string }
@@ -45,6 +47,28 @@ export function modsOf(effects: ActiveEffect[]): { ac: number; attack: string; s
     attack: effects.map((e) => e.attack ?? '').join(''),
     save: effects.map((e) => e.save ?? '').join(''),
   }
+}
+
+/**
+ * The token's data once its effects are `kept`: conditions brought by effects that are gone are taken off, unless an
+ * effect that stays brings the same one. Conditions put on by hand stay.
+ */
+export function withEffects(data: Record<string, unknown>, kept: ActiveEffect[]): Record<string, unknown> {
+  const before = effectsOf(data)
+  const still = new Set(kept.map((e) => e.condition).filter(Boolean))
+  const gone = new Set(before.filter((e) => e.condition && !kept.some((k) => k.id === e.id)).map((e) => e.condition!).filter((c) => !still.has(c)))
+  const conditions = Array.isArray(data.conditions) ? (data.conditions as string[]) : []
+  return { ...data, effects: kept, ...(gone.size ? { conditions: conditions.filter((c) => !gone.has(c)) } : {}) }
+}
+
+/** The token's data with one more effect, and the condition it brings. */
+export function addEffect(data: Record<string, unknown>, effect: ActiveEffect): Record<string, unknown> {
+  const conditions = Array.isArray(data.conditions) ? (data.conditions as string[]) : []
+  // a condition the token already had (put on by hand) is not the effect's to take away
+  const brings = effect.condition && !conditions.includes(effect.condition) && !effectsOf(data).some((e) => e.condition === effect.condition)
+  const { condition: _, ...rest } = effect
+  const kept = effect.condition && (brings || effectsOf(data).some((e) => e.condition === effect.condition)) ? effect : rest
+  return { ...data, effects: [...effectsOf(data), kept], ...(brings ? { conditions: [...conditions, effect.condition!].slice(0, 30) } : {}) }
 }
 
 /** One round has passed: effects with a duration lose a round, and those that reach 0 are over. */

@@ -575,6 +575,17 @@ const priestNow = gm.msgs.filter((m) => m.t === 'token' && m.token.id === priest
 gm.send({ t: 'token.move', moves: [{ id: priest.id, x: priestNow.x + 140, y: priestNow.y }] })
 await sleep(250)
 check('in combat, how far the token whose turn it is has moved shows in the order', gm.msgs.filter((m) => m.t === 'combat').at(-1).combat.list.find((x) => x.id === prCombatant.id).moved === 10)
+// difficult terrain: the GM marks a drawn area, and walking through it costs double
+const px = priestNow.x + 140
+pa.send({ t: 'draw.add', sceneId: crypt, kind: 'rect', points: [{ x: px + 1, y: 0 }, { x: px + 141, y: 400 }], color: '#795548', width: 2, terrain: true })
+gm.send({ t: 'draw.add', sceneId: crypt, kind: 'rect', points: [{ x: px + 1, y: 0 }, { x: px + 141, y: 400 }], color: '#795548', width: 2, terrain: true })
+const mud = (await gm.until((m) => m.t === 'draw' && m.drawing.terrain)).drawing
+await sleep(150)
+check("only the GM's drawing becomes difficult terrain", gm.msgs.filter((m) => m.t === 'draw' && m.drawing.kind === 'rect' && m.drawing.color === '#795548' && !m.drawing.terrain).length === 1)
+gm.send({ t: 'token.move', moves: [{ id: priest.id, x: px + 140, y: priestNow.y }] })
+await sleep(250)
+check('walking through difficult terrain counts double', gm.msgs.filter((m) => m.t === 'combat').at(-1).combat.list.find((x) => x.id === prCombatant.id).moved === 30)
+gm.send({ t: 'draw.delete', ids: [mud.id, ...gm.msgs.filter((m) => m.t === 'draw' && m.drawing.color === '#795548').map((m) => m.drawing.id)] })
 n = pa.mark()
 gm.send({ t: 'combat.control', action: 'next' })
 await sleep(300)

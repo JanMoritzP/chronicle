@@ -54,6 +54,11 @@ export function CopyDialog() {
             </ul>
             {done.unresolvedNames > 0 && <div className="muted">{done.unresolvedNames} linked {done.unresolvedNames === 1 ? 'name has' : 'names have'} no page there yet. They show as red ghost links and connect automatically once you create or copy a page with that name.</div>}
             {done.images > 0 && <div className="muted">{done.images} {done.images === 1 ? 'image was' : 'images were'} copied too.</div>}
+            {!!done.pageTypes && <div className="muted">{done.pageTypes} special page {done.pageTypes === 1 ? 'type came' : 'types came'} along.</div>}
+            {!!done.events && <div className="muted">{done.events} timeline {done.events === 1 ? 'event was' : 'events were'} copied.</div>}
+            {!!done.pins && <div className="muted">{done.pins} map {done.pins === 1 ? 'pin was' : 'pins were'} placed on the maps of the same name.</div>}
+            {!!done.pinsLeft && <div className="muted">{done.pinsLeft} map {done.pinsLeft === 1 ? 'pin was' : 'pins were'} left behind: the target world has no map of that name.</div>}
+            {!!done.versions && <div className="muted">The pages keep their history ({done.versions} {done.versions === 1 ? 'entry' : 'entries'}).</div>}
             <div className="row">
               <button className="btn primary" onClick={async () => { close(); await useStore.getState().selectWorkspace(target); useStore.getState().navigate({ type: 'page', id: done.pages[0].to }) }}>Open in “{targetName}”</button>
               <button className="btn" onClick={close}>Stay here</button>

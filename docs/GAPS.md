@@ -14,21 +14,21 @@ This is what LegendKeeper and World Anvil are built around, and the largest gap.
 | No page or folder permissions | Every member sees every page. There is no "GM only", no "only Alice", no "reveal later". Handouts do this at the table but not in the notebook. | built |
 | Only two world roles | A member is an editor or a viewer. There is no co-GM role in the notebook: table GMs are a separate list in the table settings. | built |
 | Search, links and the graph follow the pages | Once pages can be hidden, the bootstrap (search, graph, backlinks, tags), embeds, hover previews, history, comments, todos, the trash, map pins, events and relations must leave them out too, or the hidden page leaks through them. | built |
-| Map pins and timeline events | A pin or an event can not be hidden on its own, only through the page it points at. | planned |
+| Map pins and timeline events | A pin or an event can not be hidden on its own, only through the page it points at. | built |
 
 ## 2. Moving in from other tools (LegendKeeper, World Anvil, Obsidian)
 
 | Gap | What was found | Status |
 |---|---|---|
 | No importer | `ROADMAP.md` lists import (Affine, Logseq, World Anvil) as "not done, low priority". Only Chronicle's own world backup, Universal VTT scenes and character files (Foundry, D&D Beyond, Pathbuilder) can be read in. Being able to bring an existing campaign along is what decides whether people switch. | built (LegendKeeper, World Anvil and Roam not checked against real exports) |
-| Copying between worlds is partial | Map pins, events, history, templates and custom page types are not carried. | planned |
+| Copying between worlds is partial | Map pins, events, history, templates and custom page types are not carried. | built (pins only onto a map of the same name; world templates and scenes are not copied) |
 
 ## 3. LegendKeeper
 
 | Gap | What was found | Status |
 |---|---|---|
 | Boards | No free canvas for plot webs, mind maps or session planning. Graph and Relations are computed, not laid out by hand. | planned |
-| Live world maps | An open Leaflet map does not follow another person's edits to its pins. | planned |
+| Live world maps | An open Leaflet map does not follow another person's edits to its pins. | built |
 | Offline writing | Reading works offline; edits are only kept while the tab stays open, and the service worker is a stub. | planned |
 | Covers on shared pages | Shared pages do not show the cover picture. | built |
 
@@ -46,7 +46,7 @@ This is what LegendKeeper and World Anvil are built around, and the largest gap.
 
 | Gap | What was found | Status |
 |---|---|---|
-| Difficult terrain | The only open item on the VTT list: double movement cost on the drag ruler. | planned |
+| Difficult terrain | The only open item on the VTT list: double movement cost on the drag ruler. | built |
 | More rule systems | Packs cannot yet bring their own sheets, skills, derived numbers and rests. | planned |
 | GM scripts | Left out on purpose; triggers and macros cover most uses. | not planned |
 | Group finding, marketplace | Out of scope for a self-hosted app. | not planned |

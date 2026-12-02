@@ -80,5 +80,29 @@ check('same world rejected', (await call('POST', '/api/copy', { pageIds: [hero.i
 check('missing target rejected', (await call('POST', '/api/copy', { pageIds: [hero.id], targetWorkspaceId: 'nope' })).status === 404)
 check('unknown page rejected', (await call('POST', '/api/copy', { pageIds: ['nope'], targetWorkspaceId: B.id })).status === 404)
 
+// ---- what goes along: special page types, timeline events, map pins and history ----
+const D = (await call('POST', '/api/workspaces', { name: 'CopyExtras' })).data
+const deity = (await call('POST', `/api/workspaces/${A.id}/page-types`, { name: 'Deity', definition: { main: [] } })).data
+const god = await mkPage('Sun God', doc(p({ type: 'text', text: 'first words' })), { props: { type: deity.id } })
+await call('PATCH', `/api/pages/${god.id}`, { content: doc(p({ type: 'text', text: 'second words' })) })
+await call('POST', `/api/workspaces/${A.id}/events`, { title: 'The sun rises', tStart: 42, pageId: god.id })
+const mapOf = async (ws, name) => { const f = new FormData(); f.append('name', name); f.append('file', new Blob([png], { type: 'image/png' }), 'm.png'); return (await call('POST', `/api/workspaces/${ws}/maps`, f, true)).data }
+const srcMap = await mapOf(A.id, 'Realm')
+await mapOf(A.id, 'Elsewhere').then((m) => call('POST', `/api/maps/${m.id}/items`, { kind: 'point', title: 'Far shrine', geometry: [3, 3], pageId: god.id }))
+await call('POST', `/api/maps/${srcMap.id}/items`, { kind: 'point', title: 'Temple', geometry: [5, 5], pageId: god.id })
+const dstMap = await mapOf(D.id, 'realm')
+const c6 = await call('POST', '/api/copy', { pageIds: [god.id], targetWorkspaceId: D.id })
+const newGod = c6.data.pages[0].to
+const bsD = (await call('GET', `/api/workspaces/${D.id}/bootstrap`)).data
+const gotType = bsD.pageTypes.find((t) => t.name === 'Deity')
+check('a custom special page type goes along', !!gotType && c6.data.pageTypes === 1 && bsD.pages.find((x) => x.id === newGod)?.type === gotType.id, JSON.stringify(bsD.pages.find((x) => x.id === newGod) ?? {}).slice(0, 120))
+check('its timeline event goes along', (await call('GET', `/api/workspaces/${D.id}/events`)).data.some((e) => e.pageId === newGod && e.tStart === 42) && c6.data.events === 1)
+check('its pin lands on the map of the same name', (await call('GET', `/api/maps/${dstMap.id}`)).data.items.some((i) => i.pageId === newGod && i.title === 'Temple') && c6.data.pins === 1)
+check('a pin on a map the target world lacks is left behind and counted', c6.data.pinsLeft === 1)
+check('the page keeps its history', c6.data.versions >= 1 && (await call('GET', `/api/pages/${newGod}/versions`)).data.length >= 1)
+const c7 = await call('POST', '/api/copy', { pageIds: [god.id], targetWorkspaceId: D.id })
+check('copying again reuses the special page type of the same name', c7.status === 200 && (await call('GET', `/api/workspaces/${D.id}/bootstrap`)).data.pageTypes.filter((t) => t.name === 'Deity').length === 1)
+await call('DELETE', `/api/workspaces/${D.id}`)
+
 console.log(failed ? `\n${failed} FAILED` : '\nall passed')
 process.exit(failed ? 1 : 0)

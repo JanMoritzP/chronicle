@@ -84,3 +84,17 @@ export function delay(c: Combat, id: string): Combat | null {
 export function marker(c: Combat, id: string, name: string, init: number): Combat {
   return withList(c, [...c.list, { id, tokenId: null, name, init, hidden: false, done: false }])
 }
+
+export interface Spoils { name: string; xp?: number; inventory?: { name: string; qty: number }[]; currency?: Partial<Record<'cp' | 'sp' | 'ep' | 'gp' | 'pp', number>> }
+
+/** What the beaten creatures leave behind: their experience, the share of each character, their items and coins. */
+export function spoilsOf(beaten: Spoils[], characters: number) {
+  const xp = beaten.reduce((n, b) => n + (b.xp ?? 0), 0)
+  const items = new Map<string, number>()
+  for (const b of beaten) for (const i of b.inventory ?? []) if (i.name.trim()) items.set(i.name.trim(), (items.get(i.name.trim()) ?? 0) + Math.max(1, i.qty || 1))
+  const coins = { pp: 0, gp: 0, ep: 0, sp: 0, cp: 0 }
+  for (const b of beaten) for (const k of Object.keys(coins) as (keyof typeof coins)[]) coins[k] += b.currency?.[k] ?? 0
+  const coinText = Object.entries(coins).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k}`).join(', ')
+  const itemText = [...items].map(([name, n]) => (n > 1 ? `${name} (${n})` : name)).join(', ')
+  return { xp, share: characters > 0 ? Math.floor(xp / characters) : 0, items: itemText, coins: coinText }
+}

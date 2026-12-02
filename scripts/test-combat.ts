@@ -1,4 +1,4 @@
-import { delay, marker, advance, emptyCombat, end, ordered, start, visible, withList, type Combat, type Combatant } from '../server/src/combat'
+import { delay, marker, advance, emptyCombat, end, ordered, spoilsOf, start, visible, withList, type Combat, type Combatant } from '../server/src/combat'
 
 let failed = 0
 const check = (name: string, ok: boolean, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${extra}`); if (!ok) failed++ }
@@ -55,6 +55,17 @@ const lair = marker(d0, 'lair', 'Lair actions', 20)
 check('the lair gets a line in the order, with no creature', lair.list.some((x) => x.id === 'lair' && x.tokenId === null && x.init === 20) && names(lair) === 'a,lair,b,z')
 const lg = start(withList(emptyCombat(), [{ ...c('boss', 20), legendary: 2 }, c('x', 10)]))
 check('legendary actions come back when the turn of the creature begins', advance(advance(lg, 1), 1).list.find((x) => x.id === 'boss')!.legendary === 0 && lg.list.find((x) => x.id === 'boss')!.legendary === 2)
+
+// what a won fight leaves: experience shared out, items and coins of the beaten
+const spoils = spoilsOf([
+  { name: 'Goblin', xp: 50, inventory: [{ name: 'Scimitar', qty: 1 }, { name: 'Shortbow', qty: 1 }], currency: { sp: 3 } },
+  { name: 'Goblin', xp: 50, inventory: [{ name: 'Scimitar', qty: 1 }], currency: { sp: 2, gp: 1 } },
+  { name: 'Boss', xp: 200 },
+], 4)
+check('the experience adds up and is shared between the characters', spoils.xp === 300 && spoils.share === 75)
+check('items of the same name are counted together', spoils.items === 'Scimitar (2), Shortbow')
+check('coins add up, largest first', spoils.coins === '1 gp, 5 sp')
+check('with no characters there is no share', spoilsOf([{ name: 'x', xp: 10 }], 0).share === 0 && spoilsOf([], 2).items === '' && spoilsOf([], 2).coins === '')
 
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)
