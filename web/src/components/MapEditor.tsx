@@ -1,8 +1,8 @@
-import { Armchair, Brush, CircleDashed, DoorOpen, Hexagon, HelpCircle, Lamp, Maximize, MousePointer2, PaintBucket, Redo2, Route, Ruler, Square, Trees, Type, Undo2, Wand2, X } from 'lucide-react'
+import { Armchair, Brush, CircleDashed, DoorOpen, Hexagon, HelpCircle, Lamp, Maximize, MousePointer2, PaintBucket, Redo2, Route, Ruler, Square, Trees, Type, Undo2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
-import { generateDungeon } from '../tabletop/dungeon'
+import type { DungeonResult } from '../tabletop/dungeon'
 import {
   cellsBetween, cleanDoc, CLEAR, copyItems, deleteItems, docStats, emptyDoc, floodFill, hasRef, inObject, itemAt, itemOf, itemsIn, LIMITS, MATERIALS, moveItems, newId, newObject,
   openingFromDrag, openingLine, paintBrush, paintCorridor, paintEllipse, paintPolygon, paintRect, pasteItems, patchItem, placeOpening, resizeDoc, rotateItems, scaleItems,
@@ -13,6 +13,7 @@ import { catalogItem } from '../tabletop/mapObjects'
 import { drawMap, drawObject, mapPicture, pictureAspect, type MapLayer } from '../tabletop/mapRender'
 import { sendTable, useTable, type Scene } from '../tabletop/state'
 import { pickImage, uploadImage } from '../tabletop/upload'
+import { DungeonPanel } from './DungeonPanel'
 import { Inspector, LayersPanel, ObjectPalette, type ObjectPick, type WorldPicture } from './MapEditorPanels'
 import { Select } from './Select'
 
@@ -72,7 +73,7 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
   const [snap, setSnap] = useState(true)
   const [hidden, setHidden] = useState<Set<MapLayer>>(new Set())
   const [locked, setLocked] = useState<Set<MapLayer>>(new Set())
-  const [panel, setPanel] = useState<'objects' | 'layers' | 'map'>('objects')
+  const [panel, setPanel] = useState<'objects' | 'layers' | 'map' | 'dungeon'>('objects')
   const [help, setHelp] = useState(false)
   // tool settings
   const [material, setMaterial] = useState('1')
@@ -95,8 +96,6 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
   // map settings
   const [size, setSize] = useState({ cols: '30', rows: '20' })
   const [anchor, setAnchor] = useState<'tl' | 'c'>('tl')
-  const [seed, setSeed] = useState('')
-  const [rooms, setRooms] = useState(8)
   const [pictures, setPictures] = useState<WorldPicture[] | null>(null)
   const [saved, setSaved] = useState<'saved' | 'saving' | 'unsaved' | 'failed'>('saved')
   const [busy, setBusy] = useState(false)
@@ -591,10 +590,10 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
     const left = anchor === 'c' ? Math.floor((c - doc.cols) / 2) : 0, top = anchor === 'c' ? Math.floor((r - doc.rows) / 2) : 0
     commit(resizeDoc(doc, c, r, left, top)); setSel([])
   }
-  const generate = async () => {
-    if (hasFloor && !(await confirmDialog('Everything on this map is replaced by a new dungeon. Undo brings it back.', { title: 'Generate a dungeon', okLabel: 'Generate' }))) return
-    const n = seed ? Number(seed) : Math.floor(Math.random() * 1e9)
-    setSeed(String(n)); commit(generateDungeon(n, doc.cols, doc.rows, rooms, doc.theme)); setSel([])
+  const generate = async (r: DungeonResult) => {
+    if (hasFloor && !(await confirmDialog('Everything on this map is replaced by a new dungeon. Undo brings it back.', { title: 'Generate a dungeon', okLabel: 'Generate' }))) return false
+    commit(r.doc); setSel([])
+    return true
   }
   const upload = async () => {
     const f = await pickImage()
@@ -644,7 +643,7 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
         <aside className="me-side">
           <Inspector doc={doc} sel={sel.filter((r) => itemOf(doc, r))} onPatch={(r, p) => commit(patchItem(doc, r, p))} onDelete={() => { commit(deleteItems(doc, sel)); setSel([]) }} />
           <div className="seg me-tabs" role="tablist">
-            {(['objects', 'layers', 'map'] as const).map((p) => <button key={p} role="tab" aria-selected={panel === p} className={panel === p ? 'on' : ''} onClick={() => setPanel(p)}>{p === 'objects' ? 'Objects' : p === 'layers' ? 'Layers' : 'Map'}</button>)}
+            {(['objects', 'layers', 'map', 'dungeon'] as const).map((p) => <button key={p} role="tab" aria-selected={panel === p} className={panel === p ? 'on' : ''} onClick={() => setPanel(p)}>{{ objects: 'Objects', layers: 'Layers', map: 'Map', dungeon: 'Dungeon' }[p]}</button>)}
           </div>
           {panel === 'objects' && <ObjectPalette pick={pick} pictures={pictures} onUpload={() => void upload()} onPick={(p) => { setPick(p); setTool('object') }} />}
           {panel === 'layers' && (
@@ -657,6 +656,7 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
               <p className="muted tt-hint">Hidden layers are still part of the map and its picture. Locked layers cannot be selected, so you can work on what lies under them.</p>
             </>
           )}
+          {panel === 'dungeon' && <DungeonPanel cols={doc.cols} rows={doc.rows} theme={doc.theme} pictures={pictures} onGenerate={generate} />}
           {panel === 'map' && (
             <div className="tt-form">
               <label className="sv-mini">Look
@@ -674,12 +674,7 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
                 </Select>
                 <button className="btn sm" onClick={resize}>Resize</button>
               </div>
-              <b>Generate</b>
-              <div className="tt-row">
-                <label className="sv-mini">Rooms<input className="input tt-num" type="number" min={2} max={30} aria-label="Rooms to generate" value={rooms} onChange={(e) => setRooms(Math.min(30, Math.max(2, Number(e.target.value) || 2)))} /></label>
-                <label className="sv-mini">Seed<input className="input tt-num" aria-label="Seed of the dungeon" placeholder="random" value={seed} onChange={(e) => setSeed(e.target.value.replace(/\D/g, '').slice(0, 9))} /></label>
-              </div>
-              <button className="btn sm" title="Makes rooms, corridors, doors and lights by itself, which can then be changed by hand" onClick={() => void generate()}><Wand2 size={13} /> Generate a dungeon</button>
+              <p className="muted tt-hint">A dungeon made by itself, furnished from the libraries you choose, is on the Dungeon tab.</p>
               <b>Start again</b>
               <button className="btn sm danger" onClick={async () => { if (await confirmDialog('Every room, door, object, light and label on this map is removed. Undo brings them back.', { title: 'Clear the map', okLabel: 'Clear', danger: true })) { commit(emptyDoc(doc.cols, doc.rows, doc.theme)); setSel([]) } }}>Clear the map</button>
             </div>

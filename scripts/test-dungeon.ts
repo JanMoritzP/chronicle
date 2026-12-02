@@ -1,0 +1,154 @@
+// The dungeon generator and the asset vocabulary it dresses rooms with.
+// Run: npx esbuild scripts/test-dungeon.ts --bundle --platform=node --format=esm --outfile=<temp>/test-dungeon.mjs && node <temp>/test-dungeon.mjs
+import { BUILT_IN_LIBRARY, classify, coverage, picturesLibrary, sizeIn, type AssetLibrary } from '../web/src/tabletop/assets'
+import { defaultOptions, DUNGEON_KINDS, generateDungeon, type DungeonKind, type DungeonOptions } from '../web/src/tabletop/dungeon'
+import { cleanDoc, floorWalls, objectBlocks, objectLight, type MapDoc } from '../web/src/tabletop/mapdoc'
+
+let failed = 0
+const check = (name: string, ok: boolean, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${extra}`); if (!ok) failed++ }
+const opts = (seed: number, more: Partial<DungeonOptions> = {}): DungeonOptions => ({ ...defaultOptions(seed), ...more })
+const SEEDS = Array.from({ length: 40 }, (_, i) => i * 7919 + 13)
+const floorOf = (d: MapDoc) => d.floor.map((r) => r.replace(/[^0]/g, '1')).join('/')
+
+// ---- what an asset is for, read from its name ----
+check('names say what a thing is for', classify('Barrel').includes('storage') && classify('Wooden_Chair_02').includes('seat') && classify('FA_Bookshelf_Large').includes('bookcase') && classify('candelabra').join() === 'light-stand,candles')
+check('a phrase wins over its words: a torture rack is not a shelf, a weapon rack is not torture', classify('torture rack').join() === 'torture' && classify('Weapon Rack 2x1').join() === 'weapons')
+check('camel case and plurals are read', classify('StoneSarcophagus').includes('tomb') && classify('pile of bones').includes('remains') && classify('Stairs_Down').includes('exit'))
+check('tags count as much as the name', classify('IMG_2041.png', ['altar', 'temple']).includes('altar'))
+check('nothing is made up for a name that says nothing', classify('IMG_2041.png').length === 0 && classify('final map v2').length === 0)
+check('a size can be written in a name', JSON.stringify(sizeIn('table 2x1')) === '[2,1]' && JSON.stringify(sizeIn('rug_3 x 2.5')) === '[3,2.5]' && sizeIn('table') === null && sizeIn('0x0') === null)
+const pics = picturesLibrary([
+  { url: '/api/uploads/a1', filename: 'Barrel_oak.png', tags: [] },
+  { url: '/api/uploads/a2', filename: 'big altar 2x1.webp', tags: [] },
+  { url: '/api/uploads/a3', filename: 'IMG_0001.jpg', tags: [] },
+  { url: '/api/uploads/a4', filename: 'thing.png', tags: ['torch'] },
+])
+check("the world's pictures that say what they are become a library", pics.assets.length === 3 && pics.assets.every((a) => a.kind === 'image' && a.image?.startsWith('/api/uploads/')))
+const altar = pics.assets.find((a) => a.image === '/api/uploads/a2')!, torch = pics.assets.find((a) => a.image === '/api/uploads/a4')!
+check('a picture takes the size in its name, else a usual one, and lights give light', altar.w === 2 && altar.h === 1 && torch.glow === true && torch.w < 1)
+const cov = coverage(BUILT_IN_LIBRARY)
+check('the built-in drawings cover what rooms ask for', ['table', 'seat', 'bed', 'bookcase', 'chest', 'altar', 'tomb', 'throne', 'light-wall', 'remains', 'storage', 'exit', 'column'].every((f) => (cov.get(f as never) ?? 0) > 0))
+
+// ---- rooms: as many as asked ----
+let exact = 0, total = 0
+for (const s of SEEDS) for (const n of [3, 8, 14]) { total++; if (generateDungeon(40, 28, opts(s, { rooms: n })).rooms.length === n) exact++ }
+check('the number of rooms is the number asked for', exact === total, `${exact}/${total}`)
+const crowded = generateDungeon(12, 12, opts(1, { rooms: 20 }))
+check('when they cannot fit it says so', crowded.rooms.length < 20 && crowded.notes.some((n) => n.includes('fit')))
+let big = 0
+for (const s of SEEDS.slice(0, 10)) if (generateDungeon(80, 60, opts(s, { rooms: 30 })).rooms.length === 30) big++
+check('thirty rooms on a big map', big === 10, `${big}/10`)
+
+// ---- the layout makes sense ----
+const problems: string[] = []
+for (const kind of Object.keys(DUNGEON_KINDS) as DungeonKind[]) for (const s of SEEDS.slice(0, 15)) {
+  const { doc, rooms } = generateDungeon(44, 32, opts(s, { kind, rooms: 9 }))
+  const fl = (x: number, y: number) => x >= 0 && y >= 0 && x < doc.cols && y < doc.rows && doc.floor[y][x] !== '0'
+  const roomOf = new Map(rooms.flatMap((r, i) => r.cells.map((c) => [c, i] as const)))
+  const inRoom = (x: number, y: number) => (x < 0 || y < 0 || x >= doc.cols || y >= doc.rows ? -1 : roomOf.get(y * doc.cols + x) ?? -1)
+  // everything can be walked to from the entrance
+  const start = rooms[0]
+  let sx = -1, sy = -1
+  for (let y = start.y; y < start.y + start.h && sx < 0; y++) for (let x = start.x; x < start.x + start.w; x++) if (fl(x, y)) { sx = x; sy = y; break }
+  const seen = new Set([`${sx},${sy}`]), q = [[sx, sy]]
+  while (q.length) { const [x, y] = q.pop()!; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = `${x + dx},${y + dy}`; if (fl(x + dx, y + dy) && !seen.has(k)) { seen.add(k); q.push([x + dx, y + dy]) } } }
+  const floorCells = doc.floor.join('').replace(/0/g, '').length
+  if (seen.size !== floorCells) problems.push(`${kind}/${s}: ${floorCells - seen.size} cells cannot be reached`)
+  // a corridor touches a room only where it goes in
+  let touches = 0
+  for (let y = 0; y < doc.rows; y++) for (let x = 0; x < doc.cols; x++) {
+    const r = inRoom(x, y)
+    if (r < 0) continue
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const o = inRoom(x + dx, y + dy); if (fl(x + dx, y + dy) && o !== r) touches++ }
+  }
+  const mouths = rooms.reduce((s2, r) => s2 + r.doors.length, 0)
+  if (touches !== mouths) problems.push(`${kind}/${s}: ${touches} places where a room meets a corridor, ${mouths} doorways`)
+  // every door is on an edge with floor both sides, and no two on the same edge
+  const keys = new Set<string>()
+  for (const o of doc.openings) {
+    const k = `${o.x},${o.y},${o.side}`
+    const ok = o.side === 'n' ? fl(o.x, o.y) && fl(o.x, o.y - 1) : fl(o.x, o.y) && fl(o.x - 1, o.y)
+    if (!ok || keys.has(k)) problems.push(`${kind}/${s}: door at ${k} ${ok ? 'twice' : 'not between floor'}`)
+    keys.add(k)
+  }
+  if (kind === 'cave' && doc.openings.length) problems.push('a cave has doors')
+  // numbers 1..n, 1 the entrance
+  if (rooms.map((r) => r.n).join() !== rooms.map((_, i) => i + 1).join()) problems.push(`${kind}/${s}: rooms numbered ${rooms.map((r) => r.n).join()}`)
+  if (rooms[0].role !== DUNGEON_KINDS[kind].entrance) problems.push(`${kind}/${s}: room 1 is ${rooms[0].role}`)
+  if (!rooms.some((r) => r.role === DUNGEON_KINDS[kind].boss)) problems.push(`${kind}/${s}: no ${DUNGEON_KINDS[kind].boss}`)
+  const bossName = (DUNGEON_KINDS[kind] as { bossName?: string }).bossName
+  if (bossName && rooms.filter((r) => r.name === bossName).length !== 1) problems.push(`${kind}/${s}: no single room 1 is the boss's, ${rooms.filter((r) => r.name === bossName).length}`)
+}
+check('every room and corridor can be reached from the entrance', !problems.some((p) => p.includes('reached')), problems.filter((p) => p.includes('reached')).slice(0, 3).join('; '))
+check('a corridor meets a room only at its doorways', !problems.some((p) => p.includes('doorways')), problems.filter((p) => p.includes('doorways')).slice(0, 3).join('; '))
+check('doors are between floor, one per doorway, none in caves', !problems.some((p) => p.includes('door at') || p.includes('cave has')), problems.filter((p) => p.includes('door')).slice(0, 3).join('; '))
+check('rooms are numbered 1 to n from the entrance, and there is a boss room', !problems.some((p) => p.includes('numbered') || p.includes('room 1') || p.includes('no ')), problems.filter((p) => p.includes('numbered') || p.includes('room 1') || p.includes('no ')).slice(0, 3).join('; '))
+let loops = 0
+for (const s of SEEDS) { const r = generateDungeon(44, 32, opts(s, { rooms: 10, loops: 1 })).rooms; if (r.reduce((a, b) => a + b.doors.length, 0) / 2 > r.length - 1) loops++ }
+check('loops add corridors beyond the tree', loops > SEEDS.length / 2, `${loops}/${SEEDS.length}`)
+const tree = SEEDS.every((s) => { const r = generateDungeon(44, 32, opts(s, { rooms: 10, loops: 0 })).rooms; return r.reduce((a, b) => a + b.doors.length, 0) / 2 <= r.length - 1 + 2 })
+check('without loops it is (nearly) a tree', tree)
+
+// ---- the same seed, the same dungeon ----
+const one = generateDungeon(40, 28, opts(99)), two = generateDungeon(40, 28, opts(99))
+check('the same seed makes the same dungeon', JSON.stringify(one.doc.floor) === JSON.stringify(two.doc.floor) && one.doc.objects.length === two.doc.objects.length && one.doc.openings.length === two.doc.openings.length)
+check('other dressing keeps the same rooms', floorOf(generateDungeon(40, 28, opts(99, { intensity: 'lavish', content: { ...defaultOptions().content, floors: false } })).doc) === floorOf(one.doc))
+check('the result is a valid map', cleanDoc(JSON.parse(JSON.stringify(one.doc)))?.objects.length === one.doc.objects.length && floorWalls(one.doc).length > 10)
+
+// ---- dressing ----
+const objs = (i: DungeonOptions['intensity']) => SEEDS.slice(0, 12).reduce((s, seed) => s + generateDungeon(40, 28, opts(seed, { intensity: i })).doc.objects.length, 0)
+const bare = objs('bare'), sparse = objs('sparse'), normal = objs('normal'), lavish = objs('lavish')
+check('more intensity, more things', bare === 0 && sparse < normal && normal < lavish, `${bare} < ${sparse} < ${normal} < ${lavish}`)
+const bareDoc = generateDungeon(40, 28, opts(5, { intensity: 'bare' })).doc
+check('bare is rooms, doors and numbers only', bareDoc.objects.length === 0 && bareDoc.lights.length === 0 && bareDoc.labels.length === 8 && bareDoc.openings.length > 0)
+const KINDS_OF = (g: string) => BUILT_IN_LIBRARY.assets.filter((a) => a.fns.some((f) => ({ remains: 'grim', gore: 'grim', cage: 'grim', restraint: 'grim', torture: 'grim', chest: 'treasure', hoard: 'treasure' } as Record<string, string>)[f] === g)).map((a) => a.kind)
+const without = (content: Partial<DungeonOptions['content']>) => SEEDS.slice(0, 10).flatMap((s) => (Object.keys(DUNGEON_KINDS) as DungeonKind[]).map((kind) => generateDungeon(40, 28, opts(s, { kind, content: { ...defaultOptions().content, ...content } })).doc))
+const noGrim = without({ grim: false }), noTreasure = without({ treasure: false }), noLights = without({ lights: false }), noTraps = without({ traps: false })
+check('no remains, blood or torture when that is off', noGrim.every((d) => !d.objects.some((o) => KINDS_OF('grim').includes(o.kind)) && !d.terrain.join('').includes('s')))
+check('no treasure when that is off', noTreasure.every((d) => !d.objects.some((o) => KINDS_OF('treasure').includes(o.kind))))
+check('no light when that is off', noLights.every((d) => d.lights.length === 0 && !d.objects.some((o) => objectLight(o))))
+check('traps are GM notes only, and none when off', without({}).some((d) => d.labels.some((l) => l.text.startsWith('Trap') && l.gm)) && noTraps.every((d) => !d.labels.some((l) => l.text.startsWith('Trap'))) && without({}).every((d) => !d.objects.some((o) => o.kind === 'pressure-plate' || o.kind === 'spikes')))
+const gm = generateDungeon(40, 28, opts(3)), pic = generateDungeon(40, 28, opts(3, { numbers: 'picture' })), none = generateDungeon(40, 28, opts(3, { numbers: 'none', content: { ...defaultOptions().content, traps: false } }))
+check('room numbers for the GM name the room; in the picture they are numbers', gm.doc.labels.filter((l) => /^\d+ /.test(l.text)).every((l) => l.gm) && gm.doc.labels.some((l) => l.text === `1 ${gm.rooms[0].name}`) && pic.doc.labels.filter((l) => !l.gm).map((l) => l.text).sort((a, b) => +a - +b).join() === pic.rooms.map((r) => r.n).join() && none.doc.labels.length === 0)
+
+// things stand on the floor of their room, out of each other's way and out of the doorways
+let off = 0, onDoor = 0, clash = 0, count = 0
+for (const s of SEEDS.slice(0, 20)) for (const kind of ['classic', 'temple', 'bandit', 'fortress'] as DungeonKind[]) {
+  const { doc } = generateDungeon(44, 32, opts(s, { kind, intensity: 'lavish' }))
+  const fl = (x: number, y: number) => x >= 0 && y >= 0 && x < doc.cols && y < doc.rows && doc.floor[y][x] !== '0'
+  const door = new Set(doc.openings.flatMap((o) => (o.side === 'n' ? [`${o.x},${o.y}`, `${o.x},${o.y - 1}`] : [`${o.x},${o.y}`, `${o.x - 1},${o.y}`])))
+  const solid = doc.objects.filter((o) => (o.layer ?? 'object') === 'object' && !['rug', 'round-rug', 'runner', 'coins', 'bones', 'blood', 'puddle', 'grate', 'magic-circle', 'trapdoor', 'mushrooms', 'web', 'chandelier'].includes(o.kind))
+  for (const o of doc.objects) { count++; if (!fl(Math.floor(o.x), Math.floor(o.y))) off++ }
+  for (const o of solid) if (objectBlocks(o) && door.has(`${Math.floor(o.x)},${Math.floor(o.y)}`)) onDoor++
+  for (let i = 0; i < solid.length; i++) for (let j = i + 1; j < solid.length; j++) {
+    const a = solid[i], b = solid[j]
+    if (Math.abs(a.x - b.x) < 0.2 && Math.abs(a.y - b.y) < 0.2) clash++
+  }
+}
+check('every thing stands on floor', off === 0, `${off} of ${count}`)
+check('nothing that blocks stands in a doorway', onDoor === 0, `${onDoor}`)
+check('things do not stand on top of each other', clash === 0, `${clash}`)
+
+// ---- libraries ----
+const nothing = generateDungeon(40, 28, opts(4, { libraries: [] }))
+check('with no library there is nothing to place, and it says what was missing', nothing.doc.objects.length === 0 && nothing.missing.includes('table'))
+const fake: AssetLibrary = {
+  id: 'pack', name: 'A pack', assets: ['Barrel 1x1', 'Crate', 'Table 2x1', 'Chair', 'Wall Torch', 'Weapon Rack 2x1', 'Bed 1x2', 'Bookshelf 2x1', 'Altar 2x1', 'Throne', 'Stairs 2x2', 'Bones', 'Chest']
+    .map((n, i) => picturesLibrary([{ url: `/api/asset-packs/pack/${i}.webp`, filename: n, tags: [] }]).assets[0]),
+}
+const packOnly = generateDungeon(40, 28, opts(8, { libraries: [fake] }))
+check('a pack alone dresses the rooms with its pictures only', packOnly.doc.objects.length > 10 && packOnly.doc.objects.every((o) => o.kind === 'image' && o.image?.startsWith('/api/asset-packs/pack/')) && cleanDoc(JSON.parse(JSON.stringify(packOnly.doc)))?.objects.length === packOnly.doc.objects.length)
+check('what the pack has not got is named', packOnly.missing.length > 0 && !packOnly.missing.includes('table'))
+const both = generateDungeon(40, 28, opts(8, { libraries: [BUILT_IN_LIBRARY, fake] }))
+check("with a pack and the drawings, the pack's pictures come first and the drawings fill the gaps", both.doc.objects.filter((o) => o.kind === 'image').length > both.doc.objects.length / 3 && both.doc.objects.some((o) => o.kind !== 'image') && both.missing.length < packOnly.missing.length)
+
+// ---- every kind, and fast enough ----
+const kindsOk = (Object.keys(DUNGEON_KINDS) as DungeonKind[]).every((kind) => { const r = generateDungeon(40, 28, opts(11, { kind })); return r.rooms.length === 8 && r.missing.length === 0 })
+check('every kind of dungeon is made in full from the built-in drawings', kindsOk)
+const t0 = performance.now()
+generateDungeon(150, 150, opts(1, { rooms: 40, intensity: 'lavish' }))
+const ms = performance.now() - t0
+check('the biggest map takes under two seconds', ms < 2000, `${Math.round(ms)} ms`)
+
+console.log(failed ? `\n${failed} failed` : '\nall passed')
+process.exit(failed ? 1 : 0)

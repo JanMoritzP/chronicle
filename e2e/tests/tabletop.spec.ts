@@ -1866,12 +1866,12 @@ test('the map editor: a cave brush, windows and secret doors, and a dungeon made
   const edge = at(8.5, 6.03) // the top edge of the brushed floor
   await app.mouse.click(edge.x, edge.y)
   await expect(editor).toContainText('1 opening ')
-  await editor.getByRole('tab', { name: 'Map' }).click()
+  await editor.getByRole('tab', { name: 'Dungeon' }).click()
   await editor.getByRole('button', { name: 'Generate a dungeon' }).click()
-  await app.getByRole('dialog').locator('button[type=submit]').click()
+  await app.locator('.dialog-host button[type=submit]').click()
   await expect(editor.getByLabel('Seed of the dungeon')).not.toHaveValue('')
   await expect(editor).toContainText(/\d{2,} cells of floor/)
-  await expect(editor).not.toContainText(' 0 lights')
+  await expect(editor).toContainText(/\d{2,} objects/)
   await editor.getByRole('button', { name: 'Undo' }).click()
   await expect(editor).toContainText('1 opening ')
 })
@@ -1989,6 +1989,50 @@ test('the map editor: walls drawn by hand and pictures of your own as objects', 
   await expect(editor).toContainText('0 walls')
   await editor.getByRole('button', { name: 'Your pictures' }).click()
   await expect(editor.getByRole('button', { name: 'Upload a picture' })).toBeVisible()
+})
+
+test('the dungeon generator: rooms as asked, the same rooms bare or furnished, and only from the chosen libraries', { tag: '@feature:table.dungeon-generator' }, async ({ app }) => {
+  await openTable(app)
+  await makeScene(app, 'Keep')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
+  await app.getByRole('button', { name: 'Open the map editor' }).click()
+  const editor = app.getByRole('dialog', { name: 'Map editor' })
+  await editor.getByRole('tab', { name: 'Dungeon' }).click()
+  await editor.getByTitle('Kind of dungeon').click()
+  await app.getByRole('option', { name: 'Temple' }).click()
+  await editor.getByLabel('Rooms to generate').fill('5')
+  await editor.getByRole('button', { name: 'Generate a dungeon' }).click()
+  // five rooms, numbered from the entrance, each with what it is for
+  const rooms = editor.locator('.me-result li')
+  await expect(rooms).toHaveCount(5)
+  await expect(rooms.first()).toHaveText('Entrance')
+  await expect(rooms.filter({ hasText: 'Temple' })).toHaveCount(1)
+  await expect(editor).toContainText(/[1-9]\d* objects/)
+  const floor = (await editor.locator('.me-status').textContent())!.match(/(\d+) cells of floor/)![1]
+
+  // the same seed, bare: the same rooms with nothing in them
+  await editor.getByTitle('How much is in the rooms').click()
+  await app.getByRole('option', { name: /^Bare/ }).click()
+  await editor.getByRole('button', { name: 'Same seed again' }).click()
+  await app.locator('.dialog-host button[type=submit]').click()
+  await expect(editor).toContainText(`${floor} cells of floor`)
+  await expect(editor).toContainText(' 0 objects')
+
+  // furnished, but with no library chosen: nothing placed, and it says what it could not find
+  await editor.getByTitle('How much is in the rooms').click()
+  await app.getByRole('option', { name: 'Furnished' }).click()
+  await editor.getByLabel(/Chronicle drawings/).uncheck()
+  await editor.getByRole('button', { name: 'Same seed again' }).click()
+  await app.locator('.dialog-host button[type=submit]').click()
+  await expect(editor).toContainText(' 0 objects')
+  await expect(editor.locator('.me-result')).toContainText('Not in the chosen libraries')
+  await expect(editor.locator('.me-result')).toContainText('altar')
+  // and back
+  await editor.getByLabel(/Chronicle drawings/).check()
+  await editor.getByRole('button', { name: 'Same seed again' }).click()
+  await app.locator('.dialog-host button[type=submit]').click()
+  await expect(editor).toContainText(/[1-9]\d* objects/)
+  await expect(editor).toContainText(`${floor} cells of floor`)
 })
 
 test('the map editor: floor materials, terrain, a wide double door, objects to place, turn and copy', { tag: '@feature:table.map-editor-pro' }, async ({ app, api }) => {

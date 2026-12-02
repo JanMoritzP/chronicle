@@ -1,4 +1,4 @@
-import { generateDungeon } from '../web/src/tabletop/dungeon'
+import { defaultOptions, generateDungeon } from '../web/src/tabletop/dungeon'
 import {
   cellsBetween, cleanDoc, copyItems, deleteItems, emptyDoc, floodFill, isFloor, itemAt, itemsIn, materialAt, moveItems, newObject, openingFromDrag, paintBrush, paintCorridor,
   paintEllipse, paintPolygon, paintRect, pasteItems, placeOpening, resizeDoc, rotateItems, scaleItems, tableLights, terrainAreas, terrainAt, wallSegments, type MapDoc,
@@ -139,8 +139,8 @@ check('every category has objects', CATEGORIES.every((cat) => CATALOG.some((c) =
 check('the catalog is searched by name, category and tag', searchCatalog('barrel').some((c) => c.id === 'barrel') && searchCatalog('crypt').some((c) => c.id === 'sarcophagus') && searchCatalog('lighting').length >= 5 && searchCatalog('', 'Nature').every((c) => c.category === 'Nature') && searchCatalog('zzzz').length === 0)
 
 // a dungeon made by itself still makes a usable map
-const a = generateDungeon(7), b = generateDungeon(7)
-check('a generated dungeon is the same for the same seed and survives cleaning', JSON.stringify(a.floor) === JSON.stringify(b.floor) && cleanDoc(json(a)) !== null && wallSegments(a, 70).length > 10)
+const a = generateDungeon(40, 28, defaultOptions(7)).doc, b = generateDungeon(40, 28, defaultOptions(7)).doc
+check('a generated dungeon survives cleaning and makes walls (scripts/test-dungeon.ts has the rest)', JSON.stringify(a.floor) === JSON.stringify(b.floor) && cleanDoc(json(a))?.objects.length === a.objects.length && wallSegments(a, 70).length > 10)
 
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

@@ -1970,3 +1970,10 @@ div.ps-row.static { border: 1px solid var(--border); border-radius: 8px; backgro
 .party-conds .effect { font-style: italic; }
 .party-at { display: flex; align-items: center; gap: 4px; }
 @media (max-width: 700px) { .party-facts { grid-template-columns: repeat(3, 1fr); } }
+.me-fieldset { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px 8px; margin: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.me-fieldset legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.me-fieldset:disabled { opacity: 0.55; }
+.me-result { border-top: 1px solid var(--border); padding-top: 6px; }
+.me-result ol { margin: 0 0 6px; padding-left: 26px; font-size: 13px; columns: 2; column-gap: 14px; }
+.me-result li { break-inside: avoid; }
+.me-warn { color: var(--danger, #b04a3a); }
