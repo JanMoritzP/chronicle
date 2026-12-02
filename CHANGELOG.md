@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.100.0 (2026-12-02)
+
+### Features
+- soft coloured light that mixes, glows, casts soft shadows and shines through windows, with darkvision in grey and the sky's colour by time of day; storm and rolling fog weather, rain that catches lamplight and settling snow; spell areas with moving fire, frost, acid, rune and lightning patterns; condition effects on tokens
+
 ## 0.99.0 (2026-12-02)
 
 ### Features
