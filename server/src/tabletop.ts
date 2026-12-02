@@ -169,8 +169,8 @@ export const scenePatch = z.object({
   ambient: z.string().regex(/^(#[0-9a-fA-F]{6})?$/),
   /** Named layers for props: the GM can hide one from the players or lock it. */
   layers: z.array(z.object({ id: z.string().regex(/^[A-Za-z0-9-]{1,40}$/), name: z.string().min(1).max(40), players: z.boolean(), locked: z.boolean() }).strict()).max(12),
-  /** Rain or snow falling over the scene, for everyone. */
-  weather: z.enum(['none', 'rain', 'snow']),
+  /** Rain, a storm with lightning, snow or banks of fog over the scene, for everyone. */
+  weather: z.enum(['none', 'rain', 'snow', 'storm', 'fog']),
 }).partial().strict()
 
 const point = z.object({ x: coord, y: coord })

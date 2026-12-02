@@ -160,6 +160,7 @@ export function TableView() {
       const push = () => {
         const s = useTable.getState()
         e.setScene(s.scenes.find((x) => x.id === s.sceneId) ?? null)
+        e.setDaylight(s.sceneId && s.settings.daylight?.includes(s.sceneId) ? s.settings.hour ?? 12 : null)
       }
       const viewer = () => {
         const s = useTable.getState()
@@ -183,7 +184,7 @@ export function TableView() {
       turn()
       const unsub = useTable.subscribe((s, prev) => {
         if (s.role !== prev.role || s.you !== prev.you || s.settings.playersOpenDoors !== prev.settings.playersOpenDoors || s.settings.sharedVision !== prev.settings.sharedVision || s.settings.wallsBlockMovement !== prev.settings.wallsBlockMovement) viewer()
-        if (s.scenes !== prev.scenes || s.sceneId !== prev.sceneId) push()
+        if (s.scenes !== prev.scenes || s.sceneId !== prev.sceneId || s.settings.hour !== prev.settings.hour || s.settings.daylight !== prev.settings.daylight) push()
         if (s.combat !== prev.combat || s.tokens !== prev.tokens) turn()
         if (s.drawings !== prev.drawings) e.setDrawings(s.drawings)
         if (s.tiles !== prev.tiles || s.hiddenLayers !== prev.hiddenLayers) e.setTiles(shownTiles(s))
@@ -722,6 +723,8 @@ function ScenePanel({ scene, active, wsId, onPlaceLight, centre }: { scene: Scen
             <option value="none">Clear</option>
             <option value="rain">Rain</option>
             <option value="snow">Snow</option>
+            <option value="storm">Storm with lightning</option>
+            <option value="fog">Rolling fog</option>
           </Select>
         </label>
         <div className="tt-row">
@@ -898,7 +901,7 @@ function TablePanel() {
       <label className="tt-check"><input type="checkbox" checked={lefty} onChange={(e) => { setLefty(e.target.checked); try { localStorage.setItem('tt-left', e.target.checked ? '1' : '') } catch { /* private window */ } }} />Panel on the left (for left-handed use)</label>
       <div className="tt-form" role="group" aria-label="Slower machine">
         <b>If the table is slow</b>
-        <PerfBox k="light" label="Lighter drawing: coarser fog, no weather, no moving lights" />
+        <PerfBox k="light" label="Lighter drawing: coarser fog, no weather, no moving lights or effects" />
         <PerfBox k="noDice" label="No tumbling dice when someone rolls" />
         <PerfBox k="show" label="Show frames per second" />
       </div>

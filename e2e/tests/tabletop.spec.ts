@@ -928,6 +928,40 @@ test('a light can have a colour that is kept, and the GM can let players see thr
   await expect(app.getByLabel('Players see through each other’s tokens')).toBeChecked()
 })
 
+test('a lit scene is drawn with soft, moving light, and a storm or rolling fog is kept', { tag: ['@feature:table.atmosphere', '@feature:table.weather'] }, async ({ app }) => {
+  await openTable(app)
+  await makeScene(app, 'Cellar')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
+  await app.getByLabel(/^Lighting:/).click()
+  const canvas = app.locator('.tt-canvas canvas')
+  await app.waitForTimeout(400)
+  const dark = await canvas.screenshot()
+  // a torch lights the middle of the dark map
+  await app.getByRole('button', { name: 'Place a light' }).first().click()
+  const box = (await canvas.boundingBox())!
+  await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } })
+  await expect(app.getByRole('group', { name: 'Lights on this scene' })).toContainText('Torch')
+  await expect(async () => { expect((await canvas.screenshot()).equals(dark)).toBe(false) }).toPass()
+  // a torch flickers: the picture keeps changing on its own
+  await expect(async () => {
+    const a = await canvas.screenshot()
+    await app.waitForTimeout(250)
+    expect((await canvas.screenshot()).equals(a)).toBe(false)
+  }).toPass()
+  for (const label of ['Storm with lightning', 'Rolling fog']) {
+    await expect(async () => {
+      await app.getByTitle('Weather over the scene').click()
+      await app.getByRole('option', { name: label }).click({ timeout: 1500 })
+      await expect(app.getByTitle('Weather over the scene')).toContainText(label, { timeout: 1500 })
+    }).toPass()
+  }
+  await app.waitForTimeout(400)
+  await app.reload()
+  await openTable(app)
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
+  await expect(app.getByTitle('Weather over the scene')).toContainText('Rolling fog')
+})
+
 test('a Universal VTT map becomes a scene with walls, doors and lights, and a scene can be exported as one', { tag: '@feature:table.uvtt' }, async ({ app }) => {
   await openTable(app)
   await makeScene(app, 'Start')
@@ -1723,11 +1757,11 @@ test('options for a slow machine, and the frame rate can be shown', { tag: '@fea
   await app.locator('.tt-tabs').getByRole('button', { name: 'Table', exact: true }).click()
   await app.getByLabel('Show frames per second').check()
   await expect(app.getByRole('status', { name: 'Performance' })).toContainText('fps')
-  await app.getByLabel('Lighter drawing: coarser fog, no weather, no moving lights').check()
+  await app.getByLabel('Lighter drawing: coarser fog, no weather, no moving lights or effects').check()
   await app.reload()
   await openTable(app)
   await app.locator('.tt-tabs').getByRole('button', { name: 'Table', exact: true }).click()
-  await expect(app.getByLabel('Lighter drawing: coarser fog, no weather, no moving lights')).toBeChecked()
+  await expect(app.getByLabel('Lighter drawing: coarser fog, no weather, no moving lights or effects')).toBeChecked()
   await expect(app.getByLabel('Show frames per second')).toBeChecked()
   await app.getByLabel('Show frames per second').uncheck()
   await expect(app.getByRole('status', { name: 'Performance' })).toHaveCount(0)

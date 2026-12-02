@@ -671,8 +671,11 @@ areas:
         name: "The GM sets a mood (storm, night, fire, mist, snow) over everyone's app, live"
         files: [web/src/components/WorldLook.tsx, web/src/components/Ambience.tsx, web/src/lib/live.ts, server/src/routes/content.ts]
       - id: table.weather
-        name: "Rain or snow over a scene"
-        files: [web/src/tabletop/engine.ts, server/src/table.ts]
+        name: "Rain, a storm, snow or rolling fog over a scene"
+        files: [web/src/tabletop/engine.ts, server/src/table.ts, server/src/tabletop.ts]
+      - id: table.atmosphere
+        name: "Soft coloured light with glow and darkvision grey, cloud areas, spell area patterns and condition effects"
+        files: [web/src/tabletop/fog.ts, web/src/tabletop/fx.ts, web/src/tabletop/engine.ts]
       - id: packs
         name: "System packs: install, use, export and remove; they change the conditions, damage types and abilities shown and bring tables, decks and macros"
         files: [server/src/pack.ts, server/src/routes/packs.ts, web/src/components/SystemPacks.tsx, web/src/lib/systems.ts]

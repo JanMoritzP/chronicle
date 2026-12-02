@@ -1,11 +1,12 @@
-import { Application, Color, Container, Graphics, Sprite, Text, Texture } from 'pixi.js'
-import { FogLayer, type Light, type Rect, type Wall } from './fog'
+import { Application, Color, ColorMatrixFilter, Container, Graphics, Sprite, Text, Texture, TilingSprite } from 'pixi.js'
+import { darknessOf, FogLayer, type Light, type Rect, type Wall } from './fog'
+import { bankTexture, blobTexture, cloudTexture, conditionFx, elementOf, mix, patternTexture, snowTexture, vignetteTexture, type ConditionFx, type Element } from './fx'
 import type { Pin } from './state'
 import type { DrawKind, Drawing, Tile } from './state'
 import { formatDistance, hexCentres, hexCorners, inTemplate, measure, snap, tokenPixels, type Pt } from './grid'
 import { blockedPath, reach } from './movement'
 import { terrainExtra } from './terrain'
-import { isLightSource, type Cursor, type Ruler, type Scene, type Token } from './state'
+import { isLightSource, type Cursor, type Ruler, type Scene, type Token, type Weather } from './state'
 
 // The picture of a scene: background, grid, tokens, rulers, pings and other people's cursors, drawn with WebGL.
 // The engine knows nothing about the network. It reports what the person did through hooks and shows what it is told.
@@ -75,7 +76,14 @@ function makeVideo(url: string): Promise<HTMLVideoElement | null> {
   })
 }
 
-interface TokenView { box: Container; token: Token; key: string }
+interface TokenView { box: Container; token: Token; key: string; /** the moving effects of its conditions */ fx: ConditionFx[]; invisible: boolean }
+/** A spark, a puff or a mote rising from a token with a condition. */
+interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; kind: ConditionFx; spin: number }
+/** The inside of a spell area, moving: its pattern drifts and its edge breathes. */
+interface Template { tile: TilingSprite; edge: Graphics; ring: Graphics | null; el: Element; cell: number }
+const PARTICLE_CAP = 500
+/** How many particles a second each effect gives off. */
+const FX_RATE: Partial<Record<ConditionFx, number>> = { embers: 14, haze: 5, haste: 9, fear: 5, charm: 4, sleep: 1.1, holy: 6 }
 
 const HIT_PAD = 4
 
@@ -105,8 +113,28 @@ export class TableEngine {
   private ambientG = new Graphics()
   /** Rain or snow over the screen (not the map), drawn while the scene has any. */
   private weatherG = new Graphics()
-  private weather: 'none' | 'rain' | 'snow' = 'none'
+  private weather: Weather = 'none'
   private drops: { x: number; y: number; v: number; s: number }[] = []
+  /** banks of fog drifting over the screen, the glare of lightning, and the dark corners of a dark scene */
+  private banks = [new TilingSprite({ texture: bankTexture() }), new TilingSprite({ texture: bankTexture() })]
+  private glare = new Graphics()
+  private vignette = new Sprite(vignetteTexture())
+  private vignetteMask = new Graphics()
+  private overMap = new Container()
+  /** snow that has settled on the ground, thicker the longer it snows */
+  private settled = new TilingSprite({ texture: snowTexture() })
+  private snowSince = 0
+  private nextBolt = 0
+  private boltAt = -1e9
+  private lights: Light[] = []
+  /** sparks and puffs over tokens with conditions */
+  private fxG = new Graphics()
+  private particles: Particle[] = []
+  private templates: Template[] = []
+  /** clouds of fog and darkness that turn slowly, in the GM's view */
+  private spinners: { node: Container; speed: number }[] = []
+  private lastFrame = performance.now()
+  private stone = (() => { const f = new ColorMatrixFilter(); f.desaturate(); f.tint(0xb9b2a6, true); return f })()
   private triggers: { x: number; y: number; radius: number; fired: boolean }[] = []
   private drawLayer = new Container()
   private tileBg = new Container()
@@ -170,11 +198,20 @@ export class TableEngine {
     this.fog.setDetail(this.perf.light); this.fog.still = this.perf.light
     this.fog.onExplored = (png) => { if (!this.preview) this.hooks.onExplored(png) }
     this.fog.onDrawn = () => this.poke()
-    this.world.addChild(this.bg, this.gridG, this.tileBg, this.drawLayer, this.tokenLayer, this.tileOver, this.tileGm, this.ambientG, this.fog.view, this.revealG, this.pinLayer, this.wallG, this.triggerG, this.others, this.ruleG, this.ruleLabel, this.overlay, this.wallPreview, this.strokeG, this.tileSel, this.marquee)
+    this.world.addChild(this.bg, this.fog.nightView, this.settled, this.gridG, this.tileBg, this.drawLayer, this.tokenLayer, this.fxG, this.tileOver, this.tileGm, this.ambientG, this.fog.view, this.revealG, this.pinLayer, this.wallG, this.triggerG, this.others, this.ruleG, this.ruleLabel, this.overlay, this.wallPreview, this.strokeG, this.tileSel, this.marquee)
     this.ruleLabel.visible = false
-    this.app.stage.addChild(this.world, this.weatherG)
-    this.weatherG.eventMode = 'none'
+    // dark corners and fog banks lie over the map only, not over the empty space around it
+    this.overMap.addChild(this.vignette, ...this.banks)
+    this.overMap.mask = this.vignetteMask
+    this.app.stage.addChild(this.world, this.vignetteMask, this.overMap, this.weatherG, this.glare)
+    for (const n of [this.weatherG, this.vignette, this.glare, this.settled, this.fxG, ...this.banks]) n.eventMode = 'none'
     this.weatherG.visible = false
+    this.vignette.tint = 0x000000
+    this.vignette.visible = false
+    this.glare.blendMode = 'add'
+    this.settled.visible = false
+    this.settled.alpha = 0
+    this.banks.forEach((b, i) => { b.visible = false; b.tileScale.set(i ? 2.2 : 3.4); b.alpha = i ? 0.3 : 0.4 })
     const c = this.app.canvas
     c.addEventListener('pointerdown', this.down)
     c.addEventListener('pointermove', this.move)
@@ -214,9 +251,19 @@ export class TableEngine {
     for (const v of this.views.values()) this.layout(v)
     this.fog.configure(scene, this.fogMode)
     this.setWeather(scene?.weather ?? 'none')
+    // the ambient colour grades the scene: it colours the light rather than laying a sheet of colour over the map
     this.ambientG.clear()
-    if (scene?.ambient) this.ambientG.rect(0, 0, scene.width, scene.height).fill({ color: Number.parseInt(scene.ambient.slice(1), 16), alpha: 0.28 })
+    this.ambientG.blendMode = 'multiply'
+    if (scene?.ambient) this.ambientG.rect(0, 0, scene.width, scene.height).fill({ color: mix(0xffffff, Number.parseInt(scene.ambient.slice(1), 16) || 0xffffff, 0.42) })
+    if (scene) { this.settled.width = scene.width; this.settled.height = scene.height }
+    for (const v of this.views.values()) this.placeShadow(v)
     this.refreshVision()
+  }
+
+  /** The hour of the day when the scene's darkness follows it (for the colour of the sky and where the sun casts shadows), or null. */
+  setDaylight(hour: number | null) {
+    this.poke()
+    this.fog?.setHour(hour)
   }
 
   private async drawBackground() {
@@ -225,6 +272,7 @@ export class TableEngine {
     if (!scene) return
     const base = new Graphics().rect(0, 0, scene.width, scene.height).fill({ color: 0x20222a })
     this.bg.addChild(base)
+    this.fog.setNightPicture(null)
     if (!scene.bg) return
     this.videoEl?.pause(); this.videoEl = null
     const video = (await isVideoUrl(scene.bg)) ? await makeVideo(scene.bg) : null
@@ -236,6 +284,7 @@ export class TableEngine {
     sprite.width = scene.width
     sprite.height = scene.height
     this.bg.addChild(sprite)
+    this.fog.setNightPicture(tex)
   }
 
   private drawGrid() {
@@ -283,7 +332,7 @@ export class TableEngine {
     let v = this.views.get(t.id)
     if (!v || v.key !== key) {
       v?.box.destroy({ children: true })
-      v = { box: new Container(), token: t, key }
+      v = { box: new Container(), token: t, key, fx: [], invisible: false }
       this.views.set(t.id, v)
       this.tokenLayer.addChild(v.box)
       this.build(v)
@@ -315,6 +364,16 @@ export class TableEngine {
     const r = d / 2
     const shape = (t.data.shape as string) ?? 'round'
     const border = typeof t.data.border === 'string' ? new Color(t.data.border).toNumber() : null
+    const conditions = (t.data.conditions ?? []) as string[]
+    v.fx = [...new Set(conditions.map(conditionFx).filter((x): x is ConditionFx => !!x))]
+    v.invisible = conditions.some((c) => /invisib/i.test(c))
+    const stone = conditions.some((c) => /petrif/i.test(c))
+    // a soft shadow under the token, cast away from the nearest light
+    const shadow = new Sprite(blobTexture())
+    shadow.anchor.set(0.5)
+    shadow.tint = 0x000000
+    shadow.label = 'shadow'
+    v.box.addChild(shadow)
     const aura = t.data.aura as { radius?: number; color?: string } | undefined
     if (aura?.radius && aura.color && this.scene) {
       const ar = (aura.radius / this.scene.dist) * this.scene.gridSize + r
@@ -323,6 +382,7 @@ export class TableEngine {
       v.box.addChild(a)
     }
     const ring = this.shapePath(new Graphics(), r, shape).fill({ color: new Color(t.color || '#6b7280').toNumber() }).stroke({ width: 3, color: border ?? 0x000000, alpha: border != null ? 1 : 0.55 })
+    if (stone) ring.filters = [this.stone]
     v.box.addChild(ring)
     if (!t.image) {
       const initial = new Text({ text: (t.name || '?').trim().slice(0, 2).toUpperCase(), style: { fontSize: Math.max(12, r * 0.8), fill: 0xffffff, fontFamily: 'sans-serif', fontWeight: '700' } })
@@ -337,6 +397,7 @@ export class TableEngine {
         const scale = d / Math.min(tex.width, tex.height)
         sprite.scale.set(t.data.flip ? -scale : scale, scale)
         if (typeof t.data.tint === 'string') sprite.tint = new Color(t.data.tint).toNumber()
+        if (stone) sprite.filters = [this.stone]
         const mask = this.shapePath(new Graphics(), r - 1.5, shape).fill({ color: 0xffffff })
         v.box.addChild(mask, sprite)
         sprite.mask = mask
@@ -378,9 +439,8 @@ export class TableEngine {
       e.label = 'cond'
       v.box.addChild(e)
     }
-    const conditions = (t.data.conditions ?? []) as string[]
     conditions.slice(0, 5).forEach((c, i) => {
-      const pip = new Graphics().circle(0, 0, 8).fill({ color: pipColor(c) }).stroke({ width: 1.5, color: 0x000000, alpha: 0.7 })
+      const pip = new Graphics().circle(0.6, 1.2, 8.5).fill({ color: 0x000000, alpha: 0.35 }).circle(0, 0, 8).fill({ color: pipColor(c) }).stroke({ width: 1.5, color: 0x000000, alpha: 0.7 }).circle(-2.2, -2.6, 3.2).fill({ color: 0xffffff, alpha: 0.22 })
       const letter = new Text({ text: c.slice(0, 1).toUpperCase(), style: { fontSize: 11, fill: 0xffffff, fontFamily: 'sans-serif', fontWeight: '700' } })
       letter.anchor.set(0.5)
       pip.addChild(letter)
@@ -395,7 +455,38 @@ export class TableEngine {
     label.label = 'name'
     v.box.addChild(label)
     v.box.eventMode = 'none'
+    this.placeShadow(v)
     this.drawSelection(v)
+  }
+
+  /** Where a token's shadow falls: away from the nearest light that reaches it in a dark scene, else a little down and right, as from a high sun. */
+  private placeShadow(v: TokenView) {
+    const sh = v.box.getChildByLabel('shadow') as Sprite | null
+    if (!sh || !this.scene) return
+    const t = v.token, r = this.px(t) / 2
+    const dark = darknessOf(this.scene)
+    let dx = 0.14, dy = 0.22, len = 1.05, alpha = 0.34
+    if (dark > 0.3) {
+      let best: { d: number; reach: number; x: number; y: number } | null = null
+      for (const l of this.lights) {
+        if (l.obscure) continue
+        const reach = (Math.max(l.dim ?? 0, l.bright ?? 0) / this.scene.dist) * this.scene.gridSize
+        const d = Math.hypot(t.x - l.x, t.y - l.y)
+        // a light the token carries itself casts no shadow of it
+        if (d > r * 0.6 && d < reach && (!best || d / reach < best.d / best.reach)) best = { d, reach, x: l.x, y: l.y }
+      }
+      if (best) {
+        const near = 1 - best.d / best.reach
+        dx = ((t.x - best.x) / best.d) * (0.2 + 0.25 * near); dy = ((t.y - best.y) / best.d) * (0.2 + 0.25 * near)
+        len = 1.1 + 0.5 * near
+        alpha = 0.25 + 0.35 * near
+      } else { dx = 0; dy = 0.05; len = 1; alpha = 0.18 }
+    }
+    sh.position.set(dx * r, dy * r)
+    sh.rotation = Math.atan2(dy, dx)
+    sh.width = r * 2.3 * len
+    sh.height = r * 2.05
+    sh.alpha = alpha
   }
 
   /** A light source is not a creature: the GM sees a small lamp in the light's colour and a ring where its light ends. */
@@ -407,7 +498,18 @@ export class TableEngine {
     const col = fog ? 0xc4cad1 : 0x141018
     const s = this.scene
     if (s && !off) {
-      const area = new Graphics().circle(0, 0, ((o.radius ?? 0) / s.dist) * s.gridSize).fill({ color: col, alpha: fog ? 0.45 : 0.55 }).stroke({ width: 2, color: fog ? 0xe3e7ec : 0x8a6fb0, alpha: 0.8 })
+      // the cloud itself, two layers turning against each other, and a thin ring where it ends
+      const radius = ((o.radius ?? 0) / s.dist) * s.gridSize
+      const area = new Container()
+      for (const layer of [0, 1] as const) {
+        const sp = new Sprite(cloudTexture(fog ? 'fog' : 'darkness', layer))
+        sp.anchor.set(0.5)
+        sp.width = sp.height = radius * 2 * (layer ? 1.06 : 1.16)
+        sp.alpha = fog ? (layer ? 0.45 : 0.6) : (layer ? 0.55 : 0.7)
+        area.addChild(sp)
+        this.spinners.push({ node: sp, speed: (layer ? -1 : 1) / (layer ? 26 : 41) })
+      }
+      area.addChild(new Graphics().circle(0, 0, radius).stroke({ width: 1.5, color: fog ? 0xe3e7ec : 0x8a6fb0, alpha: 0.55 }))
       area.label = 'aura'
       v.box.addChild(area)
     }
@@ -487,9 +589,10 @@ export class TableEngine {
     v.box.position.set(t.x, t.y)
     queueMicrotask(() => this.updateRoofs())
     v.box.rotation = 0
-    v.box.alpha = t.hidden && !isLightSource(t) ? 0.45 : 1
+    v.box.alpha = t.hidden && !isLightSource(t) ? 0.45 : v.invisible ? 0.5 : 1
     // the picture turns with the token; the name stays upright
-    for (const c of v.box.children) if (!['name', 'sel', 'hp', 'down', 'cond', 'turn', 'aura', 'bar'].includes(c.label)) c.rotation = (t.rotation * Math.PI) / 180
+    for (const c of v.box.children) if (!['name', 'sel', 'hp', 'down', 'cond', 'turn', 'aura', 'bar', 'shadow'].includes(c.label)) c.rotation = (t.rotation * Math.PI) / 180
+    this.placeShadow(v)
   }
 
   /** The token whose turn it is gets a blue ring. */
@@ -528,27 +631,67 @@ export class TableEngine {
 
   /** The places that set something off, drawn for the GM only. */
   /** Falling rain or snow in front of the map. */
-  private fall() {
+  private fall(now: number, dt: number) {
     const w = this.host.clientWidth, h = this.host.clientHeight
     const g = this.weatherG
     g.clear()
     if (!w || !h) return
-    const rain = this.weather === 'rain'
-    if (!this.drops.length) this.drops = Array.from({ length: rain ? 160 : 110 }, () => ({ x: Math.random() * w, y: Math.random() * h, v: rain ? 14 + Math.random() * 8 : 1 + Math.random() * 2.2, s: 0.6 + Math.random() }))
-    for (const d of this.drops) {
-      if (rain) {
-        g.moveTo(d.x, d.y).lineTo(d.x - 3 * d.s, d.y + 14 * d.s).stroke({ width: 1, color: 0xbcd4ff, alpha: 0.45 })
-        d.x -= 3 * d.s * 0.5; d.y += d.v
-      } else {
-        g.circle(d.x, d.y, 1.4 * d.s).fill({ color: 0xffffff, alpha: 0.8 })
-        d.y += d.v; d.x += Math.sin((d.y + d.v * 40) / 40) * 0.7
+    const storm = this.weather === 'storm', wet = this.weather === 'rain' || storm, snow = this.weather === 'snow'
+    if (wet || snow) {
+      if (!this.drops.length) this.drops = Array.from({ length: storm ? 260 : wet ? 160 : 110 }, () => ({ x: Math.random() * w, y: Math.random() * h, v: wet ? (storm ? 18 : 14) + Math.random() * 8 : 1 + Math.random() * 2.2, s: 0.6 + Math.random() }))
+      const slant = storm ? 7 : 3
+      // in a dark scene, rain and snow catch the light of the lamps they fall through
+      const glints = this.lights.length > 0 && !!this.scene && darknessOf(this.scene) > 0.2
+      const sc = this.world.scale.x
+      for (const d of this.drops) {
+        const lit = glints ? this.glint({ x: (d.x - this.world.x) / sc, y: (d.y - this.world.y) / sc }) : null
+        if (wet) {
+          g.moveTo(d.x, d.y).lineTo(d.x - slant * d.s, d.y + 14 * d.s).stroke({ width: lit != null ? 1.6 : 1, color: lit != null ? mix(0xffffff, lit, 0.5) : 0xbcd4ff, alpha: lit != null ? 0.9 : 0.42 })
+          d.x -= slant * d.s * 0.5; d.y += d.v
+        } else {
+          g.circle(d.x, d.y, (lit != null ? 1.8 : 1.4) * d.s).fill({ color: lit != null ? mix(0xffffff, lit, 0.4) : 0xffffff, alpha: lit != null ? 0.95 : 0.8 })
+          d.y += d.v; d.x += Math.sin((d.y + d.v * 40) / 40) * 0.7
+        }
+        if (d.y > h + 10 || d.x < -10) { d.y = -10; d.x = Math.random() * (w + 40) }
       }
-      if (d.y > h + 10 || d.x < -10) { d.y = -10; d.x = Math.random() * w }
     }
+    // snow settles on the ground over two minutes
+    if (snow && this.settled.visible) this.settled.alpha = Math.min(0.32, ((now - this.snowSince) / 120000) * 0.32)
+    if (this.weather === 'fog') {
+      this.banks.forEach((b, i) => { b.width = w; b.height = h; b.tilePosition.x -= dt * (i ? 14 : 8); b.tilePosition.y += dt * (i ? 2 : -1.5) })
+    }
+    // lightning: a flash, a short dark, a second flash, then it fades; the light map lights up what the eye reaches
+    if (storm) {
+      if (!this.nextBolt) this.nextBolt = now + 4000 + Math.random() * 8000
+      if (now >= this.nextBolt) { this.boltAt = now; this.nextBolt = now + 6000 + Math.random() * 12000 }
+    }
+    const t = (now - this.boltAt) / 1000
+    const f = t < 0 || t > 1.4 ? 0 : t < 0.07 ? 1 : t < 0.15 ? 0.25 : t < 0.24 ? 0.9 : 0.9 * Math.exp(-(t - 0.24) * 4)
+    this.glare.clear()
+    if (f > 0.01) this.glare.rect(0, 0, w, h).fill({ color: 0xdfe8ff, alpha: 0.22 * f })
+    if (this.fog && (f > 0.01 || this.fog.flash > 0)) { this.fog.flash = f > 0.01 ? f : 0; this.fog.animate(now) }
   }
 
-  /** Rain, snow or clear weather over this scene. */
-  setWeather(kind: 'none' | 'rain' | 'snow') { this.poke(); if (kind !== this.weather) this.drops = []; this.weather = kind; this.weatherG.visible = kind !== 'none' && !this.perf.light; if (kind === 'none') this.weatherG.clear() }
+  /** The colour of the lamp light at a point of the map, when the person looking can see it there. */
+  private glint(p: Pt): number | null {
+    const c = this.fog.litAt(p)
+    if (c == null) return null
+    return this.gmView || this.fog.isVisible(p) ? c : null
+  }
+
+  /** Rain, a storm, snow, fog or clear weather over this scene. */
+  setWeather(kind: Weather) {
+    this.poke()
+    if (kind !== this.weather) { this.drops = []; if (kind === 'snow') this.snowSince = performance.now(); this.nextBolt = 0 }
+    this.weather = kind
+    const on = kind !== 'none' && !this.perf.light
+    this.weatherG.visible = on
+    this.settled.visible = kind === 'snow'
+    if (kind !== 'snow') this.settled.alpha = 0
+    else if (this.perf.light) this.settled.alpha = 0.2
+    for (const b of this.banks) b.visible = kind === 'fog' && !this.perf.light
+    if (!on) { this.weatherG.clear(); this.glare.clear(); if (this.fog && this.fog.flash) { this.fog.flash = 0; this.fog.animate(performance.now()) } }
+  }
 
   setTriggers(list: { x: number; y: number; radius: number; fired: boolean }[]) { this.poke(); this.triggers = list; this.drawTriggers() }
 
@@ -561,7 +704,13 @@ export class TableEngine {
   }
 
   setWalls(walls: Wall[]) { this.walls = walls; if (this.ready) { this.poke(); this.fog.setWalls(walls); this.drawWalls() } }
-  setLights(lights: Light[]) { this.poke(); if (this.ready) this.fog.setLights(lights) }
+  setLights(lights: Light[]) {
+    this.poke()
+    this.lights = lights
+    if (!this.ready) return
+    this.fog.setLights(lights)
+    for (const v of this.views.values()) this.placeShadow(v)
+  }
   setExplored(png: string | null) { this.poke(); this.explored = png; if (this.ready && !this.preview) void this.fog.loadExplored(png) }
   setWallKind(kind: Wall['kind']) { this.wallKind = kind }
   /** Walls drawn as lines one after another, or as a rectangle in one drag. */
@@ -661,22 +810,56 @@ export class TableEngine {
   /** Cone, ray, burst and cube as the 5e rules draw them from the origin to the far end. */
   private area(kind: DrawKind, a: Pt, b: Pt, color: number): Container {
     const box = new Container()
-    const g = new Graphics()
     const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
     const ang = Math.atan2(b.y - a.y, b.x - a.x)
     const px = -Math.sin(ang), py = Math.cos(ang)
     const s = this.scene
-    if (kind === 'blast') g.circle(a.x, a.y, len)
-    else if (kind === 'cone') {
+    let corners: number[] | null = null
+    if (kind === 'cone') {
       const half = Math.atan(0.5), R = len / Math.cos(half)
-      g.poly([a.x, a.y, a.x + R * Math.cos(ang - half), a.y + R * Math.sin(ang - half), a.x + R * Math.cos(ang + half), a.y + R * Math.sin(ang + half)])
-    } else {
+      corners = [a.x, a.y, a.x + R * Math.cos(ang - half), a.y + R * Math.sin(ang - half), a.x + R * Math.cos(ang + half), a.y + R * Math.sin(ang + half)]
+    } else if (kind !== 'blast') {
       // a ray is one cell wide, a cube as wide as it is long, with the origin in the middle of one face
       const half = (kind === 'beam' ? (s?.gridSize ?? 70) : len) / 2
-      g.poly([a.x + px * half, a.y + py * half, b.x + px * half, b.y + py * half, b.x - px * half, b.y - py * half, a.x - px * half, a.y - py * half])
+      corners = [a.x + px * half, a.y + py * half, b.x + px * half, b.y + py * half, b.x - px * half, b.y - py * half, a.x - px * half, a.y - py * half]
     }
-    g.fill({ color, alpha: 0.28 }).stroke({ width: 2 / this.world.scale.x, color, alpha: 0.9 })
-    box.addChild(g)
+    const outline = (g: Graphics) => (corners ? g.poly(corners) : g.circle(a.x, a.y, len))
+    const k = 1 / this.world.scale.x
+    // the area is filled with what the spell looks like (fire, frost, acid, runes, lightning), from its colour
+    const el = elementOf(color)
+    const xs = corners ? corners.filter((_, i) => i % 2 === 0) : [a.x - len, a.x + len]
+    const ys = corners ? corners.filter((_, i) => i % 2 === 1) : [a.y - len, a.y + len]
+    const x0 = Math.min(...xs), y0 = Math.min(...ys)
+    const cell = s?.gridSize ?? 70
+    const tile = new TilingSprite({ texture: patternTexture(el), width: Math.max(...xs) - x0, height: Math.max(...ys) - y0 })
+    tile.position.set(x0, y0)
+    tile.tint = mix(0xffffff, color, 0.85)
+    tile.alpha = 0.6
+    tile.tileScale.set(cell / 96)
+    const mask = outline(new Graphics()).fill({ color: 0xffffff })
+    tile.mask = mask
+    const under = outline(new Graphics()).fill({ color, alpha: 0.2 })
+    const edge = outline(new Graphics()).stroke({ width: 7 * k, color, alpha: 0.25 }).stroke({ width: 2 * k, color: mix(color, 0xffffff, 0.35), alpha: 0.95 })
+    box.addChild(under, mask, tile, edge)
+    let ring: Graphics | null = null
+    if (kind === 'blast' && el === 'arcane') {
+      // a circle of runes turning around the middle of an arcane burst
+      ring = new Graphics()
+      ring.position.set(a.x, a.y)
+      ring.circle(0, 0, len * 0.86).stroke({ width: 1.5 * k, color: 0xffffff, alpha: 0.6 }).circle(0, 0, len * 0.7).stroke({ width: 1 * k, color: 0xffffff, alpha: 0.45 })
+      const marks = Math.max(8, Math.round(len / 14))
+      for (let i = 0; i < marks; i++) {
+        const t = (i / marks) * Math.PI * 2, rr = len * 0.78, sz = Math.min(9, len * 0.05)
+        const cx = Math.cos(t) * rr, cy = Math.sin(t) * rr
+        if (i % 3 === 0) ring.moveTo(cx - sz, cy).lineTo(cx + sz, cy).moveTo(cx, cy - sz).lineTo(cx, cy + sz)
+        else if (i % 3 === 1) ring.poly([cx, cy - sz, cx + sz * 0.87, cy + sz * 0.5, cx - sz * 0.87, cy + sz * 0.5])
+        else ring.circle(cx, cy, sz * 0.6)
+      }
+      ring.stroke({ width: 1.3 * k, color: 0xffffff, alpha: 0.75 })
+      ring.tint = mix(0xffffff, color, 0.5)
+      box.addChild(ring)
+    }
+    this.templates.push({ tile, edge, ring, el, cell })
     // the grid squares the area covers, as the rules count them (the middle of the square inside)
     if (s && s.grid === 'square') {
       const cells = new Graphics()
@@ -685,7 +868,7 @@ export class TableEngine {
       for (let cx = x0; cx < x1; cx++) for (let cy = y0; cy < y1; cy++) {
         if (inTemplate(kind as 'cone', a, b, { x: (cx + 0.5) * s.gridSize, y: (cy + 0.5) * s.gridSize }, s.gridSize)) cells.rect(cx * s.gridSize, cy * s.gridSize, s.gridSize, s.gridSize)
       }
-      cells.fill({ color, alpha: 0.22 }).stroke({ width: 1 / this.world.scale.x, color, alpha: 0.5 })
+      cells.fill({ color, alpha: 0.1 }).stroke({ width: 1 / this.world.scale.x, color, alpha: 0.45 })
       box.addChild(cells)
     }
     if (s) {
@@ -741,27 +924,38 @@ export class TableEngine {
       box.addChild(t)
       return box
     }
-    const g = new Graphics()
     const a = pts[0], b = pts[pts.length - 1]
-    if (kind === 'free') {
-      g.moveTo(a.x, a.y)
-      for (const p of pts.slice(1)) g.lineTo(p.x, p.y)
-      if (pts.length === 1) g.circle(a.x, a.y, width / 2).fill({ color: c })
-    } else if (kind === 'line') g.moveTo(a.x, a.y).lineTo(b.x, b.y)
-    else if (kind === 'arrow') {
-      g.moveTo(a.x, a.y).lineTo(b.x, b.y)
-      const ang = Math.atan2(b.y - a.y, b.x - a.x), head = 10 + width * 2
-      g.moveTo(b.x, b.y).lineTo(b.x - head * Math.cos(ang - 0.45), b.y - head * Math.sin(ang - 0.45)).moveTo(b.x, b.y).lineTo(b.x - head * Math.cos(ang + 0.45), b.y - head * Math.sin(ang + 0.45))
-    } else if (kind === 'polygon') {
-      g.moveTo(a.x, a.y)
-      for (const p of pts.slice(1)) g.lineTo(p.x, p.y)
-      if (pts.length > 2) g.closePath()
+    const trace = (g: Graphics) => {
+      if (kind === 'free') {
+        g.moveTo(a.x, a.y)
+        // a hand-drawn line is smoothed: it curves through the middle of each step instead of turning sharp corners
+        for (let i = 1; i < pts.length - 1; i++) g.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) / 2, (pts[i].y + pts[i + 1].y) / 2)
+        if (pts.length > 1) g.lineTo(b.x, b.y)
+      } else if (kind === 'line') g.moveTo(a.x, a.y).lineTo(b.x, b.y)
+      else if (kind === 'arrow') {
+        g.moveTo(a.x, a.y).lineTo(b.x, b.y)
+        const ang = Math.atan2(b.y - a.y, b.x - a.x), head = 10 + width * 2
+        g.moveTo(b.x, b.y).lineTo(b.x - head * Math.cos(ang - 0.45), b.y - head * Math.sin(ang - 0.45)).moveTo(b.x, b.y).lineTo(b.x - head * Math.cos(ang + 0.45), b.y - head * Math.sin(ang + 0.45))
+      } else if (kind === 'polygon') {
+        g.moveTo(a.x, a.y)
+        for (const p of pts.slice(1)) g.lineTo(p.x, p.y)
+        if (pts.length > 2) g.closePath()
+      }
+      else if (kind === 'rect') g.rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y))
+      else g.ellipse((a.x + b.x) / 2, (a.y + b.y) / 2, Math.abs(b.x - a.x) / 2, Math.abs(b.y - a.y) / 2)
+      return g
     }
-    else if (kind === 'rect') g.rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y))
-    else g.ellipse((a.x + b.x) / 2, (a.y + b.y) / 2, Math.abs(b.x - a.x) / 2, Math.abs(b.y - a.y) / 2)
+    if (kind === 'free' && pts.length === 1) {
+      box.addChild(new Graphics().circle(a.x + 1, a.y + 1.5, width / 2).fill({ color: 0x000000, alpha: 0.3 }).circle(a.x, a.y, width / 2).fill({ color: c }))
+      return box
+    }
+    // a soft shadow under the line, so it sits on the map like ink rather than floating over it
+    const shade = trace(new Graphics()).stroke({ width: width + 2, color: 0x000000, alpha: 0.28, cap: 'round', join: 'round' })
+    shade.position.set(1, 1.5)
+    const g = trace(new Graphics())
     if (fill && (kind === 'rect' || kind === 'ellipse' || (kind === 'polygon' && pts.length > 2))) g.fill({ color: new Color(fill.slice(0, 7)).toNumber(), alpha: fill.length === 9 ? Number.parseInt(fill.slice(7), 16) / 255 : 0.35 })
     g.stroke({ width, color: c, cap: 'round', join: 'round' })
-    box.addChild(g)
+    box.addChild(shade, g)
     return box
   }
 
@@ -1369,7 +1563,8 @@ export class TableEngine {
     this.fog.setDetail(p.light)
     this.fog.still = p.light
     if (this.videoEl) { if (p.light) this.videoEl.pause(); else void this.videoEl.play().catch(() => undefined) }
-    this.weatherG.visible = !p.light && this.weather !== 'none'
+    this.setWeather(this.weather)
+    if (p.light) { this.particles = []; this.fxG.clear() }
     this.poke()
   }
   /** Frames drawn per second over the last second, and how long the last redraw of the fog took. */
@@ -1379,13 +1574,127 @@ export class TableEngine {
     this.raf = requestAnimationFrame(this.loop)
     this.frames++
     { const t = performance.now(); if (t - this.frameFrom >= 1000) { this.fps = Math.round((this.frames * 1000) / (t - this.frameFrom)); this.frames = 0; this.frameFrom = t } }
+    const now = performance.now()
+    const dt = Math.min(0.1, (now - this.lastFrame) / 1000)
+    this.lastFrame = now
     if (this.needFit && this.host.clientWidth) this.fit()
     if (this.pings.length) { this.tick(); this.poke() }
-    if (this.weather !== 'none' && !this.perf.light) { this.fall(); this.poke() }
+    if (this.weather !== 'none' && !this.perf.light) { this.fall(now, dt); this.poke() }
     if (this.videoEl && !this.perf.light) this.poke()
-    if (this.fog.animated) { this.fog.animate(performance.now()); this.poke() }
-    if (performance.now() > this.activeUntil) return
+    if (this.fog.animated) { this.fog.animate(now); this.poke() }
+    if (!this.perf.light && this.effects(now, dt)) this.poke()
+    this.frameVignette()
+    if (now > this.activeUntil) return
     this.app.render()
+  }
+
+  /** Dark corners in a dark scene, a storm or fog, so the eye goes to the middle. */
+  private frameVignette() {
+    const s = this.scene
+    const dark = s ? darknessOf(s) : 0
+    const sc = this.world.scale.x
+    this.vignetteMask.clear()
+    if (s) this.vignetteMask.rect(this.world.x, this.world.y, s.width * sc, s.height * sc).fill({ color: 0xffffff })
+    const strength = Math.max(dark > 0.05 ? 0.25 + 0.45 * dark : 0, this.weather === 'storm' || this.weather === 'fog' ? 0.4 : 0)
+    this.vignette.visible = strength > 0
+    if (!strength) return
+    this.vignette.alpha = strength
+    this.vignette.width = this.host.clientWidth * 1.25
+    this.vignette.height = this.host.clientHeight * 1.25
+    this.vignette.position.set(-this.host.clientWidth * 0.125, -this.host.clientHeight * 0.125)
+  }
+
+  /** Moves everything that lives on its own: clouds turning, spell areas shimmering, and what conditions give off. True when anything moved. */
+  private effects(now: number, dt: number): boolean {
+    let moved = false
+    this.spinners = this.spinners.filter((s) => !s.node.destroyed)
+    for (const s of this.spinners) { s.node.rotation += s.speed * dt; moved = true }
+    this.templates = this.templates.filter((t) => !t.tile.destroyed)
+    for (const t of this.templates) {
+      const p = t.tile.tilePosition, c = t.cell
+      if (t.el === 'fire') { p.y -= dt * c * 0.45; p.x += Math.sin(now / 900) * dt * c * 0.08 }
+      else if (t.el === 'acid') { p.y -= dt * c * 0.1; p.x += Math.sin(now / 1300) * dt * c * 0.12 }
+      else if (t.el === 'frost') { p.x += dt * c * 0.05; p.y += dt * c * 0.03 }
+      else if (t.el === 'arcane') { p.x += dt * c * 0.12; p.y += dt * c * 0.12 }
+      else if (t.el === 'storm') { if (Math.random() < dt * 9) { p.x = Math.random() * 128; p.y = Math.random() * 128 } }
+      else { p.x += dt * c * 0.06 }
+      t.tile.alpha = 0.62 + 0.12 * Math.sin(now / (t.el === 'storm' ? 90 : 520))
+      t.edge.alpha = 0.75 + 0.25 * Math.sin(now / 480)
+      if (t.ring) t.ring.rotation += dt * 0.35
+      moved = true
+    }
+    if (this.particleTick(now, dt)) moved = true
+    return moved
+  }
+
+  /** Sparks, puffs and motes rising from tokens with conditions: burning, poisoned, hasted, frightened, charmed, stunned, asleep, concentrating, blessed. */
+  private particleTick(now: number, dt: number): boolean {
+    const g = this.fxG
+    g.clear()
+    let any = this.particles.length > 0
+    const k = 1 / this.world.scale.x
+    for (const v of this.views.values()) {
+      if ((!v.fx.length && !v.invisible) || !v.box.visible || v.box.destroyed) continue
+      any = true
+      const t = v.box.position, r = this.px(v.token) / 2
+      if (v.invisible) v.box.alpha = 0.42 + 0.1 * Math.sin(now / 260 + t.x)
+      for (const kind of v.fx) {
+        const rate = FX_RATE[kind]
+        if (rate && this.particles.length < PARTICLE_CAP) {
+          let n = rate * dt * Math.max(0.6, r / 35)
+          while (n > 0) {
+            if (n < 1 && Math.random() > n) break
+            n -= 1
+            const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * r * 0.85
+            const up = kind === 'haste' ? 0 : -(r * (kind === 'sleep' ? 0.5 : kind === 'haze' ? 0.35 : 0.9))
+            this.particles.push({
+              x: t.x + Math.cos(a) * d, y: t.y + Math.sin(a) * d * (kind === 'sleep' ? 0.3 : 1) - (kind === 'sleep' ? r * 0.6 : 0),
+              vx: kind === 'haste' ? 0 : (Math.random() - 0.5) * r * 0.3, vy: kind === 'haste' ? r * 2.2 : up * (0.6 + Math.random() * 0.8),
+              life: 0, max: kind === 'haste' ? 0.35 : kind === 'haze' ? 2.2 : kind === 'sleep' ? 2.4 : 1.1 + Math.random() * 0.8,
+              size: kind === 'haze' ? r * (0.18 + Math.random() * 0.15) : kind === 'sleep' ? r * 0.16 : r * (0.04 + Math.random() * 0.05),
+              kind, spin: Math.random() * Math.PI * 2,
+            })
+          }
+        }
+        // effects that stay with the token instead of rising off it
+        if (kind === 'stun') {
+          for (let i = 0; i < 3; i++) {
+            const a = now / 450 + (i * Math.PI * 2) / 3
+            g.star(t.x + Math.cos(a) * r * 0.62, t.y - r * 1.3 + Math.sin(a) * r * 0.16, 5, r * 0.11, r * 0.05, a).fill({ color: 0xffe066, alpha: 0.95 }).stroke({ width: 1 * k, color: 0x5a4300, alpha: 0.7 })
+          }
+        } else if (kind === 'focus') {
+          const spin = now / 1600
+          for (let i = 0; i < 8; i++) {
+            const a0 = spin + (i * Math.PI) / 4
+            g.moveTo(t.x + Math.cos(a0) * (r + 6 * k), t.y + Math.sin(a0) * (r + 6 * k)).arc(t.x, t.y, r + 6 * k, a0, a0 + Math.PI / 7)
+          }
+          g.stroke({ width: 2 * k, color: 0x9ad0ff, alpha: 0.55 + 0.2 * Math.sin(now / 400) })
+        }
+      }
+    }
+    // move and draw the particles
+    const keep: Particle[] = []
+    for (const p of this.particles) {
+      p.life += dt
+      if (p.life >= p.max) continue
+      keep.push(p)
+      p.x += p.vx * dt; p.y += p.vy * dt
+      const u = p.life / p.max, fade = u < 0.15 ? u / 0.15 : 1 - (u - 0.15) / 0.85
+      if (p.kind === 'embers') {
+        p.vx += Math.sin(now / 200 + p.spin) * dt * 20
+        g.circle(p.x, p.y, p.size * (1 - u * 0.5)).fill({ color: u < 0.4 ? 0xffd27a : u < 0.7 ? 0xff8a3d : 0xd9411e, alpha: fade })
+      } else if (p.kind === 'haze') g.circle(p.x, p.y, p.size * (1 + u)).fill({ color: 0x7ccf5a, alpha: 0.2 * fade })
+      else if (p.kind === 'haste') g.moveTo(p.x, p.y).lineTo(p.x, p.y - p.size * 8).stroke({ width: 1.5 * k, color: 0x8ff0ff, alpha: 0.7 * fade })
+      else if (p.kind === 'fear') { p.vx += Math.sin(now / 300 + p.spin) * dt * 30; g.circle(p.x, p.y, p.size * 2.5).fill({ color: 0x3a1f4f, alpha: 0.35 * fade }) }
+      else if (p.kind === 'charm') g.star(p.x, p.y, 4, p.size * 2.4, p.size * 0.8, p.spin + u * 2).fill({ color: 0xff8fc8, alpha: fade })
+      else if (p.kind === 'holy') g.circle(p.x, p.y, p.size * 1.2).fill({ color: 0xffe9a3, alpha: 0.9 * fade })
+      else if (p.kind === 'sleep') {
+        const s = p.size * (0.6 + u)
+        g.moveTo(p.x - s / 2, p.y - s / 2).lineTo(p.x + s / 2, p.y - s / 2).lineTo(p.x - s / 2, p.y + s / 2).lineTo(p.x + s / 2, p.y + s / 2).stroke({ width: 2 * k, color: 0xcfe1ff, alpha: fade })
+      }
+    }
+    this.particles = keep
+    return any
   }
 
   private tick = () => {

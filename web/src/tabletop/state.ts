@@ -8,7 +8,9 @@ import type { TableInfo } from '../types'
 // What the browser knows about the table. The server is the only writer: this store only ever holds what it was told.
 
 export type TableRole = 'gm' | 'player' | 'spectator'
-export interface Scene extends GridSpec { id: string; name: string; sort: number; bg: string; width: number; height: number; fog: boolean; darkness: number; /** light and darkness are worked out (old scenes: on when dark) */ lighting?: boolean; weather?: 'none' | 'rain' | 'snow'; folder?: string; /** only the GM is sent the notes */ notes?: string; gridColor?: string; gridOpacity?: number; ambient?: string; /** named layers for props */ layers?: SceneLayer[] }
+export interface Scene extends GridSpec { id: string; name: string; sort: number; bg: string; width: number; height: number; fog: boolean; darkness: number; /** light and darkness are worked out (old scenes: on when dark) */ lighting?: boolean; weather?: Weather; folder?: string; /** only the GM is sent the notes */ notes?: string; gridColor?: string; gridOpacity?: number; ambient?: string; /** named layers for props */ layers?: SceneLayer[] }
+/** What falls or drifts over a scene: a storm adds lightning, fog rolls across in banks. */
+export type Weather = 'none' | 'rain' | 'snow' | 'storm' | 'fog'
 export interface SceneLayer { id: string; name: string; players: boolean; locked: boolean }
 export interface Token {
   id: string; sceneId: string; name: string; x: number; y: number; size: number; rotation: number
