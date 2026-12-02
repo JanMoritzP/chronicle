@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.98.0 (2026-12-02)
+
+### Features
+- a world can have more than one table: a GM adds, renames or removes tables from the tabletop bar, and each has its own scenes, chat, combat and settings while pages, handouts and tracks stay shared
+
 ## 0.97.0 (2026-12-02)
 
 ### Features
