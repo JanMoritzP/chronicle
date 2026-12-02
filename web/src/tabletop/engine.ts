@@ -82,6 +82,8 @@ interface Particle { x: number; y: number; vx: number; vy: number; life: number;
 /** The inside of a spell area, moving: its pattern drifts and its edge breathes. */
 interface Template { tile: TilingSprite; edge: Graphics; ring: Graphics | null; el: Element; cell: number }
 const PARTICLE_CAP = 500
+/** How often what moves on its own is painted, in milliseconds (about 30 frames a second). */
+const AMBIENT_FRAME_MS = 33
 /** How many particles a second each effect gives off. */
 const FX_RATE: Partial<Record<ConditionFx, number>> = { embers: 14, haze: 5, haste: 9, fear: 5, charm: 4, sleep: 1.1, holy: 6 }
 
@@ -675,7 +677,7 @@ export class TableEngine {
     const f = t < 0 || t > 1.4 ? 0 : t < 0.07 ? 1 : t < 0.15 ? 0.25 : t < 0.24 ? 0.9 : 0.9 * Math.exp(-(t - 0.24) * 4)
     this.glare.clear()
     if (f > 0.01) this.glare.rect(0, 0, w, h).fill({ color: 0xdfe8ff, alpha: 0.22 * f })
-    if (this.fog && (f > 0.01 || this.fog.flash > 0)) { this.fog.flash = f > 0.01 ? f : 0; this.fog.animate(now) }
+    if (this.fog && (f > 0.01 || this.fog.flash > 0)) { this.fog.flash = f > 0.01 ? f : 0; this.fog.animate(now, true) }
   }
 
   /** The colour of the lamp light at a point of the map, when the person looking can see it there. */
@@ -696,7 +698,7 @@ export class TableEngine {
     if (kind !== 'snow') this.settled.alpha = 0
     else if (this.perf.light) this.settled.alpha = 0.2
     for (const b of this.banks) b.visible = kind === 'fog' && !this.perf.light
-    if (!on) { this.weatherG.clear(); this.glare.clear(); if (this.fog && this.fog.flash) { this.fog.flash = 0; this.fog.animate(performance.now()) } }
+    if (!on) { this.weatherG.clear(); this.glare.clear(); if (this.fog && this.fog.flash) { this.fog.flash = 0; this.fog.animate(performance.now(), true) } }
   }
 
   setTriggers(list: { x: number; y: number; radius: number; fired: boolean }[]) { this.poke(); this.triggers = list; this.drawTriggers() }
@@ -1585,14 +1587,19 @@ export class TableEngine {
     this.lastFrame = now
     if (this.needFit && this.host.clientWidth) this.fit()
     if (this.pings.length) { this.tick(); this.poke() }
-    if (this.weather !== 'none' && !this.perf.light) { this.fall(now, dt); this.poke() }
-    if (this.videoEl && !this.perf.light) this.poke()
-    if (this.fog.animated) { this.fog.animate(now); this.poke() }
-    if (!this.perf.light && this.effects(now, dt)) this.poke()
+    // what moves on its own (weather, a map video, flickering light, effects) is painted at most 30 times a second,
+    // so a table nobody is touching does not keep a slow machine at full load; dragging and pings still paint every frame
+    let ambient = false
+    if (this.weather !== 'none' && !this.perf.light) { this.fall(now, dt); ambient = true }
+    if (this.videoEl && !this.perf.light) ambient = true
+    if (this.fog.animated) { this.fog.animate(now); ambient = true }
+    if (!this.perf.light && this.effects(now, dt)) ambient = true
     this.frameVignette()
-    if (now > this.activeUntil) return
+    if (now > this.activeUntil && !(ambient && now - this.lastRender >= AMBIENT_FRAME_MS)) return
+    this.lastRender = now
     this.app.render()
   }
+  private lastRender = 0
 
   /** Dark corners in a dark scene, a storm or fog, so the eye goes to the middle. */
   private frameVignette() {

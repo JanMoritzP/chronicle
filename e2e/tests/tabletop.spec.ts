@@ -928,7 +928,7 @@ test('a light can have a colour that is kept, and the GM can let players see thr
   await expect(app.getByLabel('Players see through each other’s tokens')).toBeChecked()
 })
 
-test('a lit scene is drawn with soft, moving light, and a storm or rolling fog is kept', { tag: ['@feature:table.atmosphere', '@feature:table.weather'] }, async ({ app }) => {
+test('a lit scene is drawn with soft, moving light', { tag: '@feature:table.atmosphere' }, async ({ app }) => {
   await openTable(app)
   await makeScene(app, 'Cellar')
   await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
@@ -948,6 +948,12 @@ test('a lit scene is drawn with soft, moving light, and a storm or rolling fog i
     await app.waitForTimeout(250)
     expect((await canvas.screenshot()).equals(a)).toBe(false)
   }).toPass()
+})
+
+test('a storm or rolling fog over a scene is kept', { tag: '@feature:table.weather' }, async ({ app }) => {
+  await openTable(app)
+  await makeScene(app, 'Coast')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
   for (const label of ['Storm with lightning', 'Rolling fog']) {
     await expect(async () => {
       await app.getByTitle('Weather over the scene').click()

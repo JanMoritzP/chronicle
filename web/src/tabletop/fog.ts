@@ -66,6 +66,7 @@ export class FogLayer {
   still = false
   /** A flash of lightning, from 0 (none) to 1, that lights everything the eye reaches for a moment. */
   flash = 0
+  private lastAnim = 0
   private v?: RenderTexture
   private d?: RenderTexture
   private r?: RenderTexture
@@ -190,8 +191,12 @@ export class FogLayer {
   /** Draws the fog at a lower or the normal detail (what was explored is kept, a little blurred). */
   setDetail(low: boolean) { const side = low ? MAX_SIDE / 2 : MAX_SIDE; if (side !== this.maxSide) { this.maxSide = side; if (this.scene) { this.rebuild(); this.update() } } }
   /** Paints the moving parts for this moment: the light map and the clouds. */
-  animate(now: number) {
+  animate(now: number, force = false) {
     if (!this.enabled) return
+    // repainting the light map is the heaviest thing on the table: a flame does not need more than 20 new pictures a second,
+    // but a flash of lightning always shows at once
+    if (now - this.lastAnim < 50 && !this.flash && !force) return
+    this.lastAnim = now
     this.paintLight(now)
     if (this.mode === 'player' && this.areas.length) this.paintClouds(now)
   }
