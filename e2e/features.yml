@@ -597,8 +597,11 @@ areas:
         name: "A looping video as the map"
         files: [web/src/tabletop/engine.ts, server/src/routes/uploads.ts, web/src/components/Tabletop.tsx]
       - id: table.map-editor-more
-        name: "Map editor: cave brush, windows, secret doors and a generated dungeon"
-        files: [web/src/tabletop/mapdoc.ts, web/src/components/MapEditor.tsx, web/src/tabletop/mapRender.ts]
+        name: "Map editor: cave brush, windows, secret doors, walls drawn by hand and a generated dungeon"
+        files: [web/src/tabletop/mapdoc.ts, web/src/components/MapEditor.tsx, web/src/tabletop/mapRender.ts, web/src/tabletop/dungeon.ts]
+      - id: table.map-editor-pro
+        name: "Map editor: floor materials, terrain, doors and windows of any width, a catalog of objects to place, select, move, turn and copy"
+        files: [web/src/tabletop/mapdoc.ts, web/src/tabletop/mapObjects.ts, web/src/components/MapEditor.tsx, web/src/components/MapEditorPanels.tsx, web/src/tabletop/mapRender.ts, server/src/routes/mapdocs.ts]
       - id: table.dice3d
         name: "Dice that tumble across the map when someone rolls"
         files: [web/src/components/DiceTray.tsx, web/src/lib/dicefaces.ts]

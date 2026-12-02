@@ -1,164 +1,217 @@
-// The map editor's document: a grid of floor cells with doors on their edges, props and lights. The walls are never drawn by hand: they are
-// worked out from where the floor ends, so a map cannot have a gap that the picture does not show. Pure functions, tested without a browser.
+// The map editor's document: a grid of floor cells, each with a material, terrain painted over them, openings (doors, windows, arches) of any
+// width on the edges of cells, free walls at any angle, objects placed anywhere at any size and angle, lights and labels. The walls of an indoor
+// map are never drawn by hand: they are worked out from where the floor ends, so the picture and the walls cannot disagree. Pure functions, tested
+// without a browser (scripts/test-mapdoc.ts).
+
+import { catalogItem, OLD_PROPS } from './mapObjects'
 
 export const MIN_SIDE = 5
-export const MAX_SIDE = 100
-export const PROPS = ['table', 'pillar', 'chest', 'altar', 'statue', 'bed', 'barrel', 'stairs', 'rug', 'fire'] as const
-export type PropKind = (typeof PROPS)[number]
-export const PROP_NAMES: Record<PropKind, string> = { table: 'Table', pillar: 'Pillar', chest: 'Chest', altar: 'Altar', statue: 'Statue', bed: 'Bed', barrel: 'Barrel', stairs: 'Stairs', rug: 'Rug', fire: 'Fire pit' }
+export const MAX_SIDE = 150
+export const LIMITS = { openings: 600, walls: 1000, objects: 2000, lights: 300, labels: 300 }
 
-/** A door, a secret door (a wall to the players) or a window (sight and light pass, walking does not), on the edge above (n) or to the left of (w) a cell. */
-export type Opening = 'door' | 'secret' | 'window'
-export interface DocDoor { x: number; y: number; side: 'n' | 'w'; kind?: Opening }
-/** A prop is one of the drawn kinds, or a picture of the world's own (`kind` is "picture" and `image` an upload), `size` cells across. */
-export interface DocProp { x: number; y: number; kind: PropKind | 'picture'; /** quarter turns */ turn: number; image?: string; size?: number }
-/** A wall at any angle, between two corners of the grid (whole numbers of cells from the top left). */
-export interface DocDiagonal { x1: number; y1: number; x2: number; y2: number }
-export interface DocLight { x: number; y: number; /** cells of bright light; dim light reaches as far again */ radius: number; color: string }
-export interface MapDoc {
-  v: 1
-  cols: number; rows: number
-  /** one string per row, "1" for floor and "0" for nothing */
-  floor: string[]
-  doors: DocDoor[]
-  /** walls at any angle, drawn corner to corner */
-  diag?: DocDiagonal[]
-  props: DocProp[]
-  lights: DocLight[]
-  theme: 'stone' | 'cave' | 'wood' | 'ice'
+/** Floor materials. "1" in the floor is the theme's own material, "0" is no floor. */
+export const MATERIALS = [
+  { ch: 'a', id: 'flagstone', name: 'Flagstones', color: '#8f8a80' },
+  { ch: 'b', id: 'tiles', name: 'Square tiles', color: '#9b968d' },
+  { ch: 'm', id: 'checker', name: 'Checkered tiles', color: '#bdb6a6' },
+  { ch: 'h', id: 'marble', name: 'Marble', color: '#d8d4cc' },
+  { ch: 'g', id: 'cobbles', name: 'Cobblestones', color: '#7d7a74' },
+  { ch: 'n', id: 'bricks', name: 'Brick paving', color: '#8a5a46' },
+  { ch: 'c', id: 'planks', name: 'Wooden planks', color: '#a47a4a' },
+  { ch: 'i', id: 'carpet', name: 'Carpet', color: '#7e2b33' },
+  { ch: 'd', id: 'dirt', name: 'Packed earth', color: '#7a6248' },
+  { ch: 'j', id: 'rock', name: 'Cave rock', color: '#6f5f4c' },
+  { ch: 'l', id: 'moss', name: 'Mossy stone', color: '#6b7858' },
+  { ch: 'e', id: 'grass', name: 'Grass', color: '#5e7f3c' },
+  { ch: 'f', id: 'sand', name: 'Sand', color: '#cdb486' },
+  { ch: 'k', id: 'ice', name: 'Ice', color: '#a9c7d8' },
+] as const
+export type MaterialId = (typeof MATERIALS)[number]['id']
+export const MATERIAL_BY_CH = new Map<string, (typeof MATERIALS)[number]>(MATERIALS.map((m) => [m.ch, m]))
+const MATERIAL_CHARS = MATERIALS.map((m) => m.ch).join('')
+
+/** Terrain painted over the floor (or over the ground of an outdoor map). Difficult kinds become difficult terrain on the table. */
+export const TERRAINS = [
+  { ch: 'w', id: 'water', name: 'Shallow water', difficult: true },
+  { ch: 'W', id: 'deep', name: 'Deep water', difficult: true },
+  { ch: 'm', id: 'mud', name: 'Mud', difficult: true },
+  { ch: 'r', id: 'rubble', name: 'Rubble', difficult: true },
+  { ch: 'b', id: 'brush', name: 'Undergrowth', difficult: true },
+  { ch: 'x', id: 'web', name: 'Webs', difficult: true },
+  { ch: 'i', id: 'slick', name: 'Slick ice', difficult: true },
+  { ch: 'l', id: 'lava', name: 'Lava', difficult: false },
+  { ch: 'p', id: 'pit', name: 'Pit or chasm', difficult: false },
+  { ch: 's', id: 'blood', name: 'Bloodstains', difficult: false },
+] as const
+export type TerrainId = (typeof TERRAINS)[number]['id']
+export const TERRAIN_BY_CH = new Map<string, (typeof TERRAINS)[number]>(TERRAINS.map((t) => [t.ch, t]))
+const TERRAIN_CHARS = TERRAINS.map((t) => t.ch).join('')
+
+/**
+ * The look of a map. An outdoor map has ground everywhere (its material), so its walls are only the ones drawn by hand; the floor painted on it
+ * is paths and clearings of other materials.
+ */
+export const THEMES = {
+  stone: { name: 'Stone dungeon', bg: '#15131a', material: 'flagstone', wall: '#2b2833', edge: '#4a4552', outdoor: false, rough: false },
+  castle: { name: 'Castle', bg: '#17151b', material: 'tiles', wall: '#3a3540', edge: '#6a6370', outdoor: false, rough: false },
+  crypt: { name: 'Crypt', bg: '#0f0e12', material: 'cobbles', wall: '#24212a', edge: '#3d3946', outdoor: false, rough: false },
+  temple: { name: 'Temple', bg: '#16141a', material: 'marble', wall: '#4b4652', edge: '#8a8490', outdoor: false, rough: false },
+  sewer: { name: 'Sewer', bg: '#101310', material: 'bricks', wall: '#262b22', edge: '#3f4636', outdoor: false, rough: false },
+  wood: { name: 'Wooden hall', bg: '#18110c', material: 'planks', wall: '#3a2615', edge: '#5c3d22', outdoor: false, rough: false },
+  cave: { name: 'Cave', bg: '#141210', material: 'rock', wall: '#2a211a', edge: '#4a3b2e', outdoor: false, rough: true },
+  ice: { name: 'Ice cavern', bg: '#0f1620', material: 'ice', wall: '#2b4256', edge: '#4f7290', outdoor: false, rough: true },
+  forest: { name: 'Forest (outdoors)', bg: '#2f4120', material: 'grass', wall: '#3b3026', edge: '#5a4a3a', outdoor: true, rough: false },
+  desert: { name: 'Desert (outdoors)', bg: '#a88d5f', material: 'sand', wall: '#6b5232', edge: '#8c6e46', outdoor: true, rough: false },
+  town: { name: 'Town street (outdoors)', bg: '#4a4844', material: 'cobbles', wall: '#3a3530', edge: '#5d564e', outdoor: true, rough: false },
+} as const
+export type ThemeId = keyof typeof THEMES
+
+/** What can be in a doorway. Arches leave the way open; portcullises and bars stop walking but not sight. */
+export const OPENINGS = [
+  { id: 'door', name: 'Door' }, { id: 'double', name: 'Double door' }, { id: 'secret', name: 'Secret door' }, { id: 'window', name: 'Window' },
+  { id: 'arch', name: 'Archway (open)' }, { id: 'portcullis', name: 'Portcullis' }, { id: 'bars', name: 'Bars' },
+] as const
+export type OpeningKind = (typeof OPENINGS)[number]['id']
+const OPENING_IDS = OPENINGS.map((o) => o.id) as readonly string[]
+
+export const WALL_KINDS = [{ id: 'wall', name: 'Wall' }, { id: 'low', name: 'Low wall (blocks walking, half sight)' }, { id: 'glass', name: 'Glass (blocks walking, not sight)' }] as const
+export type FreeWallKind = (typeof WALL_KINDS)[number]['id']
+
+/** An opening on the edge above (n) or to the left of (w) a cell, running `len` cells to the right (n) or down (w). */
+export interface DocOpening { id: string; x: number; y: number; side: 'n' | 'w'; len: number; kind: OpeningKind }
+/** A wall drawn by hand between two points, in cells from the top left (any fraction). */
+export interface DocWallLine { id: string; x1: number; y1: number; x2: number; y2: number; kind: FreeWallKind }
+/** Something placed on the map: one of the catalog's kinds, or a picture ("image"). Centre and size in cells, turn in degrees. */
+export interface DocObject {
+  id: string; kind: string; x: number; y: number; w: number; h: number; rot: number
+  flip?: boolean; image?: string; layer?: 'floor' | 'object' | 'top'
+  /** overrides the catalog: does it make walls on the table, does it give light */
+  blocks?: boolean; lit?: boolean
 }
+export interface DocLight { id: string; x: number; y: number; /** cells of bright light; dim light reaches as far again */ radius: number; color: string }
+/** Text on the map. A GM label is only seen by the GM: it is not in the picture, it becomes a GM-only note on the table. */
+export interface DocLabel { id: string; x: number; y: number; text: string; size: number; gm: boolean }
 
-export const THEMES: Record<MapDoc['theme'], { name: string; bg: string; floor: string; line: string; wall: string }> = {
-  stone: { name: 'Stone dungeon', bg: '#15131a', floor: '#8f8a80', line: '#7a756c', wall: '#2b2833' },
-  cave: { name: 'Cave', bg: '#141210', floor: '#6f5f4c', line: '#5f503f', wall: '#2a211a' },
-  wood: { name: 'Wooden hall', bg: '#18110c', floor: '#a47a4a', line: '#8d6739', wall: '#3a2615' },
-  ice: { name: 'Ice cavern', bg: '#0f1620', floor: '#a9c7d8', line: '#8fb1c5', wall: '#2b4256' },
+export interface MapDoc {
+  v: 2
+  cols: number; rows: number
+  /** one string per row: "0" no floor, "1" the theme's material, a letter another material (MATERIALS) */
+  floor: string[]
+  /** one string per row: "." nothing, a letter a terrain (TERRAINS) */
+  terrain: string[]
+  openings: DocOpening[]
+  walls: DocWallLine[]
+  objects: DocObject[]
+  lights: DocLight[]
+  labels: DocLabel[]
+  theme: ThemeId
 }
 
 export const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
+let idCounter = 0
+/** A short id for a new item. */
+export const newId = () => `${Date.now().toString(36).slice(-4)}${(idCounter++ % 1296).toString(36).padStart(2, '0')}${Math.random().toString(36).slice(2, 6)}`
 
-export function emptyDoc(cols = 30, rows = 20, theme: MapDoc['theme'] = 'stone'): MapDoc {
+export function emptyDoc(cols = 30, rows = 20, theme: ThemeId = 'stone'): MapDoc {
   const c = clamp(Math.round(cols), MIN_SIDE, MAX_SIDE), r = clamp(Math.round(rows), MIN_SIDE, MAX_SIDE)
-  return { v: 1, cols: c, rows: r, floor: Array.from({ length: r }, () => '0'.repeat(c)), doors: [], props: [], lights: [], theme }
+  return { v: 2, cols: c, rows: r, floor: Array.from({ length: r }, () => '0'.repeat(c)), terrain: Array.from({ length: r }, () => '.'.repeat(c)), openings: [], walls: [], objects: [], lights: [], labels: [], theme }
 }
 
-export const isFloor = (d: MapDoc, x: number, y: number) => x >= 0 && y >= 0 && x < d.cols && y < d.rows && d.floor[y][x] === '1'
-
-/** Paints (or clears) the rectangle between two cells, corners included. Doors, props and lights that end up off the floor are kept: they may be put back. */
-export function paintRect(d: MapDoc, x0: number, y0: number, x1: number, y1: number, on: boolean): MapDoc {
-  const [a, b] = [clamp(Math.min(x0, x1), 0, d.cols - 1), clamp(Math.max(x0, x1), 0, d.cols - 1)]
-  const [c, e] = [clamp(Math.min(y0, y1), 0, d.rows - 1), clamp(Math.max(y0, y1), 0, d.rows - 1)]
-  const floor = d.floor.map((row, y) => (y < c || y > e ? row : row.slice(0, a) + (on ? '1' : '0').repeat(b - a + 1) + row.slice(b + 1)))
-  return { ...d, floor }
+export const inside = (d: MapDoc, x: number, y: number) => x >= 0 && y >= 0 && x < d.cols && y < d.rows
+export const isFloor = (d: MapDoc, x: number, y: number) => inside(d, x, y) && d.floor[y][x] !== '0'
+export const terrainAt = (d: MapDoc, x: number, y: number) => (inside(d, x, y) ? d.terrain[y][x] : '.')
+/** The material id of a floor cell, or null where there is none. */
+export function materialAt(d: MapDoc, x: number, y: number): MaterialId | null {
+  if (!inside(d, x, y)) return null
+  const ch = d.floor[y][x]
+  if (ch === '0') return THEMES[d.theme].outdoor ? THEMES[d.theme].material : null
+  if (ch === '1') return THEMES[d.theme].material
+  return MATERIAL_BY_CH.get(ch)?.id ?? THEMES[d.theme].material
 }
 
-/** A line of cells (a corridor) between two cells, `width` cells wide, drawn along the longer direction first. */
-export function paintCorridor(d: MapDoc, x0: number, y0: number, x1: number, y1: number, width = 1): MapDoc {
-  const half = Math.floor((width - 1) / 2)
-  const span = (a: number, b: number) => [Math.min(a, b), Math.max(a, b)]
-  let out = d
-  const [xa, xb] = span(x0, x1), [ya, yb] = span(y0, y1)
-  out = paintRect(out, xa, y0 - half, xb, y0 - half + width - 1, true)
-  out = paintRect(out, x1 - half, ya, x1 - half + width - 1, yb, true)
-  return out
-}
+// ---- painting ------------------------------------------------------------------------------------------------------------------------------
 
-const sameDoor = (a: DocDoor, b: DocDoor) => a.x === b.x && a.y === b.y && a.side === b.side
+export type Layer = 'floor' | 'terrain'
+/** What clears a cell of a layer. */
+export const CLEAR: Record<Layer, string> = { floor: '0', terrain: '.' }
 
-/** Puts a door on an edge, or takes it away when there already is one of the same kind (one of another kind is changed to this kind). An edge with floor on neither side cannot have one. */
-export function toggleDoor(d: MapDoc, door: DocDoor): MapDoc {
-  const same = d.doors.find((x) => sameDoor(x, door))
-  if (same) {
-    if ((same.kind ?? 'door') !== (door.kind ?? 'door')) return { ...d, doors: d.doors.map((x) => (x === same ? { ...x, kind: door.kind ?? 'door' } : x)) }
-    return { ...d, doors: d.doors.filter((x) => !sameDoor(x, door)) }
+/** Sets every cell of the box for which `hit` is true to `ch`. The one place both layers are painted. */
+function paintWhere(d: MapDoc, layer: Layer, x0: number, y0: number, x1: number, y1: number, hit: (x: number, y: number) => boolean, ch: string): MapDoc {
+  const a = clamp(Math.floor(Math.min(x0, x1)), 0, d.cols - 1), b = clamp(Math.ceil(Math.max(x0, x1)), 0, d.cols - 1)
+  const c = clamp(Math.floor(Math.min(y0, y1)), 0, d.rows - 1), e = clamp(Math.ceil(Math.max(y0, y1)), 0, d.rows - 1)
+  const rows = d[layer].slice()
+  let changed = false
+  for (let y = c; y <= e; y++) {
+    const row = rows[y].split('')
+    let any = false
+    for (let x = a; x <= b; x++) if (row[x] !== ch && hit(x, y)) { row[x] = ch; any = true }
+    if (any) { rows[y] = row.join(''); changed = true }
   }
-  const other = door.side === 'n' ? { x: door.x, y: door.y - 1 } : { x: door.x - 1, y: door.y }
-  if (!isFloor(d, door.x, door.y) && !isFloor(d, other.x, other.y)) return d
-  if (d.doors.length >= 400) return d
-  return { ...d, doors: [...d.doors, door] }
+  return changed ? { ...d, [layer]: rows } : d
 }
 
-export interface DocWall { x1: number; y1: number; x2: number; y2: number; kind: 'wall' | Opening }
+/** The rectangle between two cells, corners included. */
+export const paintRect = (d: MapDoc, x0: number, y0: number, x1: number, y1: number, ch: string, layer: Layer = 'floor') =>
+  paintWhere(d, layer, x0, y0, x1, y1, () => true, ch)
 
-/**
- * The walls a map makes, in pixels for a cell `px` wide: a wall along every edge where floor meets nothing, runs of walls joined into single lines,
- * and a door where one was put on an edge (also between two floor cells, in a doorway).
- */
-export function wallSegments(d: MapDoc, px: number): DocWall[] {
-  const doorAt = new Map(d.doors.map((x) => [`${x.side}:${x.x},${x.y}`, x.kind ?? 'door'] as const))
-  const out: DocWall[] = []
-  const hasDoor = (side: 'n' | 'w', x: number, y: number) => doorAt.has(`${side}:${x},${y}`)
-  const kindAt = (side: 'n' | 'w', x: number, y: number): Opening => doorAt.get(`${side}:${x},${y}`) ?? 'door'
-  // horizontal edges: the line above row y (y from 0 to rows), joined across columns
-  for (let y = 0; y <= d.rows; y++) {
-    let run = -1
-    const flush = (end: number) => { if (run >= 0) out.push({ x1: run * px, y1: y * px, x2: end * px, y2: y * px, kind: 'wall' }); run = -1 }
-    for (let x = 0; x < d.cols; x++) {
-      const above = isFloor(d, x, y - 1), below = isFloor(d, x, y)
-      if (hasDoor('n', x, y) && (above || below)) { flush(x); out.push({ x1: x * px, y1: y * px, x2: (x + 1) * px, y2: y * px, kind: kindAt('n', x, y) }); continue }
-      if (above !== below) { if (run < 0) run = x } else flush(x)
-    }
-    flush(d.cols)
+/** The cells whose middle is inside the ellipse that fills the box between two cells. */
+export function paintEllipse(d: MapDoc, x0: number, y0: number, x1: number, y1: number, ch: string, layer: Layer = 'floor'): MapDoc {
+  const l = Math.min(x0, x1), r = Math.max(x0, x1) + 1, t = Math.min(y0, y1), b = Math.max(y0, y1) + 1
+  const cx = (l + r) / 2, cy = (t + b) / 2, rx = (r - l) / 2, ry = (b - t) / 2
+  return paintWhere(d, layer, l, t, r - 1, b - 1, (x, y) => ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1.0001, ch)
+}
+
+/** Is a point inside a closed shape? */
+export function inPolygon(px: number, py: number, pts: { x: number; y: number }[]) {
+  let hit = false
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i], b = pts[j]
+    if ((a.y > py) !== (b.y > py) && px < ((b.x - a.x) * (py - a.y)) / (b.y - a.y) + a.x) hit = !hit
   }
-  for (let x = 0; x <= d.cols; x++) {
-    let run = -1
-    const flush = (end: number) => { if (run >= 0) out.push({ x1: x * px, y1: run * px, x2: x * px, y2: end * px, kind: 'wall' }); run = -1 }
-    for (let y = 0; y < d.rows; y++) {
-      const left = isFloor(d, x - 1, y), right = isFloor(d, x, y)
-      if (hasDoor('w', x, y) && (left || right)) { flush(y); out.push({ x1: x * px, y1: y * px, x2: x * px, y2: (y + 1) * px, kind: kindAt('w', x, y) }); continue }
-      if (left !== right) { if (run < 0) run = y } else flush(y)
-    }
-    flush(d.rows)
+  return hit
+}
+
+/** The cells whose middle is inside a shape drawn corner to corner (points in cells). */
+export function paintPolygon(d: MapDoc, pts: { x: number; y: number }[], ch: string, layer: Layer = 'floor'): MapDoc {
+  if (pts.length < 3) return d
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y)
+  return paintWhere(d, layer, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), (x, y) => inPolygon(x + 0.5, y + 0.5, pts), ch)
+}
+
+/** A corridor between two cells, `width` cells wide, along the longer way first and then across. */
+export function paintCorridor(d: MapDoc, x0: number, y0: number, x1: number, y1: number, width: number, ch: string): MapDoc {
+  const w = clamp(Math.round(width), 1, 8), half = Math.floor((w - 1) / 2)
+  if (Math.abs(x1 - x0) >= Math.abs(y1 - y0)) {
+    const out = paintRect(d, x0, y0 - half, x1, y0 - half + w - 1, ch)
+    return paintRect(out, x1 - half, y0, x1 - half + w - 1, y1, ch)
   }
-  for (const g of d.diag ?? []) out.push({ x1: g.x1 * px, y1: g.y1 * px, x2: g.x2 * px, y2: g.y2 * px, kind: 'wall' })
-  return out
+  const out = paintRect(d, x0 - half, y0, x0 - half + w - 1, y1, ch)
+  return paintRect(out, x0, y1 - half, x1, y1 - half + w - 1, ch)
 }
 
-/** The lights of a map for the table: radius in cells becomes bright and dim light in the scene's units. */
-export function tableLights(d: MapDoc, px: number, dist: number): { x: number; y: number; bright: number; dim: number; color: string }[] {
-  return d.lights.map((l) => ({ x: Math.round((l.x + 0.5) * px), y: Math.round((l.y + 0.5) * px), bright: Math.round(l.radius * dist), dim: Math.round(l.radius * dist * 2), color: l.color }))
+/** A round brush of `size` cells across centred on a cell: the freehand way to draw a cave or a pond. */
+export function paintBrush(d: MapDoc, cx: number, cy: number, size: number, ch: string, layer: Layer = 'floor'): MapDoc {
+  const n = clamp(Math.round(size), 1, 15), r = n / 2
+  return paintWhere(d, layer, cx - n, cy - n, cx + n, cy + n, (x, y) => (n === 1 ? x === cx && y === cy : Math.hypot(x - cx, y - cy) < r), ch)
 }
 
-/** Checks a document that came from somewhere else (storage, a file) and returns it cleaned, or null when it cannot be used. */
-export function cleanDoc(raw: unknown): MapDoc | null {
-  const d = raw as Partial<MapDoc> | null
-  if (!d || typeof d !== 'object' || d.v !== 1) return null
-  const { cols, rows } = d
-  if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols! < MIN_SIDE || rows! < MIN_SIDE || cols! > MAX_SIDE || rows! > MAX_SIDE) return null
-  if (!Array.isArray(d.floor) || d.floor.length !== rows || d.floor.some((r) => typeof r !== 'string' || r.length !== cols || /[^01]/.test(r))) return null
-  const theme = d.theme && d.theme in THEMES ? d.theme : 'stone'
-  const inside = (x: unknown, y: unknown) => Number.isInteger(x) && Number.isInteger(y) && (x as number) >= 0 && (y as number) >= 0 && (x as number) < cols! && (y as number) < rows!
-  const doors = (Array.isArray(d.doors) ? d.doors : []).filter((o) => o && inside(o.x, o.y) && (o.side === 'n' || o.side === 'w')).slice(0, 400).map((o): DocDoor => ({ x: o.x, y: o.y, side: o.side, ...(o.kind === 'secret' || o.kind === 'window' ? { kind: o.kind } : {}) }))
-  const props = (Array.isArray(d.props) ? d.props : []).filter((o) => o && inside(o.x, o.y) && ((PROPS as readonly string[]).includes(o.kind) || (o.kind === 'picture' && typeof o.image === 'string' && /^\/api\/uploads\/[A-Za-z0-9-]+$/.test(o.image)))).slice(0, 600).map((o): DocProp => ({ x: o.x, y: o.y, kind: o.kind as DocProp['kind'], turn: ((Number(o.turn) || 0) % 4 + 4) % 4, ...(o.kind === 'picture' ? { image: o.image, size: clamp(Number(o.size) || 1, 0.5, 20) } : {}) }))
-  const lights = (Array.isArray(d.lights) ? d.lights : []).filter((o) => o && inside(o.x, o.y)).slice(0, 100).map((o) => ({ x: o.x, y: o.y, radius: clamp(Number(o.radius) || 4, 1, 30), color: /^#[0-9a-fA-F]{6}$/.test(String(o.color)) ? String(o.color) : '#ffd9a0' }))
-  const corner = (x: unknown, y: unknown) => Number.isInteger(x) && Number.isInteger(y) && (x as number) >= 0 && (y as number) >= 0 && (x as number) <= cols! && (y as number) <= rows!
-  const diag = (Array.isArray(d.diag) ? d.diag : []).filter((g) => g && corner(g.x1, g.y1) && corner(g.x2, g.y2) && (g.x1 !== g.x2 || g.y1 !== g.y2)).slice(0, 300).map((g): DocDiagonal => ({ x1: g.x1, y1: g.y1, x2: g.x2, y2: g.y2 }))
-  return { v: 1, cols: cols!, rows: rows!, floor: d.floor, doors, ...(diag.length ? { diag } : {}), props, lights, theme }
-}
-
-/** Grows or shrinks the grid, keeping what is inside the new size. */
-export function resizeDoc(d: MapDoc, cols: number, rows: number): MapDoc {
-  const c = clamp(Math.round(cols), MIN_SIDE, MAX_SIDE), r = clamp(Math.round(rows), MIN_SIDE, MAX_SIDE)
-  const floor = Array.from({ length: r }, (_, y) => (d.floor[y] ?? '').slice(0, c).padEnd(c, '0'))
-  const inside = (o: { x: number; y: number }) => o.x < c && o.y < r
-  const corner = (g: DocDiagonal) => g.x1 <= c && g.x2 <= c && g.y1 <= r && g.y2 <= r
-  return { ...d, cols: c, rows: r, floor, ...(d.diag ? { diag: d.diag.filter(corner) } : {}), doors: d.doors.filter(inside), props: d.props.filter(inside), lights: d.lights.filter(inside) }
-}
-
-/** Paints (or clears) a round brush of `size` cells across, centred on a cell: the freehand way to draw a cave. */
-export function paintBrush(d: MapDoc, cx: number, cy: number, size: number, on: boolean): MapDoc {
-  const n = clamp(Math.round(size), 1, 9)
-  const r = n / 2
-  const floor = d.floor.slice()
-  for (let y = Math.max(0, cy - n); y <= Math.min(d.rows - 1, cy + n); y++) {
-    let row = floor[y]
-    for (let x = Math.max(0, cx - n); x <= Math.min(d.cols - 1, cx + n); x++) {
-      // a cell is in the brush when its middle is within the radius; a brush of 1 is the cell itself
-      if (n === 1 ? x === cx && y === cy : Math.hypot(x - cx, y - cy) < r) row = row.slice(0, x) + (on ? '1' : '0') + row.slice(x + 1)
-    }
-    floor[y] = row
+/** Fills the patch of touching cells that have the same value as the one clicked (the paint bucket). */
+export function floodFill(d: MapDoc, x: number, y: number, ch: string, layer: Layer = 'floor'): MapDoc {
+  if (!inside(d, x, y)) return d
+  const grid = d[layer].map((r) => r.split(''))
+  const from = grid[y][x]
+  if (from === ch) return d
+  // the bucket on the floor layer stays on floor, so a room is filled and not the darkness around it
+  if (layer === 'floor' && from === '0' && !THEMES[d.theme].outdoor) return d
+  const stack = [[x, y]]
+  let n = 0
+  while (stack.length && n < 40000) {
+    const [px, py] = stack.pop()!
+    if (px < 0 || py < 0 || px >= d.cols || py >= d.rows || grid[py][px] !== from) continue
+    grid[py][px] = ch; n++
+    stack.push([px + 1, py], [px - 1, py], [px, py + 1], [px, py - 1])
   }
-  return { ...d, floor }
+  return { ...d, [layer]: grid.map((r) => r.join('')) }
 }
 
 /** The cells on the straight line between two cells, ends included, so a fast stroke leaves no gaps. */
@@ -169,40 +222,402 @@ export function cellsBetween(x0: number, y0: number, x1: number, y1: number): { 
   return out
 }
 
+// ---- openings --------------------------------------------------------------------------------------------------------------------------------
+
+/** The cell edges an opening covers, as keys "n:x,y" / "w:x,y". */
+export const openingEdges = (o: Pick<DocOpening, 'x' | 'y' | 'side' | 'len'>) =>
+  Array.from({ length: o.len }, (_, i) => (o.side === 'n' ? `n:${o.x + i},${o.y}` : `w:${o.x},${o.y + i}`))
+
 /**
- * A dungeon made by itself: rooms placed so that they do not touch, each joined to the next by a corridor, doors where a corridor meets a room
- * (a few of them secret) and a light in most rooms. The same seed gives the same dungeon. It is an ordinary map, ready to be changed by hand.
+ * The opening that a drag along the grid lines makes: from the edge nearest the start, along its line to the point nearest the end. Its side is
+ * the start edge's; the length is at least one cell and stays on the map.
  */
-export function generateDungeon(seed: number, cols = 40, rows = 28, rooms = 8, theme: MapDoc['theme'] = 'stone'): MapDoc {
-  let s = (Math.floor(seed) >>> 0) || 1
-  const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296 }
-  const int = (lo: number, hi: number) => lo + Math.floor(rnd() * (hi - lo + 1))
-  let d = emptyDoc(cols, rows, theme)
-  type Room = { x: number; y: number; w: number; h: number }
-  const placed: Room[] = []
-  for (let tries = 0; tries < rooms * 30 && placed.length < clamp(rooms, 1, 30); tries++) {
-    const w = int(4, 9), h = int(4, 8)
-    if (w + 3 > d.cols || h + 3 > d.rows) continue
-    const r = { x: int(1, d.cols - w - 1), y: int(1, d.rows - h - 1), w, h }
-    if (placed.some((o) => r.x < o.x + o.w + 2 && r.x + r.w + 2 > o.x && r.y < o.y + o.h + 2 && r.y + r.h + 2 > o.y)) continue
-    placed.push(r)
-    d = paintRect(d, r.x, r.y, r.x + r.w - 1, r.y + r.h - 1, true)
+export function openingFromDrag(d: MapDoc, ax: number, ay: number, bx: number, by: number): Pick<DocOpening, 'x' | 'y' | 'side' | 'len'> {
+  const e = nearestEdge(ax, ay)
+  if (e.side === 'n') {
+    const y = clamp(e.y, 0, d.rows), x0 = clamp(e.x, 0, d.cols - 1), x1 = clamp(Math.floor(bx), 0, d.cols - 1)
+    return { x: Math.min(x0, x1), y, side: 'n', len: Math.abs(x1 - x0) + 1 }
   }
-  const roomCells = d.floor.slice()
-  const mid = (r: Room) => ({ x: r.x + Math.floor(r.w / 2), y: r.y + Math.floor(r.h / 2) })
-  for (let i = 1; i < placed.length; i++) { const a = mid(placed[i - 1]), b = mid(placed[i]); d = paintCorridor(d, a.x, a.y, b.x, b.y, 1) }
-  const inRoom = (x: number, y: number) => roomCells[y]?.[x] === '1'
-  const kind = (): { kind?: Opening } => (rnd() < 0.15 ? { kind: 'secret' } : {})
-  const doors: DocDoor[] = []
-  for (const r of placed) {
-    for (let x = r.x; x < r.x + r.w; x++) {
-      if (!inRoom(x, r.y - 1) && isFloor(d, x, r.y - 1) && rnd() < 0.7) doors.push({ x, y: r.y, side: 'n', ...kind() })
-      if (!inRoom(x, r.y + r.h) && isFloor(d, x, r.y + r.h) && rnd() < 0.7) doors.push({ x, y: r.y + r.h, side: 'n', ...kind() })
-    }
-    for (let y = r.y; y < r.y + r.h; y++) {
-      if (!inRoom(r.x - 1, y) && isFloor(d, r.x - 1, y) && rnd() < 0.7) doors.push({ x: r.x, y, side: 'w' })
-      if (!inRoom(r.x + r.w, y) && isFloor(d, r.x + r.w, y) && rnd() < 0.7) doors.push({ x: r.x + r.w, y, side: 'w' })
-    }
-  }
-  return { ...d, doors: doors.slice(0, 400), lights: placed.filter(() => rnd() < 0.7).map((r) => ({ ...mid(r), radius: 5, color: '#ffd9a0' })) }
+  const x = clamp(e.x, 0, d.cols), y0 = clamp(e.y, 0, d.rows - 1), y1 = clamp(Math.floor(by), 0, d.rows - 1)
+  return { x, y: Math.min(y0, y1), side: 'w', len: Math.abs(y1 - y0) + 1 }
 }
+
+/** Which edge of a cell a point is closest to: top and left are the cell's own, bottom and right belong to the cell below and to the right. */
+export function nearestEdge(fx: number, fy: number): { x: number; y: number; side: 'n' | 'w' } {
+  const x = Math.floor(fx), y = Math.floor(fy), dx = fx - x, dy = fy - y
+  const dist = [dy, dx, 1 - dy, 1 - dx], at = dist.indexOf(Math.min(...dist))
+  return at === 0 ? { x, y, side: 'n' } : at === 1 ? { x, y, side: 'w' } : at === 2 ? { x, y: y + 1, side: 'n' } : { x: x + 1, y, side: 'w' }
+}
+
+/** Does the opening touch floor on one side of at least one of its edges (or is the map outdoors, where every edge can have one)? */
+export function openingFits(d: MapDoc, o: Pick<DocOpening, 'x' | 'y' | 'side' | 'len'>) {
+  if (THEMES[d.theme].outdoor) return true
+  for (let i = 0; i < o.len; i++) {
+    const [x, y] = o.side === 'n' ? [o.x + i, o.y] : [o.x, o.y + i]
+    const [ox, oy] = o.side === 'n' ? [x, y - 1] : [x - 1, y]
+    if (isFloor(d, x, y) || isFloor(d, ox, oy)) return true
+  }
+  return false
+}
+
+/**
+ * Puts an opening on the map, replacing any that overlap it on the same line. Clicking an opening of the same kind and size again takes it away.
+ * One that touches no floor is refused (the map comes back unchanged).
+ */
+export function placeOpening(d: MapDoc, o: Omit<DocOpening, 'id'> & { id?: string }): MapDoc {
+  const len = clamp(Math.round(o.len), 1, 30)
+  const want: DocOpening = { id: o.id ?? newId(), x: o.x, y: o.y, side: o.side, len, kind: o.kind }
+  const edges = new Set(openingEdges(want))
+  const overlapping = d.openings.filter((x) => openingEdges(x).some((k) => edges.has(k)))
+  if (overlapping.length === 1 && overlapping[0].kind === want.kind && overlapping[0].x === want.x && overlapping[0].y === want.y && overlapping[0].side === want.side && overlapping[0].len === want.len)
+    return { ...d, openings: d.openings.filter((x) => x !== overlapping[0]) }
+  if (!openingFits(d, want) || d.openings.length - overlapping.length >= LIMITS.openings) return d
+  return { ...d, openings: [...d.openings.filter((x) => !overlapping.includes(x)), want] }
+}
+
+// ---- walls ------------------------------------------------------------------------------------------------------------------------------------
+
+/** A wall on the table: a wall, a door, a secret door, a window (sight and light pass, walking does not) or a low wall (terrain: half sight). */
+export type TableWallKind = 'wall' | 'door' | 'secret' | 'window' | 'terrain'
+export interface DocWall { x1: number; y1: number; x2: number; y2: number; kind: TableWallKind }
+
+/** Where floor meets no floor, as runs of edges joined into single lines (in cells), leaving out the edges an opening covers. Indoor maps only. */
+export function floorWalls(d: MapDoc): DocWall[] {
+  if (THEMES[d.theme].outdoor) return []
+  const covered = new Set(d.openings.flatMap(openingEdges))
+  const out: DocWall[] = []
+  for (let y = 0; y <= d.rows; y++) {
+    let run = -1
+    const flush = (end: number) => { if (run >= 0) out.push({ x1: run, y1: y, x2: end, y2: y, kind: 'wall' }); run = -1 }
+    for (let x = 0; x < d.cols; x++) {
+      if (covered.has(`n:${x},${y}`)) { flush(x); continue }
+      if (isFloor(d, x, y - 1) !== isFloor(d, x, y)) { if (run < 0) run = x } else flush(x)
+    }
+    flush(d.cols)
+  }
+  for (let x = 0; x <= d.cols; x++) {
+    let run = -1
+    const flush = (end: number) => { if (run >= 0) out.push({ x1: x, y1: run, x2: x, y2: end, kind: 'wall' }); run = -1 }
+    for (let y = 0; y < d.rows; y++) {
+      if (covered.has(`w:${x},${y}`)) { flush(y); continue }
+      if (isFloor(d, x - 1, y) !== isFloor(d, x, y)) { if (run < 0) run = y } else flush(y)
+    }
+    flush(d.rows)
+  }
+  return out
+}
+
+/** The ends of an opening, in cells. */
+export const openingLine = (o: DocOpening) => (o.side === 'n' ? { x1: o.x, y1: o.y, x2: o.x + o.len, y2: o.y } : { x1: o.x, y1: o.y, x2: o.x, y2: o.y + o.len })
+
+/** What an opening is on the table: nothing for an arch, two doors for a double door. */
+export function openingWalls(o: DocOpening): DocWall[] {
+  const l = openingLine(o)
+  switch (o.kind) {
+    case 'arch': return []
+    case 'double': {
+      const mx = (l.x1 + l.x2) / 2, my = (l.y1 + l.y2) / 2
+      return [{ x1: l.x1, y1: l.y1, x2: mx, y2: my, kind: 'door' }, { x1: mx, y1: my, x2: l.x2, y2: l.y2, kind: 'door' }]
+    }
+    case 'portcullis': case 'bars': case 'window': return [{ ...l, kind: 'window' }]
+    case 'secret': return [{ ...l, kind: 'secret' }]
+    default: return [{ ...l, kind: 'door' }]
+  }
+}
+
+/** The corners of an object's box, turned, in cells. Round objects get eight corners. */
+export function objectOutline(o: DocObject, round = false): { x: number; y: number }[] {
+  const a = (o.rot * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a)
+  const pts = round
+    ? Array.from({ length: 8 }, (_, i) => ({ x: Math.cos((i * Math.PI) / 4 + Math.PI / 8) * o.w / 2, y: Math.sin((i * Math.PI) / 4 + Math.PI / 8) * o.h / 2 }))
+    : [{ x: -o.w / 2, y: -o.h / 2 }, { x: o.w / 2, y: -o.h / 2 }, { x: o.w / 2, y: o.h / 2 }, { x: -o.w / 2, y: o.h / 2 }]
+  return pts.map((p) => ({ x: o.x + p.x * cos - p.y * sin, y: o.y + p.x * sin + p.y * cos }))
+}
+
+export const objectBlocks = (o: DocObject) => o.blocks ?? catalogItem(o.kind)?.blocks ?? false
+export const objectLight = (o: DocObject) => (o.lit ?? !!catalogItem(o.kind)?.glow) ? catalogItem(o.kind)?.glow ?? { radius: 3, color: '#ffc477' } : null
+
+const FREE_KIND: Record<FreeWallKind, TableWallKind> = { wall: 'wall', low: 'terrain', glass: 'window' }
+
+/** Every wall the map makes, in pixels for a cell `px` wide: floor edges, openings, walls drawn by hand and the outline of blocking objects. */
+export function wallSegments(d: MapDoc, px: number): DocWall[] {
+  const scale = (w: DocWall): DocWall => ({ x1: Math.round(w.x1 * px), y1: Math.round(w.y1 * px), x2: Math.round(w.x2 * px), y2: Math.round(w.y2 * px), kind: w.kind })
+  const out = floorWalls(d)
+  for (const o of d.openings) if (openingFits(d, o)) out.push(...openingWalls(o))
+  for (const w of d.walls) out.push({ x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, kind: FREE_KIND[w.kind] ?? 'wall' })
+  for (const o of d.objects) {
+    if (!objectBlocks(o)) continue
+    const pts = objectOutline(o, !!catalogItem(o.kind)?.round)
+    pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; out.push({ x1: p.x, y1: p.y, x2: q.x, y2: q.y, kind: 'wall' }) })
+  }
+  return out.map(scale).filter((w) => w.x1 !== w.x2 || w.y1 !== w.y2)
+}
+
+/** The lights of a map for the table, from the light tool and from objects that burn: radius in cells becomes bright and dim light in the scene's units. */
+export function tableLights(d: MapDoc, px: number, dist: number): { x: number; y: number; bright: number; dim: number; color: string }[] {
+  const all = [...d.lights.map((l) => ({ x: l.x, y: l.y, radius: l.radius, color: l.color })), ...d.objects.flatMap((o) => { const g = objectLight(o); return g ? [{ x: o.x, y: o.y, ...g }] : [] })]
+  return all.slice(0, LIMITS.lights).map((l) => ({ x: Math.round(l.x * px), y: Math.round(l.y * px), bright: Math.round(l.radius * dist), dim: Math.round(l.radius * dist * 2), color: l.color }))
+}
+
+/** Difficult terrain as rectangles of cells (rows of cells joined, then rows of the same span stacked), in pixels as two opposite corners. */
+export function terrainAreas(d: MapDoc, px: number): { kind: TerrainId; points: { x: number; y: number }[] }[] {
+  const difficult = new Set<string>(TERRAINS.filter((t) => t.difficult).map((t) => t.ch))
+  type Box = { ch: string; x0: number; x1: number; y0: number; y1: number }
+  const open = new Map<string, Box>(), done: Box[] = []
+  for (let y = 0; y < d.rows; y++) {
+    const runs: Box[] = []
+    let x = 0
+    while (x < d.cols) {
+      const ch = d.terrain[y][x]
+      if (!difficult.has(ch)) { x++; continue }
+      let e = x
+      while (e + 1 < d.cols && d.terrain[y][e + 1] === ch) e++
+      runs.push({ ch, x0: x, x1: e, y0: y, y1: y })
+      x = e + 1
+    }
+    const next = new Map<string, Box>()
+    for (const r of runs) {
+      const k = `${r.ch}:${r.x0}:${r.x1}`, prev = open.get(k)
+      if (prev) { prev.y1 = y; next.set(k, prev); open.delete(k) } else next.set(k, r)
+    }
+    done.push(...open.values())
+    open.clear()
+    for (const [k, v] of next) open.set(k, v)
+  }
+  done.push(...open.values())
+  return done.map((b) => ({ kind: TERRAIN_BY_CH.get(b.ch)!.id, points: [{ x: b.x0 * px, y: b.y0 * px }, { x: (b.x1 + 1) * px, y: (b.y1 + 1) * px }] }))
+}
+
+// ---- selecting and changing items -----------------------------------------------------------------------------------------------------------
+
+export type ItemType = 'object' | 'light' | 'label' | 'opening' | 'wall'
+export interface Ref { t: ItemType; id: string }
+const LIST: Record<ItemType, 'objects' | 'lights' | 'labels' | 'openings' | 'walls'> = { object: 'objects', light: 'lights', label: 'labels', opening: 'openings', wall: 'walls' }
+export const sameRef = (a: Ref, b: Ref) => a.t === b.t && a.id === b.id
+export const hasRef = (refs: Ref[], r: Ref) => refs.some((x) => sameRef(x, r))
+export function itemOf(d: MapDoc, r: Ref): DocObject | DocLight | DocLabel | DocOpening | DocWallLine | undefined {
+  return (d[LIST[r.t]] as { id: string }[]).find((x) => x.id === r.id) as never
+}
+
+/** How far a point is from the line between two points. */
+export function segDistance(px: number, py: number, g: { x1: number; y1: number; x2: number; y2: number }) {
+  const dx = g.x2 - g.x1, dy = g.y2 - g.y1, t = clamp(((px - g.x1) * dx + (py - g.y1) * dy) / (dx * dx + dy * dy || 1), 0, 1)
+  return Math.hypot(px - (g.x1 + t * dx), py - (g.y1 + t * dy))
+}
+
+/** Is the point inside the object's (turned) box? */
+export function inObject(o: DocObject, fx: number, fy: number) {
+  const a = (-o.rot * Math.PI) / 180, dx = fx - o.x, dy = fy - o.y
+  const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a)
+  return Math.abs(lx) <= Math.max(o.w, 0.3) / 2 && Math.abs(ly) <= Math.max(o.h, 0.3) / 2
+}
+
+export type ItemFilter = Partial<Record<ItemType | 'floorObjects' | 'topObjects', boolean>>
+const objLayer = (o: DocObject) => o.layer ?? catalogItem(o.kind)?.layer ?? 'object'
+
+/** The item under a point (in cells), the one on top first: labels, lights, objects from the top layer down, openings, walls. `skip` leaves kinds out (hidden or locked layers). */
+export function itemAt(d: MapDoc, fx: number, fy: number, skip: ItemFilter = {}): Ref | null {
+  if (!skip.label) for (let i = d.labels.length - 1; i >= 0; i--) { const l = d.labels[i]; if (Math.abs(fx - l.x) <= Math.max(0.4, (l.text.length * l.size) / 3.2) && Math.abs(fy - l.y) <= Math.max(0.3, l.size / 2)) return { t: 'label', id: l.id } }
+  if (!skip.light) for (let i = d.lights.length - 1; i >= 0; i--) { const l = d.lights[i]; if (Math.hypot(fx - l.x, fy - l.y) <= 0.35) return { t: 'light', id: l.id } }
+  if (!skip.object) {
+    for (const layer of ['top', 'object', 'floor'] as const) {
+      if ((layer === 'top' && skip.topObjects) || (layer === 'floor' && skip.floorObjects)) continue
+      for (let i = d.objects.length - 1; i >= 0; i--) { const o = d.objects[i]; if (objLayer(o) === layer && inObject(o, fx, fy)) return { t: 'object', id: o.id } }
+    }
+  }
+  if (!skip.opening) for (const o of d.openings) if (segDistance(fx, fy, openingLine(o)) <= 0.3) return { t: 'opening', id: o.id }
+  if (!skip.wall) for (const w of d.walls) if (segDistance(fx, fy, w) <= 0.3) return { t: 'wall', id: w.id }
+  return null
+}
+
+/** The middle of an item, in cells. */
+export function itemCentre(d: MapDoc, r: Ref): { x: number; y: number } | null {
+  const it = itemOf(d, r)
+  if (!it) return null
+  if (r.t === 'opening') { const l = openingLine(it as DocOpening); return { x: (l.x1 + l.x2) / 2, y: (l.y1 + l.y2) / 2 } }
+  if (r.t === 'wall') { const w = it as DocWallLine; return { x: (w.x1 + w.x2) / 2, y: (w.y1 + w.y2) / 2 } }
+  return { x: (it as DocObject).x, y: (it as DocObject).y }
+}
+
+/** Every item whose middle is inside a box (in cells). */
+export function itemsIn(d: MapDoc, x0: number, y0: number, x1: number, y1: number, skip: ItemFilter = {}): Ref[] {
+  const [l, r, t, b] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)]
+  const out: Ref[] = []
+  for (const type of ['object', 'light', 'label', 'opening', 'wall'] as const) {
+    if (skip[type]) continue
+    for (const it of d[LIST[type]] as { id: string }[]) {
+      if (type === 'object' && ((objLayer(it as DocObject) === 'top' && skip.topObjects) || (objLayer(it as DocObject) === 'floor' && skip.floorObjects))) continue
+      const c = itemCentre(d, { t: type, id: it.id })!
+      if (c.x >= l && c.x <= r && c.y >= t && c.y <= b) out.push({ t: type, id: it.id })
+    }
+  }
+  return out
+}
+
+function mapItems(d: MapDoc, refs: Ref[], f: (it: any, t: ItemType) => any): MapDoc {
+  const out = { ...d }
+  for (const t of new Set(refs.map((r) => r.t))) {
+    const ids = new Set(refs.filter((r) => r.t === t).map((r) => r.id))
+    ;(out as any)[LIST[t]] = (d[LIST[t]] as { id: string }[]).map((it) => (ids.has(it.id) ? f(it, t) : it))
+  }
+  return out
+}
+
+/** Moves items by a number of cells. Openings move by whole cells and stay where they fit. */
+export function moveItems(d: MapDoc, refs: Ref[], dx: number, dy: number): MapDoc {
+  const ox = Math.round(dx), oy = Math.round(dy)
+  return mapItems(d, refs, (it, t) => {
+    if (t === 'opening') { const n = { ...it, x: clamp(it.x + ox, 0, d.cols), y: clamp(it.y + oy, 0, d.rows) }; return n }
+    if (t === 'wall') return { ...it, x1: clamp(it.x1 + dx, 0, d.cols), y1: clamp(it.y1 + dy, 0, d.rows), x2: clamp(it.x2 + dx, 0, d.cols), y2: clamp(it.y2 + dy, 0, d.rows) }
+    return { ...it, x: clamp(it.x + dx, 0, d.cols), y: clamp(it.y + dy, 0, d.rows) }
+  })
+}
+
+export const deleteItems = (d: MapDoc, refs: Ref[]): MapDoc => {
+  const out = { ...d }
+  for (const t of new Set(refs.map((r) => r.t))) {
+    const ids = new Set(refs.filter((r) => r.t === t).map((r) => r.id))
+    ;(out as any)[LIST[t]] = (d[LIST[t]] as { id: string }[]).filter((it) => !ids.has(it.id))
+  }
+  return out
+}
+
+/** Changes one item's fields (the inspector). */
+export const patchItem = (d: MapDoc, r: Ref, patch: Record<string, unknown>): MapDoc => mapItems(d, [r], (it) => ({ ...it, ...patch }))
+
+/** Turns objects by some degrees about their own middles; doors and walls are left alone. */
+export const rotateItems = (d: MapDoc, refs: Ref[], deg: number): MapDoc =>
+  mapItems(d, refs.filter((r) => r.t === 'object'), (it: DocObject) => ({ ...it, rot: (((Math.round((it.rot + deg) * 100) / 100) % 360) + 360) % 360 }))
+
+/** Grows or shrinks objects (and light radii, label sizes) by a factor. */
+export const scaleItems = (d: MapDoc, refs: Ref[], f: number): MapDoc =>
+  mapItems(d, refs, (it, t) => t === 'object' ? { ...it, w: clamp(+(it.w * f).toFixed(3), 0.1, 40), h: clamp(+(it.h * f).toFixed(3), 0.1, 40) }
+    : t === 'light' ? { ...it, radius: clamp(Math.round(it.radius * f * 2) / 2, 1, 30) }
+    : t === 'label' ? { ...it, size: clamp(+(it.size * f).toFixed(2), 0.2, 6) } : it)
+
+/** What a copy holds: the items, ready to be pasted into this or another map. */
+export interface Clip { objects: DocObject[]; lights: DocLight[]; labels: DocLabel[]; openings: DocOpening[]; walls: DocWallLine[] }
+export function copyItems(d: MapDoc, refs: Ref[]): Clip {
+  const pick = <T extends { id: string }>(t: ItemType, list: T[]) => list.filter((it) => hasRef(refs, { t, id: it.id }))
+  return { objects: pick('object', d.objects), lights: pick('light', d.lights), labels: pick('label', d.labels), openings: pick('opening', d.openings), walls: pick('wall', d.walls) }
+}
+/** Adds copied items, moved by some cells and with new ids, and says which they are so they can be selected. */
+export function pasteItems(d: MapDoc, clip: Clip, dx: number, dy: number): { doc: MapDoc; refs: Ref[] } {
+  const refs: Ref[] = []
+  const fresh = <T extends { id: string }>(t: ItemType, list: T[], move: (it: T) => T) => list.map((it) => { const n = { ...move(it), id: newId() }; refs.push({ t, id: n.id }); return n })
+  const ix = Math.round(dx), iy = Math.round(dy)
+  const doc: MapDoc = {
+    ...d,
+    objects: [...d.objects, ...fresh('object', clip.objects, (o) => ({ ...o, x: o.x + dx, y: o.y + dy }))].slice(0, LIMITS.objects),
+    lights: [...d.lights, ...fresh('light', clip.lights, (o) => ({ ...o, x: o.x + dx, y: o.y + dy }))].slice(0, LIMITS.lights),
+    labels: [...d.labels, ...fresh('label', clip.labels, (o) => ({ ...o, x: o.x + dx, y: o.y + dy }))].slice(0, LIMITS.labels),
+    openings: [...d.openings, ...fresh('opening', clip.openings, (o) => ({ ...o, x: o.x + ix, y: o.y + iy }))].slice(0, LIMITS.openings),
+    walls: [...d.walls, ...fresh('wall', clip.walls, (o) => ({ ...o, x1: o.x1 + dx, y1: o.y1 + dy, x2: o.x2 + dx, y2: o.y2 + dy }))].slice(0, LIMITS.walls),
+  }
+  return { doc, refs }
+}
+
+// ---- size --------------------------------------------------------------------------------------------------------------------------------------
+
+/** Grows or shrinks the grid. `left` and `top` are cells added on those sides (negative takes some away); what falls off the map is dropped. */
+export function resizeDoc(d: MapDoc, cols: number, rows: number, left = 0, top = 0): MapDoc {
+  const c = clamp(Math.round(cols), MIN_SIDE, MAX_SIDE), r = clamp(Math.round(rows), MIN_SIDE, MAX_SIDE)
+  const shift = (layer: string[], empty: string) => Array.from({ length: r }, (_, y) => {
+    const src = layer[y - top] ?? ''
+    return Array.from({ length: c }, (_, x) => src[x - left] ?? empty).join('')
+  })
+  const inPt = (x: number, y: number) => x >= 0 && y >= 0 && x <= c && y <= r
+  return {
+    ...d, cols: c, rows: r, floor: shift(d.floor, '0'), terrain: shift(d.terrain, '.'),
+    openings: d.openings.map((o) => ({ ...o, x: o.x + left, y: o.y + top })).filter((o) => { const l = openingLine(o); return inPt(l.x1, l.y1) && inPt(l.x2, l.y2) }),
+    walls: d.walls.map((w) => ({ ...w, x1: w.x1 + left, y1: w.y1 + top, x2: w.x2 + left, y2: w.y2 + top })).filter((w) => inPt(w.x1, w.y1) && inPt(w.x2, w.y2)),
+    objects: d.objects.map((o) => ({ ...o, x: o.x + left, y: o.y + top })).filter((o) => inPt(o.x, o.y)),
+    lights: d.lights.map((o) => ({ ...o, x: o.x + left, y: o.y + top })).filter((o) => inPt(o.x, o.y)),
+    labels: d.labels.map((o) => ({ ...o, x: o.x + left, y: o.y + top })).filter((o) => inPt(o.x, o.y)),
+  }
+}
+
+/** Counts for the status line. */
+export function docStats(d: MapDoc) {
+  let floor = 0
+  for (const row of d.floor) for (const ch of row) if (ch !== '0') floor++
+  return { floor, openings: d.openings.length, walls: d.walls.length, objects: d.objects.length, lights: d.lights.length, labels: d.labels.length }
+}
+
+// ---- reading documents ----------------------------------------------------------------------------------------------------------------------
+
+const num = (v: unknown, lo: number, hi: number, dflt: number) => { const n = Number(v); return Number.isFinite(n) ? clamp(n, lo, hi) : dflt }
+const isId = (v: unknown) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(v)
+const colour = (v: unknown, dflt: string) => (/^#[0-9a-fA-F]{6}$/.test(String(v)) ? String(v) : dflt)
+/** A picture an object may show: an upload of the world, or a picture of an asset pack. */
+export const PICTURE_URL = /^(?!.*\.\.)\/api\/(uploads\/[A-Za-z0-9-]+|asset-packs\/[A-Za-z0-9_-]+\/[A-Za-z0-9_\-/.]+\.(png|webp|jpg|jpeg))$/
+
+/** A map from before materials, terrain and free objects (version 1): whole-cell props and doors, all one cell wide. */
+function upgradeV1(d: any): MapDoc | null {
+  const { cols, rows } = d
+  if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < MIN_SIDE || rows < MIN_SIDE || cols > 100 || rows > 100) return null
+  if (!Array.isArray(d.floor) || d.floor.length !== rows || d.floor.some((r: unknown) => typeof r !== 'string' || r.length !== cols || /[^01]/.test(r))) return null
+  return {
+    v: 2, cols, rows, floor: d.floor, terrain: Array.from({ length: rows }, () => '.'.repeat(cols)),
+    openings: (Array.isArray(d.doors) ? d.doors : []).map((o: any) => ({ id: newId(), x: o?.x, y: o?.y, side: o?.side, len: 1, kind: o?.kind === 'secret' || o?.kind === 'window' ? o.kind : 'door' })),
+    walls: (Array.isArray(d.diag) ? d.diag : []).map((g: any) => ({ id: newId(), x1: g?.x1, y1: g?.y1, x2: g?.x2, y2: g?.y2, kind: 'wall' })),
+    objects: (Array.isArray(d.props) ? d.props : []).map((p: any) => {
+      const old = OLD_PROPS[p?.kind as keyof typeof OLD_PROPS]
+      const base = { id: newId(), x: Number(p?.x) + 0.5, y: Number(p?.y) + 0.5, rot: ((Number(p?.turn) || 0) % 4) * 90 }
+      if (p?.kind === 'picture') return { ...base, kind: 'image', image: p.image, w: Number(p.size) || 1, h: Number(p.size) || 1 }
+      // the old props never made walls or light on the table, and an upgraded map should play as it did
+      return old ? { ...base, kind: old.kind, w: old.w, h: old.h, blocks: false, lit: false, ...('layer' in old ? { layer: old.layer } : {}) } : null
+    }).filter(Boolean),
+    lights: (Array.isArray(d.lights) ? d.lights : []).map((l: any) => ({ id: newId(), x: Number(l?.x) + 0.5, y: Number(l?.y) + 0.5, radius: l?.radius, color: l?.color })),
+    labels: [],
+    theme: d.theme,
+  }
+}
+
+/** Checks a document that came from somewhere else (storage, a file, an older version) and returns it cleaned, or null when it cannot be used. */
+export function cleanDoc(raw: unknown): MapDoc | null {
+  let d = raw as any
+  if (!d || typeof d !== 'object') return null
+  if (d.v === 1) d = upgradeV1(d)
+  if (!d || d.v !== 2) return null
+  const { cols, rows } = d
+  if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < MIN_SIDE || rows < MIN_SIDE || cols > MAX_SIDE || rows > MAX_SIDE) return null
+  const floorOk = new RegExp(`^[01${MATERIAL_CHARS}]*$`), terrainOk = new RegExp(`^[.${TERRAIN_CHARS}]*$`)
+  if (!Array.isArray(d.floor) || d.floor.length !== rows || d.floor.some((r: unknown) => typeof r !== 'string' || r.length !== cols || !floorOk.test(r))) return null
+  const terrain = Array.isArray(d.terrain) && d.terrain.length === rows && d.terrain.every((r: unknown) => typeof r === 'string' && r.length === cols && terrainOk.test(r)) ? d.terrain : Array.from({ length: rows }, () => '.'.repeat(cols))
+  const theme: ThemeId = d.theme in THEMES ? d.theme : 'stone'
+  const cell = (x: unknown, y: unknown) => Number.isInteger(x) && Number.isInteger(y) && (x as number) >= 0 && (y as number) >= 0 && (x as number) <= cols && (y as number) <= rows
+  const pt = (x: unknown, y: unknown) => Number.isFinite(x) && Number.isFinite(y) && (x as number) >= 0 && (y as number) >= 0 && (x as number) <= cols && (y as number) <= rows
+  const id = (v: unknown) => (isId(v) ? (v as string) : newId())
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((o) => o && typeof o === 'object') : [])
+  const openings: DocOpening[] = list(d.openings)
+    .filter((o: any) => cell(o.x, o.y) && (o.side === 'n' || o.side === 'w') && OPENING_IDS.includes(o.kind))
+    .map((o: any) => ({ id: id(o.id), x: o.x, y: o.y, side: o.side, len: Math.round(num(o.len, 1, 30, 1)), kind: o.kind }))
+    .filter((o) => { const l = openingLine(o); return cell(l.x2, l.y2) })
+    .slice(0, LIMITS.openings)
+  const walls: DocWallLine[] = list(d.walls)
+    .filter((w: any) => pt(w.x1, w.y1) && pt(w.x2, w.y2) && (w.x1 !== w.x2 || w.y1 !== w.y2))
+    .map((w: any) => ({ id: id(w.id), x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, kind: WALL_KINDS.some((k) => k.id === w.kind) ? w.kind : 'wall' }))
+    .slice(0, LIMITS.walls)
+  const objects: DocObject[] = list(d.objects)
+    .filter((o: any) => pt(o.x, o.y) && (o.kind === 'image' ? typeof o.image === 'string' && PICTURE_URL.test(o.image) : !!catalogItem(o.kind)))
+    .map((o: any): DocObject => ({
+      id: id(o.id), kind: o.kind, x: o.x, y: o.y, w: num(o.w, 0.1, 40, 1), h: num(o.h, 0.1, 40, 1), rot: ((num(o.rot, -3600, 3600, 0) % 360) + 360) % 360,
+      ...(o.flip === true ? { flip: true } : {}), ...(o.kind === 'image' ? { image: o.image } : {}),
+      ...(o.layer === 'floor' || o.layer === 'object' || o.layer === 'top' ? { layer: o.layer } : {}),
+      ...(typeof o.blocks === 'boolean' ? { blocks: o.blocks } : {}), ...(typeof o.lit === 'boolean' ? { lit: o.lit } : {}),
+    }))
+    .slice(0, LIMITS.objects)
+  const lights: DocLight[] = list(d.lights).filter((l: any) => pt(l.x, l.y))
+    .map((l: any) => ({ id: id(l.id), x: l.x, y: l.y, radius: num(l.radius, 1, 30, 4), color: colour(l.color, '#ffd9a0') })).slice(0, LIMITS.lights)
+  const labels: DocLabel[] = list(d.labels).filter((l: any) => pt(l.x, l.y) && typeof l.text === 'string' && l.text.trim())
+    .map((l: any) => ({ id: id(l.id), x: l.x, y: l.y, text: String(l.text).slice(0, 80), size: num(l.size, 0.2, 6, 0.8), gm: l.gm === true })).slice(0, LIMITS.labels)
+  return { v: 2, cols, rows, floor: d.floor, terrain, openings, walls, objects, lights, labels, theme }
+}
+
+/** A catalog object placed at a point, at the catalog's size. */
+export function newObject(kind: string, x: number, y: number, extra: Partial<DocObject> = {}): DocObject {
+  const c = catalogItem(kind)
+  return { id: newId(), kind, x, y, w: c?.w ?? 1, h: c?.h ?? 1, rot: 0, ...extra }
+}
+

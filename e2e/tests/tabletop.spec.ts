@@ -60,6 +60,21 @@ const makeScene = async (page: import('@playwright/test').Page, name: string) =>
   // a failed message shows up as a banner; creating a scene must never leave one
   await expect(page.getByRole('alert')).toHaveCount(0)
 }
+
+/** Where cells of the map editor's map are on the page: the editor zooms and pans, and says how in its data-view. */
+const mapCells = async (editor: import('@playwright/test').Locator) => {
+  const map = editor.getByLabel('Map', { exact: true })
+  await expect(map).toHaveAttribute('data-view', /\d/)
+  const box = (await map.boundingBox())!
+  const [z, ox, oy] = (await map.getAttribute('data-view'))!.split(' ').map(Number)
+  return (cx: number, cy: number) => ({ x: box.x + ox + cx * z, y: box.y + oy + cy * z })
+}
+const dragOn = async (page: import('@playwright/test').Page, a: { x: number; y: number }, b: { x: number; y: number }) => {
+  await page.mouse.move(a.x, a.y)
+  await page.mouse.down()
+  await page.mouse.move(b.x, b.y, { steps: 6 })
+  await page.mouse.up()
+}
 const makeToken = async (page: import('@playwright/test').Page, name: string) => {
   await page.locator('.tt-rail').getByRole('button', { name: 'New token' }).click()
   await page.getByPlaceholder('Goblin 1').fill(name)
@@ -1113,30 +1128,24 @@ test('the map editor: draw a room with a door and a light, and make the scene fr
   await app.getByRole('button', { name: 'Open the map editor' }).click()
   const editor = app.getByRole('dialog', { name: 'Map editor' })
   await expect(editor).toBeVisible()
-  const map = editor.getByLabel('Map', { exact: true })
-  await expect(map).toBeVisible()
-  const box = (await map.boundingBox())!
-  const at = (cx: number, cy: number) => ({ x: box.x + cx * 28, y: box.y + cy * 28 })
+  const at = await mapCells(editor)
   // a room, six cells wide and four high
-  const a = at(2.5, 2.5), b = at(7.5, 5.5)
-  await app.mouse.move(a.x, a.y)
-  await app.mouse.down()
-  await app.mouse.move(b.x, b.y, { steps: 5 })
-  await app.mouse.up()
+  await editor.getByRole('button', { name: 'Room', exact: true }).click()
+  await dragOn(app, at(2.5, 2.5), at(7.5, 5.5))
   await expect(editor).toContainText('24 cells of floor')
-  await editor.getByRole('button', { name: 'Door' }).click()
+  await editor.getByRole('button', { name: 'Doors and windows' }).click()
   const d = at(4.5, 2.07)
   await app.mouse.click(d.x, d.y)
-  await expect(editor).toContainText('1 doors')
-  await editor.getByRole('button', { name: 'Light' }).click()
+  await expect(editor).toContainText('1 opening ')
+  await editor.getByRole('button', { name: 'Light', exact: true }).click()
   const l = at(5.5, 3.5)
   await app.mouse.click(l.x, l.y)
-  await expect(editor).toContainText('1 lights')
+  await expect(editor).toContainText('1 light ')
   // a mistake can be taken back
   await editor.getByRole('button', { name: 'Undo' }).click()
   await expect(editor).toContainText('0 lights')
   await editor.getByRole('button', { name: 'Redo' }).click()
-  await expect(editor).toContainText('1 lights')
+  await expect(editor).toContainText('1 light ')
 
   await editor.getByRole('button', { name: 'Make the scene' }).click()
   await app.getByRole('dialog').locator('button[type=submit]').click()
@@ -1846,31 +1855,25 @@ test('the map editor: a cave brush, windows and secret doors, and a dungeon made
   await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
   await app.getByRole('button', { name: 'Open the map editor' }).click()
   const editor = app.getByRole('dialog', { name: 'Map editor' })
-  const map = editor.getByLabel('Map', { exact: true })
-  await expect(map).toBeVisible()
-  const box = (await map.boundingBox())!
-  const at = (cx: number, cy: number) => ({ x: box.x + cx * 28, y: box.y + cy * 28 })
-  await editor.getByRole('button', { name: 'Cave brush' }).click()
-  const a = at(4.5, 6.5), b = at(12.5, 8.5)
-  await app.mouse.move(a.x, a.y)
-  await app.mouse.down()
-  await app.mouse.move(b.x, b.y, { steps: 8 })
-  await app.mouse.up()
+  const at = await mapCells(editor)
+  await editor.getByRole('button', { name: 'Brush (caves)' }).click()
+  await dragOn(app, at(4.5, 6.5), at(12.5, 8.5))
   await expect(editor).not.toContainText(' 0 cells of floor')
   await expect(editor).toContainText('cells of floor')
-  await editor.getByRole('button', { name: 'Door' }).click()
+  await editor.getByRole('button', { name: 'Doors and windows' }).click()
   await editor.getByTitle('Kind of opening').click()
   await app.getByRole('option', { name: 'Window' }).click()
-  const edge = at(8.5, 5.5)
+  const edge = at(8.5, 6.03) // the top edge of the brushed floor
   await app.mouse.click(edge.x, edge.y)
-  await expect(editor).toContainText('1 windows')
+  await expect(editor).toContainText('1 opening ')
+  await editor.getByRole('tab', { name: 'Map' }).click()
   await editor.getByRole('button', { name: 'Generate a dungeon' }).click()
   await app.getByRole('dialog').locator('button[type=submit]').click()
   await expect(editor.getByLabel('Seed of the dungeon')).not.toHaveValue('')
   await expect(editor).toContainText(/\d{2,} cells of floor/)
   await expect(editor).not.toContainText(' 0 lights')
   await editor.getByRole('button', { name: 'Undo' }).click()
-  await expect(editor).toContainText('1 windows')
+  await expect(editor).toContainText('1 opening ')
 })
 
 test('a roll tumbles across the map as dice, unless that is switched off', { tag: '@feature:table.dice3d' }, async ({ app }) => {
@@ -1960,34 +1963,93 @@ test('a roll button on a sheet can be kept as a macro with a right click', { tag
   await expect(macro).toHaveAttribute('title', /^\/roll 1d20/)
 })
 
-test('the map editor: diagonal walls and pictures of your own as props', { tag: '@feature:table.map-editor-more' }, async ({ app }) => {
+test('the map editor: walls drawn by hand and pictures of your own as objects', { tag: '@feature:table.map-editor-more' }, async ({ app }) => {
   await openTable(app)
   await makeScene(app, 'Tower')
   await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
   await app.getByRole('button', { name: 'Open the map editor' }).click()
   const editor = app.getByRole('dialog', { name: 'Map editor' })
-  const map = editor.getByLabel('Map', { exact: true })
-  await expect(map).toBeVisible()
-  const box = (await map.boundingBox())!
-  const at = (cx: number, cy: number) => ({ x: box.x + cx * 28, y: box.y + cy * 28 })
-  await editor.getByRole('button', { name: 'Diagonal wall' }).click()
+  const at = await mapCells(editor)
+  await editor.getByRole('button', { name: 'Wall', exact: true }).click()
   const a = at(3, 3), b = at(8, 6)
   await app.mouse.click(a.x, a.y)
   await app.mouse.click(b.x, b.y)
-  await expect(editor).toContainText('1 diagonal walls')
+  await app.keyboard.press('Escape')
+  await expect(editor).toContainText('1 wall ')
   await editor.getByRole('button', { name: 'Undo' }).click()
-  await expect(editor).toContainText('0 diagonal walls')
+  await expect(editor).toContainText('0 walls')
   await editor.getByRole('button', { name: 'Redo' }).click()
-  await expect(editor).toContainText('1 diagonal walls')
-  await editor.getByRole('button', { name: 'Remove item' }).click()
+  await expect(editor).toContainText('1 wall ')
+  // selected and deleted again
+  await editor.getByRole('button', { name: 'Select and move' }).click()
   const m = at(5.5, 4.5)
   await app.mouse.click(m.x, m.y)
-  await expect(editor).toContainText('0 diagonal walls')
-  await editor.getByRole('button', { name: 'Prop', exact: true }).click()
-  await editor.getByTitle('Kind of prop').click()
-  await app.getByRole('option', { name: 'A picture of your own' }).click()
-  await expect(editor.getByRole('button', { name: 'Choose a picture' })).toBeVisible()
-  await expect(editor.getByLabel('Picture size in cells')).toBeVisible()
+  await expect(editor.locator('.me-inspector')).toContainText('Wall')
+  await app.keyboard.press('Delete')
+  await expect(editor).toContainText('0 walls')
+  await editor.getByRole('button', { name: 'Your pictures' }).click()
+  await expect(editor.getByRole('button', { name: 'Upload a picture' })).toBeVisible()
+})
+
+test('the map editor: floor materials, terrain, a wide double door, objects to place, turn and copy', { tag: '@feature:table.map-editor-pro' }, async ({ app, api }) => {
+  await openTable(app)
+  await makeScene(app, 'Hall')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
+  const opened = app.waitForRequest((r) => r.url().endsWith('/map-doc') && r.method() === 'GET')
+  await app.getByRole('button', { name: 'Open the map editor' }).click()
+  const docUrl = (await opened).url()
+  const editor = app.getByRole('dialog', { name: 'Map editor' })
+  const at = await mapCells(editor)
+  await editor.getByRole('button', { name: 'Room', exact: true }).click()
+  await dragOn(app, at(2.5, 2.5), at(9.5, 7.5))
+  await expect(editor).toContainText('48 cells of floor')
+  // the whole room in marble
+  await editor.getByRole('button', { name: 'Fill (paint a whole room)' }).click()
+  await editor.getByTitle('Floor material').click()
+  await app.getByRole('option', { name: 'Marble' }).click()
+  const inside = at(5.5, 5.5)
+  await app.mouse.click(inside.x, inside.y)
+  // a pool of water
+  await editor.getByRole('button', { name: 'Terrain', exact: true }).click()
+  await editor.getByRole('button', { name: 'Box' }).click()
+  await dragOn(app, at(7.5, 6.5), at(8.5, 7.5))
+  // a double door three cells wide, dragged along the top wall
+  await editor.getByRole('button', { name: 'Doors and windows' }).click()
+  await editor.getByTitle('Kind of opening').click()
+  await app.getByRole('option', { name: 'Double door' }).click()
+  await dragOn(app, at(4.5, 2.05), at(6.5, 2.1))
+  await expect(editor).toContainText('1 opening ')
+  // a barrel, found by name, placed, turned and copied
+  await editor.getByLabel('Find an object').fill('barrel')
+  await editor.getByRole('option', { name: 'Barrel' }).click()
+  const spot = at(3.5, 3.5)
+  await app.mouse.click(spot.x, spot.y)
+  await expect(editor).toContainText('1 object ')
+  await editor.getByRole('button', { name: 'Select and move' }).click()
+  await app.mouse.click(spot.x, spot.y)
+  await expect(editor.locator('.me-inspector')).toContainText('Barrel')
+  await app.keyboard.press('e')
+  await expect(editor.locator('.me-inspector').getByLabel('Turn', { exact: true })).toHaveValue('15')
+  await app.keyboard.press('Control+d')
+  await expect(editor).toContainText('2 objects')
+
+  // what the editor saved by itself
+  await expect.poll(async () => {
+    const d = (await api.json<{ doc: { floor: string[]; terrain: string[]; openings: { kind: string; len: number }[]; objects: { kind: string; rot: number }[] } | null }>('get', new URL(docUrl).pathname)).doc
+    return d && { marble: d.floor.join('').includes('h'), water: d.terrain.join('').includes('w'), door: d.openings.map((o) => `${o.kind}:${o.len}`).join(), objects: d.objects.map((o) => `${o.kind}:${o.rot}`).join() }
+  }, { timeout: 10_000 }).toEqual({ marble: true, water: true, door: 'double:3', objects: 'barrel:15,barrel:15' })
+
+  // made into the scene: the double door is two doors
+  await editor.getByRole('button', { name: 'Make the scene' }).click()
+  await app.getByRole('dialog').locator('button[type=submit]').click()
+  await expect(editor).toHaveCount(0)
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
+  await expect(async () => {
+    const download = app.waitForEvent('download', { timeout: 10_000 })
+    await app.getByRole('button', { name: 'Export as Universal VTT' }).click()
+    const out = JSON.parse((await import('node:fs')).readFileSync(await (await download).path(), 'utf8'))
+    expect(out.portals).toHaveLength(2)
+  }).toPass()
 })
 
 test('a chat line can be added to the session notes page', { tag: '@feature:table.chat-notes' }, async ({ app, api, world }) => {

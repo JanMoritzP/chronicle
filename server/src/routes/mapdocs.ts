@@ -5,7 +5,7 @@ import { db, now } from '../db.js'
 
 // What the map editor made a scene from, so the map can be opened in the editor again. Only the owner account (the GM) reads and writes it.
 
-const doc = z.object({
+const v1 = z.object({
   v: z.literal(1),
   cols: z.number().int().min(5).max(100), rows: z.number().int().min(5).max(100),
   floor: z.array(z.string().regex(/^[01]*$/)).max(100),
@@ -15,6 +15,29 @@ const doc = z.object({
   lights: z.array(z.object({ x: z.number().int().min(0).max(99), y: z.number().int().min(0).max(99), radius: z.number().min(1).max(30), color: z.string().regex(/^#[0-9a-fA-F]{6}$/) })).max(100),
   theme: z.enum(['stone', 'cave', 'wood', 'ice']),
 }).refine((d) => d.floor.length === d.rows && d.floor.every((r) => r.length === d.cols), 'the floor does not match the size')
+
+// The second version (web/src/tabletop/mapdoc.ts): materials and terrain per cell, openings of any width, free walls, objects anywhere, labels.
+const MAX = 150
+const itemId = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/)
+const at = z.number().finite().min(0).max(MAX)
+const v2 = z.object({
+  v: z.literal(2),
+  cols: z.number().int().min(5).max(MAX), rows: z.number().int().min(5).max(MAX),
+  floor: z.array(z.string().max(MAX).regex(/^[01a-z]*$/)).max(MAX),
+  terrain: z.array(z.string().max(MAX).regex(/^[.a-zA-Z]*$/)).max(MAX),
+  openings: z.array(z.object({ id: itemId, x: z.number().int().min(0).max(MAX), y: z.number().int().min(0).max(MAX), side: z.enum(['n', 'w']), len: z.number().int().min(1).max(30), kind: z.enum(['door', 'double', 'secret', 'window', 'arch', 'portcullis', 'bars']) })).max(600),
+  walls: z.array(z.object({ id: itemId, x1: at, y1: at, x2: at, y2: at, kind: z.enum(['wall', 'low', 'glass']) })).max(1000),
+  objects: z.array(z.object({
+    id: itemId, kind: z.string().regex(/^[a-z-]{1,30}$/), x: at, y: at, w: z.number().min(0.1).max(40), h: z.number().min(0.1).max(40), rot: z.number().min(0).max(360),
+    flip: z.boolean().optional(), layer: z.enum(['floor', 'object', 'top']).optional(), blocks: z.boolean().optional(), lit: z.boolean().optional(),
+    image: z.string().regex(/^(?!.*\.\.)\/api\/(uploads\/[A-Za-z0-9-]+|asset-packs\/[A-Za-z0-9_-]+\/[A-Za-z0-9_\-/.]+\.(png|webp|jpg|jpeg))$/).optional(),
+  })).max(2000),
+  lights: z.array(z.object({ id: itemId, x: at, y: at, radius: z.number().min(1).max(30), color: z.string().regex(/^#[0-9a-fA-F]{6}$/) })).max(300),
+  labels: z.array(z.object({ id: itemId, x: at, y: at, text: z.string().min(1).max(80), size: z.number().min(0.2).max(6), gm: z.boolean() })).max(300),
+  theme: z.enum(['stone', 'castle', 'crypt', 'temple', 'sewer', 'wood', 'cave', 'ice', 'forest', 'desert', 'town']),
+}).refine((d) => d.floor.length === d.rows && d.terrain.length === d.rows && d.floor.every((r) => r.length === d.cols) && d.terrain.every((r) => r.length === d.cols), 'the floor does not match the size')
+
+const doc = z.union([v1, v2])
 
 export async function mapDocRoutes(app: FastifyInstance) {
   const sceneIn = (ws: string, scene: string) => !!db.prepare('SELECT 1 FROM scenes WHERE id = ? AND workspace_id = ?').get(scene, ws)
