@@ -376,7 +376,9 @@ export function TableView() {
           </Select>
         )}
         {gm && scene && <button className="btn sm square" title="Show everyone on this scene the part of it you are looking at" aria-label="Bring everyone here" onClick={() => { const v = engine.current?.getView(); if (v) sendTable({ t: 'camera.pull', x: v.x, y: v.y, w: v.w, h: v.h }) }}><Focus size={14} /></button>}
-        <span className={`tt-conn ${conn}`} title={conn === 'open' ? 'Connected' : 'Reconnecting'}>{conn === 'open' ? '' : conn === 'connecting' ? 'Connecting…' : 'Offline, reconnecting…'}</span>
+        {conn === 'away'
+          ? <button className="btn sm" onClick={() => { if (wsId) joinTable(wsId, useTable.getState().tableId) }}>Sit down again</button>
+          : <span className={`tt-conn ${conn}`} title={conn === 'open' ? 'Connected' : 'Reconnecting'}>{conn === 'open' ? '' : conn === 'connecting' ? 'Connecting…' : 'Offline, reconnecting…'}</span>}
         {!narrow && <button className="btn sm square tt-toggle" aria-label={panelOpen ? 'Hide panel' : 'Show panel'} title={panelOpen ? 'Hide the panel' : 'Show the panel'} onClick={() => setPanelOpen(!panelOpen)}>{panelOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}</button>}
       </div>
       {error && <div className="tt-error" role="alert" onClick={() => useTable.setState({ error: '' })}>{error}</div>}

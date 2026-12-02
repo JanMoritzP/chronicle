@@ -32,7 +32,8 @@ export interface Settings {
 export interface Who { id: string; username: string; role: string }
 export interface Cursor { user: string; name: string; x: number; y: number; at: number }
 export interface Ruler { user: string; name: string; points: { x: number; y: number }[] }
-export type Conn = 'connecting' | 'open' | 'closed'
+/** `away`: the GM sent this person away (or banned them, or their access ended); no reconnecting until they sit down again */
+export type Conn = 'connecting' | 'open' | 'closed' | 'away'
 export type DrawKind = 'free' | 'line' | 'arrow' | 'polygon' | 'rect' | 'ellipse' | 'text' | 'cone' | 'beam' | 'blast' | 'cube'
 export type TileLayer = 'bg' | 'overhead' | 'gm'
 export interface Tile { flip?: boolean; layerId?: string | null; id: string; sceneId: string; image: string; x: number; y: number; w: number; h: number; rotation: number; layer: TileLayer; locked: boolean; hidden: boolean; z: number }
@@ -173,6 +174,8 @@ export function applyMessage(m: any) {
 
 // ---------- connection ----------
 
+/** the server closes with this when someone may not stay: sent away, banned, or no access to the world any more */
+const CLOSE_DENIED = 4003
 let socket: WebSocket | null = null
 let wanted: string | null = null
 let wantedTable: string | null = null
@@ -191,6 +194,12 @@ function open() {
   s.onclose = (e) => {
     if (socket !== s) return
     socket = null
+    // the GM sent this person away or banned them, or they lost the world: stay away until they open the table again
+    if (e.code === CLOSE_DENIED) {
+      clearTimeout(timer)
+      set({ conn: 'away', online: [], error: e.reason === 'sent away' ? 'The GM sent you away from the table.' : e.reason === 'banned' ? 'The GM banned you from this table.' : 'You can no longer open this table.' })
+      return
+    }
     set({ conn: 'closed' })
     // the table was taken away, its seats are for others now, or it cannot be opened: sit at another table of the world
     const now = e.code === 4004 || e.code === 4005

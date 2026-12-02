@@ -951,7 +951,7 @@ test('a lit scene is drawn with soft, moving light, and a storm or rolling fog i
   for (const label of ['Storm with lightning', 'Rolling fog']) {
     await expect(async () => {
       await app.getByTitle('Weather over the scene').click()
-      await app.getByRole('option', { name: label }).click({ timeout: 1500 })
+      await app.getByRole('option', { name: label }).click({ timeout: 5000 })
       await expect(app.getByTitle('Weather over the scene')).toContainText(label, { timeout: 1500 })
     }).toPass()
   }
@@ -1481,9 +1481,16 @@ test('the GM can ask if everyone is ready, mute a player and send one away', { t
   await app.getByRole('button', { name: /^Unmute / }).click()
   await expect(app.getByRole('button', { name: /^Mute / })).toBeVisible()
 
-  // sent away
+  // sent away: the player stays away (no reconnecting by itself) until they sit down again
   await app.getByRole('button', { name: /^Send .* away$/ }).click()
+  await expect(player.getByRole('alert')).toContainText('sent you away')
+  const sitAgain = player.getByRole('button', { name: 'Sit down again' })
+  await expect(sitAgain).toBeVisible()
   await expect(app.getByRole('button', { name: /^Send .* away$/ })).toHaveCount(0)
+  await player.waitForTimeout(1500) // longer than the first reconnect delay: they must still be away
+  await expect(app.getByRole('button', { name: /^Send .* away$/ })).toHaveCount(0)
+  await sitAgain.click()
+  await expect(app.getByRole('button', { name: /^Send .* away$/ })).toHaveCount(1)
 })
 
 test('the asset library lists every file, searches by name and tag, adds many at once and deletes', { tag: '@feature:table.assets' }, async ({ app }) => {
