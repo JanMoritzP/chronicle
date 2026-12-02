@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.100.2 (2026-12-02)
+
+### Bug Fixes
+- what moves on its own at the table (flickering lights, weather, spell areas, condition effects) is painted at most 30 times a second, so a busy table stays responsive on slower machines
+
 ## 0.100.1 (2026-12-02)
 
 ### Bug Fixes
