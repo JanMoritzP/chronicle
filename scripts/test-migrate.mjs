@@ -50,9 +50,10 @@ for (const [name, rollBack] of Object.entries(SCENARIOS)) {
     d.exec('ALTER TABLE scenes DROP COLUMN lighting')
     d.exec('ALTER TABLE workspace_members DROP COLUMN gm; ALTER TABLE pages DROP COLUMN access; ALTER TABLE folders DROP COLUMN access')
     d.exec('ALTER TABLE map_items DROP COLUMN access; ALTER TABLE events DROP COLUMN access; ALTER TABLE drawings DROP COLUMN terrain')
+    d.exec('DROP TABLE IF EXISTS tables; ALTER TABLE scenes DROP COLUMN table_id; ALTER TABLE chat_messages DROP COLUMN table_id')
     for (const col of ['folder', 'notes', 'grid_color', 'grid_opacity', 'ambient']) d.exec(`ALTER TABLE scenes DROP COLUMN ${col}`)
     rollBack(d)
-    d.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(version - 22))
+    d.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(version - 23))
     d.close()
 
     proc = await start(dir)

@@ -645,6 +645,24 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
   ALTER TABLE events ADD COLUMN access TEXT;
   ALTER TABLE drawings ADD COLUMN terrain INTEGER NOT NULL DEFAULT 0;
   `,
+  // more tables in one world: the world's own table keeps its state in table_state; each added one has its own row here,
+  // and its scenes, chat and session log carry its id (none for the world's own table)
+  `
+  CREATE TABLE tables (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    sort INTEGER NOT NULL DEFAULT 0,
+    active_scene_id TEXT,
+    settings TEXT,
+    combat TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX tables_ws ON tables(workspace_id);
+  ALTER TABLE scenes ADD COLUMN table_id TEXT;
+  ALTER TABLE chat_messages ADD COLUMN table_id TEXT;
+  ALTER TABLE session_events ADD COLUMN table_id TEXT;
+  `,
 ]
 
 export const SCHEMA_VERSION = migrations.length

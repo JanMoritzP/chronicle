@@ -58,7 +58,7 @@ This is what LegendKeeper and World Anvil are built around, and the largest gap.
 | Two-factor sign-in | None. Matters more now that invite links let strangers make accounts. | planned |
 | Translations | The UI is English only, with no translation layer. | planned |
 | Printing | No print or PDF view for pages and sheets. | built |
-| One table per world | A second group in the same world needs a second world. | planned |
+| More tables per world | A second group in the same world needed a second world. Now a GM adds tables (see "More tables in a world" in `ROADMAP.md`). | built |
 | Platforms | Only amd64 images; the Linux and Mac desktop builds are untested. | planned |
 
 ## Order of work

@@ -1983,3 +1983,40 @@ test('the GM sets a mood over the app, and every player sees it at once', { tag:
   await expect.poll(() => mood(player)).toBe('none')
   await expect(player.locator('.mood')).toHaveCount(0)
 })
+
+test('more tables in a world: the GM adds one, a player sits at it, and it can be taken away', { tag: '@feature:table.tables' }, async ({ app, as, world }) => {
+  await grantAccess(world.id, 'editor')
+  await app.reload()
+  await openTable(app)
+  await makeScene(app, 'Great hall')
+  const pick = (page: import('@playwright/test').Page) => page.getByRole('combobox', { name: 'Which table' })
+
+  const { page: player } = await as('editor', world.id)
+  await player.goto('/')
+  await openTable(player)
+  await expect(player.locator('.tt-bar')).toContainText('Great hall')
+  // with one table there is nothing to choose
+  await expect(pick(player)).toHaveCount(0)
+
+  await pick(app).click()
+  await app.getByRole('option', { name: 'New table…' }).click()
+  await app.getByPlaceholder('Thursday group').fill('Thursday group')
+  await app.getByRole('button', { name: 'Create' }).click()
+  await expect(pick(app)).toContainText('Thursday group')
+  // a new table starts empty, with its own scenes
+  await expect(app.locator('.tt-bar')).not.toContainText('Great hall')
+  await makeScene(app, 'Sunken cave')
+
+  await expect(pick(player)).toBeVisible()
+  await pick(player).click()
+  await player.getByRole('option', { name: /Thursday group/ }).click()
+  await expect(player.locator('.tt-bar')).toContainText('Sunken cave')
+
+  // the GM takes the table away: the player is back at the world's own table
+  await pick(app).click()
+  await app.getByRole('option', { name: 'Remove this table…' }).click()
+  await app.getByRole('dialog').getByRole('button', { name: 'Remove' }).click()
+  await expect(pick(app)).toContainText('Main table')
+  await expect(player.locator('.tt-bar')).toContainText('Great hall')
+  await expect(pick(player)).toHaveCount(0)
+})

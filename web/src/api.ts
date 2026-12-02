@@ -1,7 +1,7 @@
 import { get, set } from 'idb-keyval'
 import type { Calendar } from './lib/calendar'
 import type { PackData } from './lib/systems'
-import type { AccessRule, Member, WorldRole, BuilderEntry, ClassSpell, HomebrewEntry, LibraryCollection, LibraryCollectionEntry, CommentItem, Macro, Encounter, EncounterBody, Invite, Person, LibraryEntry, LibraryIndex, LibraryStatus, BackupInfo, PluginInfo, Bootstrap, EventRow, FullPage, MapFull, MapItem, MapLayer, CopyPreview, CopyResult, GameSession, MapMeta, PageType, PageVersion, Relation, StatsResult, StatTemplateRow, Template, TodoItem, User, Workspace, WorldSettings } from './types'
+import type { AccessRule, Member, TableInfo, WorldRole, BuilderEntry, ClassSpell, HomebrewEntry, LibraryCollection, LibraryCollectionEntry, CommentItem, Macro, Encounter, EncounterBody, Invite, Person, LibraryEntry, LibraryIndex, LibraryStatus, BackupInfo, PluginInfo, Bootstrap, EventRow, FullPage, MapFull, MapItem, MapLayer, CopyPreview, CopyResult, GameSession, MapMeta, PageType, PageVersion, Relation, StatsResult, StatTemplateRow, Template, TodoItem, User, Workspace, WorldSettings } from './types'
 
 export interface StatTemplateBody { name: string; sections: any[]; look?: Record<string, any> }
 export interface PageTypeBody { name: string; icon: string; tag: string; source: string; definition: Record<string, any> }
@@ -124,7 +124,11 @@ export const api = {
   createStatTemplate: (ws: string, b: StatTemplateBody) => req<StatTemplateRow>('POST', `/api/workspaces/${ws}/stat-templates`, b),
   patchStatTemplate: (id: string, b: StatTemplateBody) => req<StatTemplateRow>('PATCH', `/api/stat-templates/${id}`, b),
   deleteStatTemplate: (id: string) => req('DELETE', `/api/stat-templates/${id}`),
-  sessionRecap: (ws: string) => req<{ lines: string[] }>('GET', `/api/workspaces/${ws}/recap`),
+  sessionRecap: (ws: string, table?: string | null) => req<{ lines: string[] }>('GET', `/api/workspaces/${ws}/recap${table ? `?table=${encodeURIComponent(table)}` : ''}`),
+  tables: (ws: string) => req<TableInfo[]>('GET', `/api/workspaces/${ws}/tables`),
+  createTable: (ws: string, name: string) => req<TableInfo>('POST', `/api/workspaces/${ws}/tables`, { name }),
+  renameTable: (id: string, name: string) => req('PATCH', `/api/tables/${id}`, { name }),
+  deleteTable: (id: string) => req('DELETE', `/api/tables/${id}`),
   listPacks: (ws: string) => req<{ id: string; name: string; version: string; author: string; description: string; base: string; active: boolean; content: { rollTables: number; decks: number; macros: number }; pack: PackData }[]>('GET', `/api/workspaces/${ws}/packs`),
   installPack: (ws: string, b: { pack: unknown; importContent: boolean; replace: boolean }) => req<{ id: string; name: string; imported: { rollTables: number; decks: number; macros: number } }>('POST', `/api/workspaces/${ws}/packs`, b),
   removePack: (ws: string, slug: string) => req('DELETE', `/api/workspaces/${ws}/packs/${slug}`),

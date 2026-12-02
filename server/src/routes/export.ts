@@ -111,6 +111,8 @@ function* worldArchive(ws: string): Generator<ZipEntry> {
     statTemplates: all('SELECT id, name, definition FROM stat_templates WHERE workspace_id = ?').map((t: any) => ({ id: t.id, name: t.name, sections: JSON.parse(t.definition).sections, look: JSON.parse(t.definition).look ?? {} })),
     calendar: calendar ? JSON.parse(calendar.definition) : null,
     maps: maps.map((m) => ({ ...m, layers: (mapRows('map_layers') as any[]).filter((l) => l.map_id === m.id), items: (mapRows('map_items') as any[]).filter((i) => i.map_id === m.id) })),
+    // the world's added tables; a scene's table_id says which one it is at (none: the world's own table)
+    tables: all('SELECT id, name, sort FROM tables WHERE workspace_id = ? ORDER BY sort'),
     tabletop: scenes.map((sc) => ({
       ...sc, tokens: of('tokens', sc.id), walls: of('scene_walls', sc.id), tiles: of('scene_tiles', sc.id), drawings: of('drawings', sc.id),
       pins: of('scene_pins', sc.id), revealed: of('scene_reveals', sc.id), mapEditor: of('map_docs', sc.id)[0] ?? null,

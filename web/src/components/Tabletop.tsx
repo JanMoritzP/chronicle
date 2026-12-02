@@ -1,12 +1,13 @@
 import { Color } from 'pixi.js'
 import { BrickWall, ChevronRight, Dices, Eraser, Eye, EyeOff, Focus, Lightbulb, Lock, LockOpen, Map as MapIcon, MapPin, Maximize, MessageSquare, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Plus, Ruler, RotateCw, ScanEye, ScrollText, Settings2, Skull, SquareDashed, Sun, SunDim, Swords, Trash2, UserPlus, UserRound, Users, Ellipsis, Crosshair, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { api } from '../api'
 import { askText, confirmDialog } from '../lib/dialog'
 import { colorFor } from '../lib/collab'
 import { useStore } from '../store'
 import { TableEngine, type Tool } from '../tabletop/engine'
 import { snap } from '../tabletop/grid'
-import { isLightSource, joinTable, leaveTable, onTableMessage, sendTable, useTable, type DrawKind, type Scene, type Token } from '../tabletop/state'
+import { isLightSource, joinTable, leaveTable, loadTables, onTableMessage, sendTable, useTable, type DrawKind, type Scene, type Token } from '../tabletop/state'
 import { pickBackground, pickImage, uploadImage, videoSize } from '../tabletop/upload'
 import { exportUvtt, importUvtt } from '../tabletop/uvttFiles'
 import { EncounterPanel } from './TableEncounters'
@@ -346,6 +347,7 @@ export function TableView() {
   return (
     <div className="tt" tabIndex={0} onKeyDown={onKey}>
       <div className="tt-bar">
+        <TablePicker wsId={wsId!} gm={gm} />
         {gm
           ? <Select className="input tt-scene" value={sceneId ?? ''} placeholder="No scenes yet" onChange={(id) => sendTable({ t: 'view', sceneId: id })}>
               {[...scenes].sort((a, b) => (a.folder ?? '').localeCompare(b.folder ?? '') || a.sort - b.sort).map((s) => <option key={s.id} value={s.id}>{s.folder ? `${s.folder} › ` : ''}{s.name}{s.id === active ? ' (players are here)' : ''}</option>)}
@@ -762,6 +764,42 @@ function ScenePanel({ scene, active, wsId, onPlaceLight, centre }: { scene: Scen
   )
 }
 
+/**
+ * Which table of the world this is. Shown once the world has more than one, and always to a GM, who can add one
+ * (a second group, a side session), rename it or take it away.
+ */
+function TablePicker({ wsId, gm }: { wsId: string; gm: boolean }) {
+  const tables = useTable((s) => s.tables)
+  const tableId = useTable((s) => s.tableId)
+  if (!gm && tables.length < 2) return null
+  const current = tables.find((t) => t.id === tableId)
+  const onPick = async (v: string) => {
+    try {
+      if (v === '*new') {
+        const name = await askText('New table', { label: 'Name', placeholder: 'Thursday group', okLabel: 'Create' })
+        if (!name?.trim()) return
+        const t = await api.createTable(wsId, name.trim())
+        joinTable(wsId, t.id)
+      } else if (v === '*rename' && tableId) {
+        const name = await askText('Rename this table', { label: 'Name', initial: current?.name ?? '', okLabel: 'Rename' })
+        if (name?.trim()) { await api.renameTable(tableId, name.trim()); void loadTables() }
+      } else if (v === '*delete' && tableId) {
+        if (!(await confirmDialog(`"${current?.name ?? 'This table'}" goes away with its scenes, tokens, drawings and chat. Pages, handouts and tracks stay in the world.`, { title: 'Remove this table', okLabel: 'Remove', danger: true }))) return
+        await api.deleteTable(tableId)
+        joinTable(wsId, null)
+      } else joinTable(wsId, v || null)
+    } catch (e: any) { useTable.setState({ error: e.message }) }
+  }
+  return (
+    <Select className="input tt-table" title="Which table" value={tableId ?? ''} onChange={(v) => void onPick(v)}>
+      {tables.map((t) => <option key={t.id ?? ''} value={t.id ?? ''}>{t.name}{t.online.length ? ` (${t.online.length} here)` : ''}</option>)}
+      {gm && <option value="*new">New table…</option>}
+      {gm && tableId && <option value="*rename">Rename this table…</option>}
+      {gm && tableId && <option value="*delete">Remove this table…</option>}
+    </Select>
+  )
+}
+
 function TablePanel() {
   const online = useTable((s) => s.online)
   const settings = useTable((s) => s.settings)
@@ -820,7 +858,7 @@ function TablePanel() {
         {KEY_ACTIONS.filter((a) => !a.gm || gm).map((a) => <KeyField key={a.id} action={a.id} label={a.label} />)}
       </div>
       {gm && <button className="btn sm" title="Watch the last session again: tokens moving over the map, and what was said" onClick={() => setReplaying(true)}>Replay the last session</button>}
-      {replaying && <Replay wsId={wsId} onClose={() => setReplaying(false)} />}
+      {replaying && <Replay wsId={wsId} tableId={useTable.getState().tableId} onClose={() => setReplaying(false)} />}
       {gm && <button className="btn sm" title="Ask everyone whether they are ready" onClick={() => sendTable({ t: 'ready.start' })}>Ready check</button>}
       {gm && (
         <>

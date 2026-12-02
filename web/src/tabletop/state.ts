@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import type { GridSpec } from './grid'
 import type { Light, Rect, Wall } from './fog'
 import { bindCall, handleCall, handleRtc, setCallIdentity } from './call'
+import { api } from '../api'
+import type { TableInfo } from '../types'
 
 // What the browser knows about the table. The server is the only writer: this store only ever holds what it was told.
 
@@ -92,11 +94,15 @@ interface TableState {
   /** the handout open on this person's screen */
   shown: Handout | null
   error: string
+  /** which table of the world this is: null for the world's own */
+  tableId: string | null
+  /** the world's tables, for switching between them */
+  tables: TableInfo[]
 }
 
 export const useTable = create<TableState>(() => ({
   conn: 'closed', you: null, role: 'spectator', settings: DEFAULT_SETTINGS, scenes: [], active: null, sceneId: null, tokens: [], online: [], members: [],
-  selected: [], cursors: {}, rulers: {}, chat: [], unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '',
+  selected: [], cursors: {}, rulers: {}, chat: [], unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '', tableId: null, tables: [],
 }))
 
 type Listener = (m: any) => void
@@ -156,6 +162,7 @@ export function applyMessage(m: any) {
     case 'jukebox': set({ jukebox: { tracks: m.tracks, playing: m.playing } }); break
     case 'handout.show': set({ shown: m.handout }); break
     case 'nack': set({ error: m.error }); break
+    case 'tables': void loadTables(); break
   }
   for (const l of listeners) l(m)
 }
@@ -164,6 +171,7 @@ export function applyMessage(m: any) {
 
 let socket: WebSocket | null = null
 let wanted: string | null = null
+let wantedTable: string | null = null
 let retry = 0
 let timer: number | undefined
 let opSeq = 0
@@ -171,35 +179,64 @@ let opSeq = 0
 function open() {
   if (!wanted) return
   set({ conn: 'connecting' })
-  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/table/${wanted}`
+  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/table/${wanted}${wantedTable ? `?table=${encodeURIComponent(wantedTable)}` : ''}`
   const s = new WebSocket(url)
   socket = s
   s.onopen = () => { retry = 0; set({ conn: 'open', error: '' }) }
   s.onmessage = (e) => { try { applyMessage(JSON.parse(e.data)) } catch { /* a broken frame is dropped */ } }
-  s.onclose = () => {
+  s.onclose = (e) => {
     if (socket !== s) return
     socket = null
     set({ conn: 'closed' })
+    // the table was taken away, or never was: sit at the world's own table instead
+    if (wanted && wantedTable && e.code === 4004) { const ws = wanted; remember(ws, null); joinTable(ws, null); return }
+    if (wanted && wantedTable && retry > 1) {
+      const ws = wanted, table = wantedTable
+      void api.tables(ws).then((list) => { if (wanted === ws && wantedTable === table && !list.some((t) => t.id === table)) { remember(ws, null); joinTable(ws, null) } }).catch(() => {})
+    }
     if (wanted) { timer = window.setTimeout(open, Math.min(8000, 400 * 2 ** retry++)) }
   }
   s.onerror = () => s.close()
 }
 
-/** Sits at the table of a world until `leaveTable` is called; reconnects by itself and starts over from a fresh snapshot. */
-export function joinTable(ws: string) {
-  if (wanted === ws && socket) return
+const tableKey = (ws: string) => `tt-table:${ws}`
+/** The table this browser last sat at in a world. */
+export const rememberedTable = (ws: string): string | null => { try { return localStorage.getItem(tableKey(ws)) || null } catch { return null } }
+function remember(ws: string, table: string | null) { try { if (table) localStorage.setItem(tableKey(ws), table); else localStorage.removeItem(tableKey(ws)) } catch { /* private window */ } }
+
+/** The world's tables, asked again whenever one is added, renamed or removed. */
+export async function loadTables() {
+  const ws = wanted
+  if (!ws) return
+  try {
+    const tables = await api.tables(ws)
+    if (wanted === ws) set({ tables })
+  } catch { /* the list stays as it was */ }
+}
+
+/**
+ * Sits at a table of a world until `leaveTable` is called; reconnects by itself and starts over from a fresh snapshot.
+ * Without a table it is the one this browser last sat at in that world, else the world's own.
+ */
+export function joinTable(ws: string, table: string | null = rememberedTable(ws)) {
+  if (wanted === ws && wantedTable === table && socket) return
   leaveTable()
   wanted = ws
+  wantedTable = table
+  remember(ws, table)
+  set({ tableId: table })
   open()
+  void loadTables()
 }
 
 export function leaveTable() {
   wanted = null
+  wantedTable = null
   clearTimeout(timer)
   const s = socket
   socket = null
   s?.close()
-  set({ conn: 'closed', you: null, role: 'spectator', scenes: [], tokens: [], sceneId: null, active: null, selected: [], cursors: {}, rulers: {}, online: [], members: [], chat: [], unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], lights: [], fog: null, handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '' })
+  set({ conn: 'closed', you: null, role: 'spectator', scenes: [], tokens: [], sceneId: null, active: null, selected: [], cursors: {}, rulers: {}, online: [], members: [], chat: [], unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], lights: [], fog: null, handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '', tables: [] })
 }
 
 /** Sends a message; an operation id comes back with a refusal so the cause can be shown. */

@@ -71,7 +71,7 @@ export async function draftRecap() {
   const ws = useStore.getState().wsId
   if (!ws) return
   try {
-    const { lines } = await api.sessionRecap(ws)
+    const { lines } = await api.sessionRecap(ws, useTable.getState().tableId)
     if (!lines.length) { await alertDialog('There is nothing in the table chat to make a recap from yet.'); return }
     const [date, ...rest] = lines
     const content = {

@@ -77,6 +77,7 @@ const OWNER_OF: [RegExp, string][] = [
   [/^\/api\/invites\/([^/]+)/, 'SELECT workspace_id AS w FROM invites WHERE id = ?'],
   [/^\/api\/macros\/([^/]+)/, 'SELECT workspace_id AS w FROM macros WHERE id = ?'],
   [/^\/api\/uploads\/([^/]+)/, 'SELECT workspace_id AS w FROM uploads WHERE id = ?'],
+  [/^\/api\/tables\/([^/]+)/, 'SELECT workspace_id AS w FROM tables WHERE id = ?'],
 ]
 const IN_WORLD = /^\/api\/workspaces\/([^/]+)(?:\/|$)/
 

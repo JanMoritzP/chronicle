@@ -694,6 +694,9 @@ areas:
       - id: table.terrain
         name: "Difficult terrain drawn by the GM costs double on the drag ruler and in combat; Ctrl+Z takes back a drawing"
         files: [web/src/tabletop/terrain.ts, web/src/tabletop/engine.ts, server/src/terrain.ts]
+      - id: table.tables
+        name: "More than one table in a world, each with its own scenes, chat, combat and settings"
+        files: [server/src/routes/tables.ts, server/src/table.ts, web/src/tabletop/state.ts, web/src/components/Tabletop.tsx]
       - id: table.effect-conditions
         name: "An effect brings a condition that goes when the effect ends"
         files: [web/src/components/TableParts.tsx, server/src/effects.ts]

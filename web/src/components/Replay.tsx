@@ -7,7 +7,7 @@ import { describe, mainScene, standingAt, type ReplayEvent } from '../tabletop/r
 
 interface Data { events: ReplayEvent[]; chat: { ts: number; name: string; kind: string; text: string }[]; scenes: { id: string; name: string; bg: string; width: number; height: number }[] }
 
-export function Replay({ wsId, onClose }: { wsId: string; onClose: () => void }) {
+export function Replay({ wsId, tableId, onClose }: { wsId: string; tableId?: string | null; onClose: () => void }) {
   const [data, setData] = useState<Data | null>(null)
   const [at, setAt] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -16,7 +16,7 @@ export function Replay({ wsId, onClose }: { wsId: string; onClose: () => void })
   const bg = useRef<HTMLImageElement | null>(null)
   const [bgReady, setBgReady] = useState(0)
 
-  useEffect(() => { fetch(`/api/workspaces/${wsId}/replay`).then((r) => r.json()).then((d: Data) => { setData(d); setSceneId(mainScene(d.events)); setAt(0) }).catch(() => setData({ events: [], chat: [], scenes: [] })) }, [wsId])
+  useEffect(() => { fetch(`/api/workspaces/${wsId}/replay${tableId ? `?table=${encodeURIComponent(tableId)}` : ''}`).then((r) => r.json()).then((d: Data) => { setData(d); setSceneId(mainScene(d.events)); setAt(0) }).catch(() => setData({ events: [], chat: [], scenes: [] })) }, [wsId, tableId])
   const scene = data?.scenes.find((s) => s.id === sceneId) ?? null
   useEffect(() => {
     bg.current = null
