@@ -2,6 +2,12 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.100.1 (2026-12-02)
+
+### Bug Fixes
+- rain and snow draw their drops in one batch, and only the drops that catch a lamp's light one by one
+- a player the GM sends away or bans from the table stays away instead of reconnecting by themself; they see why and can sit down again
+
 ## 0.100.0 (2026-12-02)
 
 ### Features
