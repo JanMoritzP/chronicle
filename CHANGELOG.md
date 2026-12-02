@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.102.0 (2026-12-02)
+
+### Features
+- the dungeon generator makes exactly the rooms asked for in eight kinds of dungeon, puts one door where each corridor meets a room, numbers the rooms from the entrance with their roles, and furnishes them sensibly from the libraries the GM picks, with how much and what content they want
+
 ## 0.101.0 (2026-12-02)
 
 ### Features
