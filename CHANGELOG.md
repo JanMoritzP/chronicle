@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.99.0 (2026-12-02)
+
+### Features
+- a phone character sheet with big buttons, an advantage switch, rolls, hit points, spells, gear and rests; a party overview for GMs with everyone's hit points, AC, passive senses, slots and conditions; scenes can be copied or moved to another table, a table's seats can be kept for some players, and triggers belong to their table
+
 ## 0.98.0 (2026-12-02)
 
 ### Features
