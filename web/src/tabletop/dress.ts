@@ -38,9 +38,27 @@ function boxOf(x: number, y: number, w: number, h: number, rot: number): Box {
   return { x0: x - hw, y0: y - hh, x1: x + hw, y1: y + hh }
 }
 
-export interface Placed { o: DocObject; fn: DressFn; box: Box; layer: 'floor' | 'object' | 'top'; blocks: boolean }
+/** A placed thing: o as the furnisher thinks of it (back at the top when not turned), out as it goes on the map (the picture turned by its facing). */
+export interface Placed { o: DocObject; out: DocObject; fn: DressFn; box: Box; layer: 'floor' | 'object' | 'top'; blocks: boolean }
 
 /** One room being furnished. */
+/**
+ * Makes a placed object show an asset's picture: one of its variants, on its layer, turned so that the picture's own back (its facing) is
+ * where the object's back was meant to be. The object's w and h are as if the back were at the top, so they are swapped for a picture drawn sideways.
+ */
+export function asPicture(o: DocObject, a: MapAsset, rnd: () => number) {
+  if (!a.image) return
+  o.image = a.variants?.length ? a.variants[Math.floor(rnd() * a.variants.length)] : a.image
+  o.layer = a.layer ?? 'object'
+  if (a.blocks) o.blocks = true
+  if (a.glow) o.lit = true
+  const turn = ((a.facing ?? 0) % 360 + 360) % 360
+  if (turn) {
+    o.rot = (((o.rot - turn) % 360) + 360) % 360
+    if (turn % 180) { const w = o.w; o.w = o.h; o.h = w }
+  }
+}
+
 export class Furnisher {
   placed: Placed[] = []
   /** cells kept clear of things that stand on the floor: in front of the doors and the way between them */
@@ -107,8 +125,9 @@ export class Furnisher {
   private put(a: MapAsset, fn: DressFn, x: number, y: number, rot: number, w = a.w, h = a.h): Placed {
     const layer = a.layer ?? 'object'
     const o: DocObject = { id: newId(), kind: a.kind, x: round(x), y: round(y), w: round(w), h: round(h), rot: ((Math.round(rot) % 360) + 360) % 360 }
-    if (a.image) { o.image = a.image; o.layer = layer; if (a.blocks) o.blocks = true; if (a.glow) o.lit = true }
-    const p: Placed = { o, fn, box: boxOf(x, y, w, h, rot), layer, blocks: !!a.blocks }
+    const out = { ...o }
+    asPicture(out, a, this.rnd)
+    const p: Placed = { o, out, fn, box: boxOf(x, y, w, h, rot), layer, blocks: !!a.blocks }
     this.placed.push(p)
     return p
   }
@@ -312,7 +331,7 @@ export class Furnisher {
 
   private firstOf(a: MapAsset, fn: DressFn, spots: { x: number; y: number; rot: number }[]) { return this.first(a, fn, spots) }
 
-  objects(): DocObject[] { return this.placed.map((p) => p.o) }
+  objects(): DocObject[] { return this.placed.map((p) => p.out) }
 }
 
 const round = (n: number) => Math.round(n * 100) / 100

@@ -97,6 +97,10 @@ export interface MapAsset {
   blocks?: boolean
   /** gives light */
   glow?: boolean
+  /** other pictures of the same thing (an asset pack's A1, A2…), one is picked for each placed object */
+  variants?: string[]
+  /** which side of the picture is its back, clockwise from the top; w and h are always as if the back were at the top */
+  facing?: number
 }
 
 export interface AssetLibrary { id: string; name: string; note?: string; assets: MapAsset[] }
@@ -161,7 +165,7 @@ const WORDS: Record<string, DressFn[]> = {
   chandelier: ['light-hang'], hearth: ['hearth'], fireplace: ['hearth'], campfire: ['fire'], firepit: ['fire'], fire: ['fire'],
   altar: ['altar'], shrine: ['altar'], statue: ['statue'], idol: ['statue'], bust: ['statue'], gargoyle: ['statue'], sculpture: ['statue'],
   sarcophagus: ['tomb'], coffin: ['tomb'], tomb: ['tomb'], grave: ['tomb'], casket: ['tomb'], crypt: ['tomb'],
-  pew: ['pews'], circle: ['ritual'], rune: ['ritual'], crystal: ['crystal'], orb: ['crystal'], lectern: ['lectern'], podium: ['lectern'],
+  pew: ['pews'], rune: ['ritual'], crystal: ['crystal'], orb: ['crystal'], lectern: ['lectern'], podium: ['lectern'],
   cauldron: ['alchemy', 'cooking'], alembic: ['alchemy'], alchemy: ['alchemy'], potion: ['alchemy'], flask: ['alchemy'],
   bone: ['remains'], skeleton: ['remains'], skull: ['remains'], corpse: ['remains'], body: ['remains'], carcass: ['remains'], remains: ['remains'],
   blood: ['gore'], gore: ['gore'], bloodstain: ['gore'],
@@ -178,7 +182,7 @@ const WORDS: Record<string, DressFn[]> = {
 }
 
 /** How big a thing of each function usually is (cells), where nothing else says. */
-const USUAL: Partial<Record<DressFn, [number, number]>> = {
+export const USUAL: Partial<Record<DressFn, [number, number]>> = {
   table: [2, 1], 'long-table': [4, 1.2], seat: [0.6, 0.6], bench: [2, 0.5], bed: [1, 2], bedroll: [0.8, 1.8], desk: [1.6, 0.9], bookcase: [2, 0.6], cabinet: [1.4, 0.7],
   throne: [1.2, 1.2], counter: [3, 0.8], workstation: [2, 0.9], smithy: [1.5, 1], weapons: [2, 0.5], shelf: [2, 0.5], storage: [0.8, 0.8], banner: [1, 0.3],
   rug: [3, 2], runner: [1.2, 5], cooking: [1, 1], chest: [1, 0.7], hoard: [1, 1], 'light-wall': [0.5, 0.5], 'light-stand': [0.8, 0.8], candles: [0.6, 0.6],
@@ -187,10 +191,10 @@ const USUAL: Partial<Record<DressFn, [number, number]>> = {
   web: [1.5, 1.5], fungus: [1, 1], puddle: [1.5, 1.1], rock: [1, 1], vegetation: [1.4, 1.4], drain: [1, 1], exit: [2, 2], hatch: [1, 1], column: [1, 1],
   'water-feature': [2, 2], tree: [3, 3], tent: [3, 3], cart: [2, 3], hay: [1.4, 0.9], trough: [2, 0.7],
 }
-const FLOOR_FNS = new Set<DressFn>(['rug', 'runner', 'ritual', 'gore', 'remains', 'hoard', 'puddle', 'drain', 'hatch', 'fungus'])
-const TOP_FNS = new Set<DressFn>(['web', 'light-hang', 'tree'])
-const BLOCKING_FNS = new Set<DressFn>(['column', 'statue', 'water-feature', 'tent'])
-const LIGHT_FNS = new Set<DressFn>(['light-wall', 'light-stand', 'candles', 'light-hang', 'hearth', 'fire'])
+export const FLOOR_FNS = new Set<DressFn>(['rug', 'runner', 'ritual', 'gore', 'remains', 'hoard', 'puddle', 'drain', 'hatch', 'fungus'])
+export const TOP_FNS = new Set<DressFn>(['web', 'light-hang', 'tree'])
+export const BLOCKING_FNS = new Set<DressFn>(['column', 'statue', 'water-feature', 'tent'])
+export const LIGHT_FNS = new Set<DressFn>(['light-wall', 'light-stand', 'candles', 'light-hang', 'hearth', 'fire'])
 
 /** The words of a name, a file name or tags: split on anything that is not a letter, lower case, without a plural s. */
 export function words(text: string): string[] {

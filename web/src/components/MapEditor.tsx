@@ -1,7 +1,9 @@
 import { Armchair, Brush, CircleDashed, DoorOpen, Hexagon, HelpCircle, Lamp, Maximize, MousePointer2, PaintBucket, Redo2, Route, Ruler, Square, Trees, Type, Undo2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
+import { packsApi, type PackSummary } from '../lib/assetPacks'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
+import type { AssetLibrary } from '../tabletop/assets'
 import type { DungeonResult } from '../tabletop/dungeon'
 import {
   cellsBetween, cleanDoc, CLEAR, copyItems, deleteItems, docStats, emptyDoc, floodFill, hasRef, inObject, itemAt, itemOf, itemsIn, LIMITS, MATERIALS, moveItems, newId, newObject,
@@ -97,9 +99,18 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
   const [size, setSize] = useState({ cols: '30', rows: '20' })
   const [anchor, setAnchor] = useState<'tl' | 'c'>('tl')
   const [pictures, setPictures] = useState<WorldPicture[] | null>(null)
+  const [packs, setPacks] = useState<PackSummary[]>([])
+  const [packLibs, setPackLibs] = useState<AssetLibrary[]>([])
   const [saved, setSaved] = useState<'saved' | 'saving' | 'unsaved' | 'failed'>('saved')
   const [busy, setBusy] = useState(false)
   const [redraw, setRedraw] = useState(0)
+  // the dungeon generator furnishes from imported packs too: what each can furnish with is fetched when the Dungeon tab is opened
+  useEffect(() => {
+    if (panel !== 'dungeon' || !packs.length) return
+    let live = true
+    Promise.all(packs.map((p) => packsApi.library(p).catch(() => null))).then((l) => { if (live) setPackLibs(l.filter((x): x is AssetLibrary => !!x)) })
+    return () => { live = false }
+  }, [panel, packs])
   const canvas = useRef<HTMLCanvasElement>(null)
   const wrap = useRef<HTMLDivElement>(null)
   const space = useRef(false)
@@ -121,6 +132,7 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
     fetch(`/api/workspaces/${wsId}/uploads`).then((r) => r.json()).then((l: { items?: { url: string; filename: string; tags?: string[]; kind?: string }[] }) => {
       if (live) setPictures((l.items ?? []).filter((a) => a.kind !== 'sound').map((a) => ({ url: a.url, filename: a.filename, tags: a.tags ?? [] })))
     }).catch(() => { if (live) setPictures([]) })
+    packsApi.list().then((l) => { if (live) setPacks(l.filter((p) => p.status === 'ready')) }).catch(() => undefined)
     return () => { live = false }
   }, [wsId, scene.id])
 
@@ -267,6 +279,8 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
     const x = snapHalf(p.x, false), y = snapHalf(p.y, false)
     if (pick.kind === 'image') {
       if (!pick.image) return null
+      // a picture of a pack comes at its own size; another picture as wide as asked
+      if (pick.w && pick.h) return { id: 'ghost', kind: 'image', image: pick.image, x, y, w: pick.w, h: pick.h, rot: placeRot, ...(pick.layer && pick.layer !== 'object' ? { layer: pick.layer } : {}) }
       const k = pictureAspect(pick.image)
       return { id: 'ghost', kind: 'image', image: pick.image, x, y, w: pictureSize, h: pictureSize * k, rot: placeRot }
     }
@@ -332,6 +346,8 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
         if (!o) { void alertDialog('Choose an object or a picture first.'); return }
         if (doc.objects.length >= LIMITS.objects) { void alertDialog(`A map can have ${LIMITS.objects} objects.`); return }
         const placed = { ...o, id: newId() }
+        // each placed thing of a pack is one of its variants, so ten barrels are not all alike
+        if (pick.variants && pick.variants.length > 1) placed.image = pick.variants[Math.floor(Math.random() * pick.variants.length)]
         commit({ ...doc, objects: [...doc.objects, placed] }); return
       }
       case 'light': {
@@ -569,7 +585,8 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
       case 'object': return (
         <>
           <b className="me-pick">{pick.kind === 'image' ? 'Picture' : catalogItem(pick.kind)?.name}</b>
-          {pick.kind === 'image' && <label className="sv-mini">Cells across<input className="input tt-num" type="number" min={0.5} max={40} step={0.5} aria-label="Picture size in cells" value={pictureSize} onChange={(e) => setPictureSize(Math.min(40, Math.max(0.5, Number(e.target.value) || 1)))} /></label>}
+          {pick.kind === 'image' && pick.w && pick.h ? <span className="muted me-hint">{pick.w} × {pick.h} cells{pick.variants && pick.variants.length > 1 ? `, one of ${pick.variants.length} variants each time` : ''}</span> : null}
+          {pick.kind === 'image' && !(pick.w && pick.h) && <label className="sv-mini">Cells across<input className="input tt-num" type="number" min={0.5} max={40} step={0.5} aria-label="Picture size in cells" value={pictureSize} onChange={(e) => setPictureSize(Math.min(40, Math.max(0.5, Number(e.target.value) || 1)))} /></label>}
           <label className="sv-mini">Turn<input className="input tt-num" type="number" step={15} aria-label="Turn of new objects in degrees" value={placeRot} onChange={(e) => setPlaceRot(((Number(e.target.value) || 0) % 360 + 360) % 360)} /></label>
           <span className="muted me-hint">Click to place. Q and E turn it first. Pick another on the right.</span>
         </>
@@ -645,7 +662,7 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
           <div className="seg me-tabs" role="tablist">
             {(['objects', 'layers', 'map', 'dungeon'] as const).map((p) => <button key={p} role="tab" aria-selected={panel === p} className={panel === p ? 'on' : ''} onClick={() => setPanel(p)}>{{ objects: 'Objects', layers: 'Layers', map: 'Map', dungeon: 'Dungeon' }[p]}</button>)}
           </div>
-          {panel === 'objects' && <ObjectPalette pick={pick} pictures={pictures} onUpload={() => void upload()} onPick={(p) => { setPick(p); setTool('object') }} />}
+          {panel === 'objects' && <ObjectPalette pick={pick} pictures={pictures} packs={packs} onUpload={() => void upload()} onPick={(p) => { setPick(p); setTool('object') }} />}
           {panel === 'layers' && (
             <>
               <LayersPanel hidden={hidden} locked={locked} onToggle={(layer, what) => {
@@ -656,7 +673,7 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
               <p className="muted tt-hint">Hidden layers are still part of the map and its picture. Locked layers cannot be selected, so you can work on what lies under them.</p>
             </>
           )}
-          {panel === 'dungeon' && <DungeonPanel cols={doc.cols} rows={doc.rows} theme={doc.theme} pictures={pictures} onGenerate={generate} />}
+          {panel === 'dungeon' && <DungeonPanel cols={doc.cols} rows={doc.rows} theme={doc.theme} pictures={pictures} packs={packLibs} onGenerate={generate} />}
           {panel === 'map' && (
             <div className="tt-form">
               <label className="sv-mini">Look

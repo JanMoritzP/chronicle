@@ -93,6 +93,10 @@ Several people can use one Chronicle at the same time. Who may open which world 
 - Editing is live: people on the same page see each other's cursors and changes as they type. This uses a WebSocket on the normal port, so a reverse proxy must pass WebSocket upgrades (cloudflared does) and must not buffer `/api/live` (server-sent events).
 - If you forget the admin password, empty the `admins` table in `dnd.db`, set `ADMIN_PANEL_PASSWORD` and restart.
 
+## Asset packs
+
+Map asset packs (Forgotten Adventures and the like) are added in the asset library by the path of their folder on the computer Chronicle runs on, unpacked. They are read in place and never copied. With Docker the container only sees what is mounted into it: mount the folder with the packs read-only, for example `- C:/Users/you/MapPacks:/packs:ro` under `volumes`, and add `/packs/Core_Mapmaking_Pack_Part1` in Chronicle. Chronicle keeps an index and small previews of each pack in `DATA_DIR/asset-packs`; they are made again by "Read again" and are not in backups.
+
 ## Backups
 
 - The server snapshots the database daily (`backups/`). Settings → Backups lists them, restores one (a safety snapshot is taken first, accounts are kept) and can "Download everything (.zip)": database, images and map sources. Do that regularly and keep the file off the machine.

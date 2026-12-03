@@ -3,9 +3,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { sendTable, useTable, type Scene } from '../tabletop/state'
 import { uploadImage, uploadSound } from '../tabletop/upload'
+import { AssetPacks } from './AssetPacks'
 
 // Every picture and sound the world has uploaded, in one place: search by name or tag, add many at once, and use a picture as the map, a token or a
-// prop, or a sound in the jukebox. The owner account only.
+// prop, or a sound in the jukebox. Asset packs (folders of map pictures on this computer) are added and checked here too. The owner account only.
 
 interface Asset { id: string; url: string; filename: string; mime: string; size: number; createdAt: number; tags: string[]; kind: 'image' | 'sound' }
 interface Listing { quota: number; used: number; items: Asset[] }
@@ -17,6 +18,7 @@ export function AssetLibrary({ scene, wsId, onClose }: { scene: Scene; wsId: str
   const [q, setQ] = useState('')
   const [kind, setKind] = useState<'all' | 'image' | 'sound'>('all')
   const [busy, setBusy] = useState(false)
+  const [view, setView] = useState<'files' | 'packs'>('files')
   const load = () => fetch(`/api/workspaces/${wsId}/uploads`).then((r) => r.json()).then(setList).catch(() => setList({ quota: 0, used: 0, items: [] }))
   useEffect(() => { void load() }, [wsId])
 
@@ -57,16 +59,23 @@ export function AssetLibrary({ scene, wsId, onClose }: { scene: Scene; wsId: str
     <div className="map-editor-overlay" role="dialog" aria-label="Asset library">
       <div className="map-editor-bar">
         <b>Asset library</b>
+        <span className="seg" role="group" aria-label="What to show">
+          <button className={view === 'files' ? 'on' : ''} onClick={() => setView('files')}>Files</button>
+          <button className={view === 'packs' ? 'on' : ''} onClick={() => setView('packs')}>Asset packs</button>
+        </span>
+        {view === 'files' && <>
         <input className="input" aria-label="Search the files" placeholder="Search by name or tag" value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="seg" role="group" aria-label="Kind of file">
           {(['all', 'image', 'sound'] as const).map((k) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{k === 'all' ? 'All' : k === 'image' ? 'Pictures' : 'Sounds'}</button>)}
         </span>
         <button className="btn sm" disabled={busy} onClick={add}>{busy ? 'Adding…' : 'Add files'}</button>
         <span className="muted" style={{ fontSize: 12 }}>{list ? `${mb(list.used)} of ${mb(list.quota)} used, ${list.items.length} files` : ''}</span>
+        </>}
         <span className="grow" />
         <button className="btn" aria-label="Close the asset library" onClick={onClose}><X size={14} /></button>
       </div>
       <div className="map-editor-scroll" style={{ background: 'var(--bg)' }}>
+        {view === 'packs' ? <AssetPacks /> : <>
         {list && !shown.length && <p className="muted">{list.items.length ? 'Nothing matches.' : 'No files yet. Add pictures and sounds, or upload them where you use them.'}</p>}
         <ul className="asset-grid" aria-label="Files">
           {shown.map((a) => (
@@ -88,6 +97,7 @@ export function AssetLibrary({ scene, wsId, onClose }: { scene: Scene; wsId: str
             </li>
           ))}
         </ul>
+        </>}
       </div>
     </div>
   )

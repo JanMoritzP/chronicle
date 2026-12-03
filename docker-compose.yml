@@ -16,6 +16,8 @@ services:
     volumes:
       # A named volume, not a folder: SQLite is unreliable on bind mounts from the Windows file system.
       - chronicle-data:/data
+      # Map asset packs on this computer, read-only, to add in the asset library as /packs/<folder> (docs/DEPLOY.md):
+      # - C:/Users/you/MapPacks:/packs:ro
 
 volumes:
   chronicle-data:

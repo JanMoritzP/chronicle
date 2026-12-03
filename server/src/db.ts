@@ -663,6 +663,22 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
   ALTER TABLE chat_messages ADD COLUMN table_id TEXT;
   ALTER TABLE session_events ADD COLUMN table_id TEXT;
   `,
+  // asset packs: folders of map pictures on this computer, read in place (routes/assetpacks.ts); the index of each lies in DATA_DIR/asset-packs
+  `
+  CREATE TABLE asset_packs (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    root TEXT NOT NULL UNIQUE,
+    ppc INTEGER NOT NULL DEFAULT 100,
+    settings TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'scanning',
+    done INTEGER NOT NULL DEFAULT 0,
+    total INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    created_at INTEGER NOT NULL,
+    scanned_at INTEGER
+  );
+  `,
 ]
 
 export const SCHEMA_VERSION = migrations.length

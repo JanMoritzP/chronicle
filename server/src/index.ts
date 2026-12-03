@@ -28,6 +28,7 @@ import { templateRoutes } from './routes/templates.js'
 import { pageTypeRoutes } from './routes/pagetypes.js'
 import { statTemplateRoutes } from './routes/stattemplates.js'
 import { uploadRoutes } from './routes/uploads.js'
+import { assetPackRoutes } from './routes/assetpacks.js'
 import { libraryRoutes } from './routes/library.js'
 import { homebrewRoutes } from './routes/homebrew.js'
 import { encounterRoutes } from './routes/encounters.js'
@@ -79,6 +80,7 @@ await app.register(authRoutes)
 await app.register(liveRoutes)
 await app.register(contentRoutes)
 await app.register(uploadRoutes)
+await app.register(assetPackRoutes)
 await app.register(mapRoutes)
 await app.register(timelineRoutes)
 await app.register(relationRoutes)

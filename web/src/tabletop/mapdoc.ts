@@ -550,7 +550,7 @@ const num = (v: unknown, lo: number, hi: number, dflt: number) => { const n = Nu
 const isId = (v: unknown) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(v)
 const colour = (v: unknown, dflt: string) => (/^#[0-9a-fA-F]{6}$/.test(String(v)) ? String(v) : dflt)
 /** A picture an object may show: an upload of the world, or a picture of an asset pack. */
-export const PICTURE_URL = /^(?!.*\.\.)\/api\/(uploads\/[A-Za-z0-9-]+|asset-packs\/[A-Za-z0-9_-]+\/[A-Za-z0-9_\-/.]+\.(png|webp|jpg|jpeg))$/
+export const PICTURE_URL = /^(?!.*\.\.)\/api\/(uploads\/[A-Za-z0-9-]+|asset-packs\/[A-Za-z0-9_-]+\/[A-Za-z0-9_\-/.!'()*~%]+\.(png|webp|jpg|jpeg))$/i
 
 /** A map from before materials, terrain and free objects (version 1): whole-cell props and doors, all one cell wide. */
 function upgradeV1(d: any): MapDoc | null {

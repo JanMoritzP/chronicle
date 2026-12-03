@@ -2208,3 +2208,80 @@ test('more tables in a world: the GM adds one, a player sits at it, and it can b
   await expect(player.locator('.tt-bar')).toContainText('Great hall')
   await expect(pick(player)).toHaveCount(0)
 })
+
+test('asset packs: a folder on this computer read as a pack, its folders corrected, its pictures placed and used to furnish a dungeon', { tag: '@feature:table.asset-packs' }, async ({ app }) => {
+  // a small pack laid out like Forgotten Adventures: sizes in the names, variants, deep folders, small things for tables
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chronicle-pack-'))
+  const pack = path.join(root, 'Test_Pack_v1.0')
+  const put = (rel: string, w: number, h: number) => { const f = path.join(pack, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, makePng(w * 50, h * 50)) }
+  put('Assets/Furniture/Seating/Thrones/Throne_Red_A1_1x2.png', 1, 2)
+  put('Assets/Furniture/Seating/Thrones/Throne_Red_A2_1x2.png', 1, 2)
+  put('Assets/Furniture/Seating/Chairs/Chair_Wood_A1_1x1.png', 1, 1)
+  put('Assets/Furniture/Tables/Table_Round_Wood_A_2x2.png', 2, 2)
+  put('Assets/Furniture/Altars/Altar_Stone_A_2x1.png', 2, 1)
+  put('Assets/Lightsources/Torches_and_Sconces/Sconce_Orange_A_Lit_1x1.png', 1, 1)
+  put('Assets/Clutter/Kitchenware/Platter_Metal_A_1x1.png', 1, 1)
+  try {
+    await openTable(app)
+    await makeScene(app, 'Hall')
+    await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
+    await app.getByRole('button', { name: 'Asset library' }).click()
+    const lib = app.getByRole('dialog', { name: 'Asset library' })
+    await lib.getByRole('button', { name: 'Asset packs' }).click()
+    await lib.getByLabel('Folder of the pack').fill(pack)
+    await lib.getByRole('button', { name: 'Add the pack' }).click()
+    const packs = lib.getByRole('list', { name: 'Asset packs' })
+    await expect(packs).toContainText('Test Pack')
+    await expect(packs).toContainText('7 pictures, 5 things, 5 for furnishing dungeons')
+    // the scale is read from the pictures: 50 pixels a cell
+    await expect(lib.getByLabel('Pixels per cell of Test Pack')).toHaveValue('50')
+
+    // the review: what each folder was read as; the small things for tables are left out until a folder says otherwise
+    await lib.getByRole('button', { name: 'Review' }).click()
+    const folders = lib.getByRole('list', { name: 'Folders' })
+    await expect(folders).toContainText('Seating2 things, 2 for furnishing: seat 1, throne 1')
+    await lib.getByLabel('Find a folder').fill('kitchenware')
+    await expect(folders.locator('li')).toHaveCount(1)
+    await expect(folders).toContainText('left out')
+    await lib.getByTitle('What the things in Kitchenware are').click()
+    await app.getByRole('option', { name: 'barrel, crate or sack' }).click()
+    await expect(folders).toContainText('1 for furnishing: barrel, crate or sack 1')
+    await expect(packs).toContainText('6 for furnishing dungeons')
+    // torches and sconces are drawn with the wall on the right; it can be told otherwise
+    await lib.getByLabel('Find a folder').fill('sconces')
+    await expect(lib.getByTitle('Which side of the pictures in Torches and Sconces is the back (against a wall)')).toContainText('as read (right)')
+    await lib.getByRole('button', { name: 'Close the asset library' }).click()
+
+    // the pictures of the pack in the map editor, at their own size, one of their variants each time
+    await app.getByRole('button', { name: 'Open the map editor' }).click()
+    const editor = app.getByRole('dialog', { name: 'Map editor' })
+    await editor.getByRole('button', { name: 'Asset packs' }).click()
+    const grid = editor.getByRole('listbox', { name: 'Pictures of the pack' })
+    await editor.getByRole('group', { name: 'Folders in it' }).getByRole('button', { name: 'Furniture' }).click()
+    await editor.getByLabel('Find an object').fill('throne')
+    await grid.getByRole('option', { name: /Throne Red/ }).click()
+    await expect(editor).toContainText('1 × 2 cells, one of 2 variants each time')
+    const at = await mapCells(editor)
+    const c = at(5, 5)
+    await app.mouse.click(c.x, c.y)
+    await expect(editor).toContainText(' 1 object ')
+    // a preview of a picture is served, and nothing outside the pack is
+    const thumb = await grid.getByRole('option', { name: /Throne Red/ }).locator('img').getAttribute('src')
+    expect((await app.request.get(thumb!)).headers()['content-type']).toBe('image/webp')
+    const id = thumb!.split('/')[3]
+    expect((await app.request.get(`/api/asset-packs/${id}/..%2F..%2Fsecret.png`)).status()).toBe(404)
+
+    // the dungeon generator furnishes from the pack alone
+    await editor.getByRole('tab', { name: 'Dungeon' }).click()
+    await editor.getByLabel(/Test Pack/).check()
+    await editor.getByLabel(/Chronicle drawings/).uncheck()
+    await editor.getByRole('button', { name: 'Generate a dungeon' }).click()
+    const confirm = app.locator('.dialog-host button[type=submit]')
+    if (await confirm.isVisible().catch(() => false)) await confirm.click()
+    await expect(editor).toContainText(/[1-9]\d* objects/)
+    await expect(editor.locator('.me-result')).toContainText('Not in the chosen libraries')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

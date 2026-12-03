@@ -1,5 +1,5 @@
 import { BUILT_IN_LIBRARY, FUNCTIONS, type AssetLibrary, type ContentGroup, type DressFn, type MapAsset } from './assets'
-import { DX, DY, Furnisher, shuffle, type Dir, type Step } from './dress'
+import { asPicture, DX, DY, Furnisher, shuffle, type Dir, type Step } from './dress'
 import { newId, objectLight, THEMES, type DocLabel, type DocLight, type DocObject, type DocOpening, type MapDoc, type OpeningKind, type ThemeId } from './mapdoc'
 
 // A dungeon made by itself, the way a person would draw one:
@@ -116,6 +116,12 @@ const ROOM_WORDS: Record<RoleId, [string, string]> = {
 export const ROOM_TYPES = (Object.keys(ROLES) as RoleId[]).map((id) => ({ id, name: ROLES[id].name, words: ROOM_WORDS[id][0], hint: ROOM_WORDS[id][1] }))
 
 /** The kinds of room whose name, other words or contents match what was typed. */
+/** What each kind of room is furnished with: the things it must have, and all it may have. For telling how well a library covers the rooms. */
+export const ROOM_NEEDS = (Object.keys(ROLES) as RoleId[]).map((id) => {
+  const steps = (ROLES[id] as Role).steps
+  return { id, name: ROLES[id].name, must: [...new Set(steps.filter((st) => st.need).map((st) => st.fn))], all: [...new Set(steps.map((st) => st.fn))] }
+})
+
 export function searchRooms(q: string) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean)
   return ROOM_TYPES.filter((r) => words.every((w) => `${r.name} ${r.words} ${r.hint}`.toLowerCase().includes(w)))
@@ -630,7 +636,8 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
       if (!groupOn(fn)) return
       const list = byFn.get(fn)
       if (!list?.length) return
-      const a = list.filter((x) => x.kind === 'image').length && C() < 0.85 ? list.filter((x) => x.kind === 'image')[0] : list[0]
+      const pics = list.filter((x) => x.kind === 'image'), pool = pics.length && C() < 0.85 ? pics : list
+      const a = pool[Math.floor(C() * pool.length)]
       const k = Math.round((cells.length / every) * mult)
       for (const c of shuffle(cells, C).slice(0, k)) {
         if (used.has(c)) continue
@@ -641,7 +648,7 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
         const ox = onWall ? (s === 3 ? gap + a.h / 2 : s === 1 ? 1 - gap - a.h / 2 : 0.5) : 0.5, oy = onWall ? (s === 0 ? gap + a.h / 2 : s === 2 ? 1 - gap - a.h / 2 : 0.5) : 0.5
         const w = Math.min(a.w, 1), h = Math.min(a.h, 1)
         const o: DocObject = { id: newId(), kind: a.kind, x: x + ox, y: y + oy, w, h, rot }
-        if (a.image) { o.image = a.image; o.layer = a.layer ?? 'object'; if (a.glow) o.lit = true }
+        asPicture(o, a, C)
         objects.push(o)
       }
     }

@@ -1984,3 +1984,28 @@ div.ps-row.static { border: 1px solid var(--border); border-radius: 8px; backgro
 .me-required li { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .me-required input.tt-num { width: 56px; flex: none; }
 .me-required .grow { flex: 1; min-width: 0; }
+
+/* asset packs (AssetPacks.tsx) */
+.ap { display: flex; flex-direction: column; gap: 10px; max-width: 1100px; }
+.ap-add { display: flex; gap: 8px; align-items: flex-end; }
+.ap-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ap-list > li { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.ap-list > li.on { border-color: var(--accent); }
+.ap-list input.tt-num { width: 70px; }
+.ap-review { display: flex; flex-direction: column; gap: 8px; }
+.ap-cover { padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.ap-cover p { margin: 2px 0; }
+.ap-folders { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ap-folders li { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-bottom: 1px solid var(--border); }
+.ap-folders li:hover { background: var(--bg-hover); }
+.ap-folders li.fixed .ap-name > span:first-child { color: var(--accent); }
+.ap-folders img, .ap-noimg { width: 32px; height: 32px; object-fit: contain; flex: none; background: #3a3631; border-radius: 4px; }
+.ap-twist { width: 26px; flex: none; display: inline-flex; justify-content: center; }
+.ap-name { display: flex; flex-direction: column; min-width: 0; }
+.ap-name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-sel { width: 170px; flex: none; }
+.ap-side { width: 170px; flex: none; }
+.me-crumbs { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; font-size: 11px; }
+.me-crumbs button { border: none; background: transparent; color: var(--accent); cursor: pointer; padding: 0 2px; font-size: 11px; }
+.me-folders { display: flex; flex-wrap: wrap; gap: 4px; }
+.me-folders button { font-size: 11px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer; }

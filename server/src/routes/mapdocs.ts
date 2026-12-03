@@ -30,7 +30,7 @@ const v2 = z.object({
   objects: z.array(z.object({
     id: itemId, kind: z.string().regex(/^[a-z-]{1,30}$/), x: at, y: at, w: z.number().min(0.1).max(40), h: z.number().min(0.1).max(40), rot: z.number().min(0).max(360),
     flip: z.boolean().optional(), layer: z.enum(['floor', 'object', 'top']).optional(), blocks: z.boolean().optional(), lit: z.boolean().optional(),
-    image: z.string().regex(/^(?!.*\.\.)\/api\/(uploads\/[A-Za-z0-9-]+|asset-packs\/[A-Za-z0-9_-]+\/[A-Za-z0-9_\-/.]+\.(png|webp|jpg|jpeg))$/).optional(),
+    image: z.string().regex(/^(?!.*\.\.)\/api\/(uploads\/[A-Za-z0-9-]+|asset-packs\/[A-Za-z0-9_-]+\/[A-Za-z0-9_\-/.!'()*~%]+\.(png|webp|jpg|jpeg))$/i).optional(),
   })).max(2000),
   lights: z.array(z.object({ id: itemId, x: at, y: at, radius: z.number().min(1).max(30), color: z.string().regex(/^#[0-9a-fA-F]{6}$/) })).max(300),
   labels: z.array(z.object({ id: itemId, x: at, y: at, text: z.string().min(1).max(80), size: z.number().min(0.2).max(6), gm: z.boolean() })).max(300),
