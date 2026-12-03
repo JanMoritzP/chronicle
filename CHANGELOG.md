@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.108.0 (2026-12-03)
+
+### Features
+- themed dungeon generation: 22 kinds of dungeon laid out in their own ways (round a great hall, one after another, in rows, in mirror image), each with its rooms from and to and rooms of its own in ranges, 74 kinds of room with lava, pits, webs, ice and deep water, and presets the GM saves and picks like the built-in kinds
+
 ## 0.107.0 (2026-12-03)
 
 ### Features
