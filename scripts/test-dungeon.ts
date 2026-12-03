@@ -1,7 +1,7 @@
 // The dungeon generator and the asset vocabulary it dresses rooms with.
 // Run: npx esbuild scripts/test-dungeon.ts --bundle --platform=node --format=esm --outfile=<temp>/test-dungeon.mjs && node <temp>/test-dungeon.mjs
 import { BUILT_IN_LIBRARY, classify, coverage, picturesLibrary, sizeIn, type AssetLibrary } from '../web/src/tabletop/assets'
-import { defaultOptions, DUNGEON_KINDS, generateDungeon, ROOM_TYPES, searchRooms, type DungeonKind, type DungeonOptions, type RoleId } from '../web/src/tabletop/dungeon'
+import { defaultOptions, DUNGEON_KINDS, generateDungeon, kindDefaults, resolveCounts, ROOM_TYPES, searchRooms, type DungeonKind, type DungeonOptions, type DungeonRoom, type RoleId } from '../web/src/tabletop/dungeon'
 import { cleanDoc, floorWalls, objectBlocks, objectLight, type MapDoc } from '../web/src/tabletop/mapdoc'
 
 let failed = 0
@@ -117,7 +117,7 @@ for (const s of SEEDS.slice(0, 20)) for (const kind of ['classic', 'temple', 'ba
   const { doc } = generateDungeon(44, 32, opts(s, { kind, intensity: 'lavish' }))
   const fl = (x: number, y: number) => x >= 0 && y >= 0 && x < doc.cols && y < doc.rows && doc.floor[y][x] !== '0'
   const door = new Set(doc.openings.flatMap((o) => (o.side === 'n' ? [`${o.x},${o.y}`, `${o.x},${o.y - 1}`] : [`${o.x},${o.y}`, `${o.x - 1},${o.y}`])))
-  const solid = doc.objects.filter((o) => (o.layer ?? 'object') === 'object' && !['rug', 'round-rug', 'runner', 'coins', 'bones', 'blood', 'puddle', 'grate', 'magic-circle', 'trapdoor', 'mushrooms', 'web', 'chandelier'].includes(o.kind))
+  const solid = doc.objects.filter((o) => (o.layer ?? 'object') === 'object' && !['rug', 'round-rug', 'runner', 'coins', 'bones', 'blood', 'puddle', 'grate', 'magic-circle', 'trapdoor', 'mushrooms', 'web', 'chandelier', 'flowers'].includes(o.kind))
   for (const o of doc.objects) { count++; if (!fl(Math.floor(o.x), Math.floor(o.y))) off++ }
   for (const o of solid) if (objectBlocks(o) && door.has(`${Math.floor(o.x)},${Math.floor(o.y)}`)) onDoor++
   for (let i = 0; i < solid.length; i++) for (let j = i + 1; j < solid.length; j++) {
@@ -130,7 +130,7 @@ check('nothing that blocks stands in a doorway', onDoor === 0, `${onDoor}`)
 check('things do not stand on top of each other', clash === 0, `${clash}`)
 
 // ---- libraries ----
-const nothing = generateDungeon(40, 28, opts(4, { libraries: [] }))
+const nothing = generateDungeon(40, 28, opts(4, { libraries: [], required: [{ role: 'guard', count: 1 }] }))
 check('with no library there is nothing to place, and it says what was missing', nothing.doc.objects.length === 0 && nothing.missing.includes('table'))
 const fake: AssetLibrary = {
   id: 'pack', name: 'A pack', assets: ['Barrel 1x1', 'Crate', 'Table 2x1', 'Chair', 'Wall Torch', 'Weapon Rack 2x1', 'Bed 1x2', 'Bookshelf 2x1', 'Altar 2x1', 'Throne', 'Stairs 2x2', 'Bones', 'Chest']
@@ -163,6 +163,77 @@ check("the boss's room counts towards a throne room asked for", SEEDS.slice(0, 1
 const crowd = generateDungeon(16, 12, opts(2, { rooms: 3, required: [req('library', 6)] }))
 check('when they cannot all fit it says which are missing', crowd.notes.some((n) => n.includes('No room was left for: Library')))
 check('every kind of room is furnished from the built-in drawings', ROOM_TYPES.every((t) => generateDungeon(50, 40, opts(5, { rooms: 4, required: [req(t.id, 1)] })).missing.length === 0))
+
+// ---- ranges: how many rooms and how many of each, chosen by the seed ----
+{
+  const sizes = new Set<number>(), libs = new Set<number>()
+  let inRange = true, same = true
+  for (const s2 of SEEDS) {
+    const o = opts(s2, { rooms: [5, 9], required: [{ role: 'library', min: 1, max: 3 }] })
+    const c = resolveCounts(o)
+    if (c.rooms < 5 || c.rooms > 9 || c.required[0].count < 1 || c.required[0].count > 3) inRange = false
+    if (JSON.stringify(resolveCounts(o)) !== JSON.stringify(c)) same = false
+    const r = generateDungeon(48, 36, o)
+    sizes.add(r.rooms.length); libs.add(countOf(r.rooms, 'library'))
+    if (r.rooms.length !== c.rooms || countOf(r.rooms, 'library') !== c.required[0].count) inRange = false
+  }
+  check('rooms from and to: always within, the dungeon as chosen', inRange, [...sizes].join() + ' / ' + [...libs].join())
+  check('the same seed chooses the same numbers', same)
+  check('the numbers vary with the seed', sizes.size >= 4 && libs.size === 3)
+  check('an exact count is still exactly that', SEEDS.slice(0, 10).every((s2) => resolveCounts(opts(s2, { rooms: 7, required: [{ role: 'forge', count: 2 }] })).required[0].count === 2))
+  const kindsFit = (Object.keys(DUNGEON_KINDS) as DungeonKind[]).filter((k) => {
+    const d = kindDefaults(k)
+    return d.rooms[0] > d.rooms[1] || d.rooms[0] < 3 || 3 + d.required.reduce((n, r) => n + r.max, 0) > d.rooms[1] || d.required.some((r) => r.min > r.max)
+  })
+  check("every kind's own rooms fit within its number of rooms", kindsFit.length === 0, kindsFit.join())
+  check('there are many kinds of dungeon and of room', Object.keys(DUNGEON_KINDS).length >= 20 && ROOM_TYPES.length >= 60, `${Object.keys(DUNGEON_KINDS).length} kinds, ${ROOM_TYPES.length} rooms`)
+}
+
+// ---- layouts: each kind laid out its own way ----
+{
+  const cx = (r: { x: number; w: number }) => r.x + r.w / 2, cy = (r: { y: number; h: number }) => r.y + r.h / 2
+  const layoutOf = (k: DungeonKind) => ('layout' in DUNGEON_KINDS[k] ? (DUNGEON_KINDS[k] as { layout: string }).layout : 'scatter')
+  const of = (layout: string) => (Object.keys(DUNGEON_KINDS) as DungeonKind[]).filter((k) => layoutOf(k) === layout)
+  check('every way of laying out is used', ['scatter', 'hub', 'chain', 'grid', 'mirror'].every((l) => of(l).length > 0))
+  let hubOk = 0, hubAll = 0, chainOk = 0, chainAll = 0, gridOk = 0, gridAll = 0, mirrorOk = 0, mirrorAll = 0
+  const bad: string[] = []
+  for (const s2 of SEEDS.slice(0, 12)) {
+    // a hub: the great room is the biggest and nearest the middle
+    for (const k of of('hub')) {
+      const r = generateDungeon(52, 40, opts(s2, { kind: k, rooms: 9 })), hubRole = (DUNGEON_KINDS[k] as { hub: RoleId }).hub
+      const hub = r.rooms.find((x) => x.role === hubRole)
+      hubAll++
+      const d = (x: DungeonRoom) => Math.hypot(cx(x) - 26, cy(x) - 20)
+      if (hub && r.rooms.every((x) => x === hub || (x.cells.length <= hub.cells.length && d(x) >= d(hub)))) hubOk++; else bad.push(`hub ${k} ${s2}`)
+    }
+    // a chain: the way in at one end, the boss at the far end (rooms are numbered from the way in)
+    for (const k of of('chain')) {
+      const r = generateDungeon(52, 40, opts(s2, { kind: k, rooms: 9, loops: kindDefaults(k).loops }))
+      const entry = r.rooms[0], boss = r.rooms.filter((x) => x.role === DUNGEON_KINDS[k].boss).at(-1)!
+      chainAll++
+      if (entry.role === DUNGEON_KINDS[k].entrance && boss.n >= r.rooms.length - 2) chainOk++; else bad.push(`chain ${k} ${s2}: boss ${boss.n}`)
+    }
+    // a grid: every room in a row and a column with others
+    for (const k of of('grid')) {
+      const r = generateDungeon(52, 40, opts(s2, { kind: k, rooms: 9 }))
+      gridAll++
+      const lined = r.rooms.filter((x) => r.rooms.some((o) => o !== x && (Math.abs(cx(o) - cx(x)) <= 1.5 || Math.abs(cy(o) - cy(x)) <= 1.5))).length
+      if (lined === r.rooms.length) gridOk++; else bad.push(`grid ${k} ${s2}`)
+    }
+    // a mirror: every room either on the middle line or the twin of one on the other side
+    for (const k of of('mirror')) {
+      const r = generateDungeon(52, 40, opts(s2, { kind: k, rooms: 9 }))
+      mirrorAll++
+      const ok = r.rooms.every((x) => Math.abs(cx(x) - 26) <= 0.5 || r.rooms.some((o) => o !== x && Math.abs(cx(o) - (52 - cx(x))) <= 0.5 && o.y === x.y && o.w === x.w && o.h === x.h))
+      if (ok) mirrorOk++; else bad.push(`mirror ${k} ${s2}`)
+    }
+  }
+  check('a hub: the great room is the biggest and in the middle', hubOk >= hubAll * 0.9, `${hubOk} of ${hubAll}`)
+  check('a chain: the way in at one end, the boss at the far end', chainOk >= chainAll * 0.9, `${chainOk} of ${chainAll}`)
+  check('a grid: rooms in rows and columns', gridOk >= gridAll * 0.9, `${gridOk} of ${gridAll}`)
+  check('a mirror: the same either side of the middle line', mirrorOk >= mirrorAll * 0.9, `${mirrorOk} of ${mirrorAll}`)
+  if (bad.length) console.log('  not as laid out:', bad.slice(0, 12).join(', '))
+}
 
 // ---- every kind, and fast enough ----
 const kindsOk = (Object.keys(DUNGEON_KINDS) as DungeonKind[]).every((kind) => { const r = generateDungeon(40, 28, opts(11, { kind })); return r.rooms.length === 8 && r.missing.length === 0 })

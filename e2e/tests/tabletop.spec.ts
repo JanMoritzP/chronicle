@@ -1999,8 +1999,9 @@ test('the dungeon generator: rooms as asked, the same rooms bare or furnished, a
   const editor = app.getByRole('dialog', { name: 'Map editor' })
   await editor.getByRole('tab', { name: 'Dungeon' }).click()
   await editor.getByTitle('Kind of dungeon').click()
-  await app.getByRole('option', { name: 'Temple' }).click()
-  await editor.getByLabel('Rooms to generate').fill('5')
+  await app.getByRole('option', { name: 'Temple', exact: true }).click()
+  await editor.getByLabel('Fewest rooms').fill('5')
+  await editor.getByLabel('Most rooms').fill('5')
   await editor.getByRole('button', { name: 'Generate a dungeon' }).click()
   // five rooms, numbered from the entrance, each with what it is for
   const rooms = editor.locator('.me-result li')
@@ -2035,22 +2036,27 @@ test('the dungeon generator: rooms as asked, the same rooms bare or furnished, a
   await expect(editor).toContainText(`${floor} cells of floor`)
 })
 
-test('the dungeon generator: rooms a dungeon must have, found by searching, exactly that many, and 0 is never', { tag: '@feature:table.dungeon-rooms' }, async ({ app }) => {
+test('the dungeon generator: rooms a dungeon must have, found by searching, from and to, and 0 is never', { tag: '@feature:table.dungeon-rooms' }, async ({ app }) => {
   await openTable(app)
   await makeScene(app, 'Archive')
   await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
   await app.getByRole('button', { name: 'Open the map editor' }).click()
   const editor = app.getByRole('dialog', { name: 'Map editor' })
   await editor.getByRole('tab', { name: 'Dungeon' }).click()
-  await editor.getByLabel('Rooms to generate').fill('6')
+  await editor.getByLabel('Fewest rooms').fill('6')
+  await editor.getByLabel('Most rooms').fill('6')
+  // a classic dungeon has guard rooms of its own; left out, they are back to chance
+  await editor.getByRole('button', { name: 'Leave out: Guard room' }).click()
   // found by another word for it, and added
   await editor.getByLabel('Find a kind of room').fill('books')
   await editor.getByRole('option', { name: /Library/ }).click()
-  await editor.getByLabel('How many: Library').fill('2')
+  await editor.getByLabel('Most: Library').fill('2')
+  await editor.getByLabel('Fewest: Library').fill('2')
   // Enter takes the first one found
   await editor.getByLabel('Find a kind of room').fill('jail')
   await app.keyboard.press('Enter')
-  await editor.getByLabel('How many: Cells').fill('0')
+  await editor.getByLabel('Fewest: Cells').fill('0')
+  await editor.getByLabel('Most: Cells').fill('0')
   await expect(editor.getByRole('list', { name: 'Rooms it must have' }).locator('li')).toHaveCount(2)
   await editor.getByRole('button', { name: 'Generate a dungeon' }).click()
   const rooms = editor.locator('.me-result li')
@@ -2058,8 +2064,9 @@ test('the dungeon generator: rooms a dungeon must have, found by searching, exac
   await expect(rooms.filter({ hasText: /^Library$/ })).toHaveCount(2)
   await expect(rooms.filter({ hasText: /^Cells$/ })).toHaveCount(0)
   // asking for more than there are rooms makes more rooms
-  await editor.getByLabel('How many: Library').fill('6')
-  await expect(editor).toContainText('It gets 9 rooms to fit them.')
+  await editor.getByLabel('Most: Library').fill('6')
+  await editor.getByLabel('Fewest: Library').fill('6')
+  await expect(editor).toContainText('It may get up to 9 rooms to fit them.')
   await editor.getByRole('button', { name: 'Same seed again' }).click()
   await app.locator('.dialog-host button[type=submit]').click()
   await expect(rooms).toHaveCount(9)
@@ -2068,6 +2075,64 @@ test('the dungeon generator: rooms a dungeon must have, found by searching, exac
   // taken out again: back to chance
   await editor.getByRole('button', { name: 'Leave out: Library' }).click()
   await expect(editor.getByRole('list', { name: 'Rooms it must have' }).locator('li')).toHaveCount(1)
+})
+
+test('the dungeon generator: kinds of dungeon with their own rooms, from and to, and presets of the GM picked like them', { tag: '@feature:table.dungeon-presets' }, async ({ app, api }) => {
+  await openTable(app)
+  await makeScene(app, 'Hold')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
+  await app.getByRole('button', { name: 'Open the map editor' }).click()
+  const editor = app.getByRole('dialog', { name: 'Map editor' })
+  await editor.getByRole('tab', { name: 'Dungeon' }).click()
+  const choose = async (title: string, option: string | RegExp) => { await editor.getByTitle(title, { exact: true }).click(); await app.getByRole('option', { name: option, exact: true }).click() }
+  // a kind of dungeon brings its own number of rooms and rooms of its own, and says how it is laid out
+  await choose('Kind of dungeon', 'Dwarven hold')
+  await expect(editor.getByLabel('Fewest rooms')).not.toHaveValue('')
+  const lo = Number(await editor.getByLabel('Fewest rooms').inputValue()), hi = Number(await editor.getByLabel('Most rooms').inputValue())
+  expect(hi).toBeGreaterThan(lo)
+  await expect(editor.getByLabel('About this kind of dungeon')).toContainText('Rooms round a great room in the middle')
+  await expect(editor.getByRole('list', { name: 'Rooms it must have' }).locator('li').first()).toBeVisible()
+  // the number of rooms is chosen from the range by the seed
+  await editor.getByLabel('Fewest rooms').fill('7')
+  await editor.getByLabel('Most rooms').fill('9')
+  await editor.getByLabel('Seed of the dungeon').fill('77')
+  await editor.getByRole('button', { name: 'Same seed again' }).click()
+  const rooms = editor.getByRole('list', { name: 'Rooms of the dungeon' }).locator('li')
+  await expect(rooms.first()).toBeVisible()
+  const n = await rooms.count()
+  expect(n).toBeGreaterThanOrEqual(7)
+  expect(n).toBeLessThanOrEqual(9 + 3)
+  await expect(rooms.filter({ hasText: 'Great hall' }).first()).toBeVisible()
+  // a library or two, saved as a preset of the GM's own
+  await editor.getByLabel('Find a kind of room').fill('library')
+  await app.keyboard.press('Enter')
+  await editor.getByLabel('Most: Library').fill('2')
+  await editor.getByRole('button', { name: 'Save as a preset' }).click()
+  await app.locator('.dialog-host input').fill('Deep archive')
+  await app.locator('.dialog-host button[type=submit]').click()
+  await expect(editor.getByTitle('Kind of dungeon', { exact: true })).toContainText('Deep archive')
+  await expect(editor.getByLabel('About this kind of dungeon')).toContainText('Your preset, built on dwarven hold')
+  // presets are kept on the server, for every world
+  const saved = (await api.json('get', '/api/dungeon-presets') as { name: string; data: { required: unknown[] } }[]).filter((p) => p.name === 'Deep archive')
+  expect(saved).toHaveLength(1)
+  expect(saved[0]).toMatchObject({ name: 'Deep archive', data: { kind: 'dwarven', rooms: [7, 9] } })
+  expect(saved[0].data.required).toContainEqual({ role: 'library', min: 1, max: 2 })
+  // another kind sets its own rooms; the preset brings back the GM's
+  await choose('Kind of dungeon', 'Crypt')
+  await expect(editor.getByRole('list', { name: 'Rooms it must have' })).not.toContainText('Library')
+  await expect(editor.getByLabel('About this kind of dungeon')).toContainText('Rooms one after another')
+  await editor.getByTitle('Kind of dungeon', { exact: true }).click()
+  await expect(app.locator('.select-group')).toHaveText(['Built in', 'Your presets'])
+  await app.getByRole('option', { name: 'Deep archive' }).click()
+  await expect(editor.getByLabel('Fewest rooms')).toHaveValue('7')
+  await expect(editor.getByLabel('Most rooms')).toHaveValue('9')
+  await expect(editor.getByLabel('Most: Library')).toHaveValue('2')
+  // and the preset is deleted; the settings stay
+  await editor.getByRole('button', { name: 'Delete the preset' }).click()
+  await app.locator('.dialog-host button[type=submit]').click()
+  await expect(editor.getByTitle('Kind of dungeon', { exact: true })).toContainText('Dwarven hold')
+  await expect(editor.getByLabel('Most: Library')).toHaveValue('2')
+  expect((await api.json('get', '/api/dungeon-presets') as { name: string }[]).filter((p) => p.name === 'Deep archive')).toHaveLength(0)
 })
 
 test('the map editor: floor materials, terrain, a wide double door, objects to place, turn and copy', { tag: '@feature:table.map-editor-pro' }, async ({ app, api }) => {
@@ -2457,7 +2522,8 @@ test('enemies in a generated dungeon: fights for the party where they make sense
   await editor.getByRole('tab', { name: 'Dungeon' }).click()
   const choose = async (title: string, option: string | RegExp) => { await editor.getByTitle(title, { exact: true }).click(); await app.getByRole('option', { name: option }).click() }
   await choose('Kind of dungeon', 'Classic dungeon')
-  await editor.getByLabel('Rooms to generate').fill('6')
+  await editor.getByLabel('Fewest rooms').fill('6')
+  await editor.getByLabel('Most rooms').fill('6')
   await editor.getByLabel('Seed of the dungeon').fill('4242')
   await choose('Enemies in the dungeon', 'Many fights')
   // the kind of foe that fits a classic dungeon, for the world's party

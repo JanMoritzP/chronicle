@@ -579,6 +579,7 @@ a.btn { display: inline-block; color: inherit; text-decoration: none; }
 .select-opt { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; cursor: pointer; user-select: none; }
 .select-opt.act { background: var(--bg-hover); }
 .select-opt.sel { color: var(--accent); font-weight: 600; }
+.select-group { padding: 8px 10px 2px; font-size: 0.75rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .tl { margin-bottom: 12px; }
 .tl-top, .tl-bottom { margin-bottom: 14px; }
 .tl-cols { display: grid; gap: 22px; align-items: start; grid-template-columns: minmax(0, 1fr) var(--side, 280px); }

@@ -95,7 +95,7 @@ Several people can use one Chronicle at the same time. Who may open which world 
 
 ## Asset packs
 
-Map asset packs (Forgotten Adventures and the like) are added in the asset library by the path of their folder on the computer Chronicle runs on, unpacked. They are read in place and never copied. With Docker the container only sees what is mounted into it: mount the folder with the packs read-only, for example `- C:/Users/you/MapPacks:/packs:ro` under `volumes`, and add `/packs/Core_Mapmaking_Pack_Part1` in Chronicle. Chronicle keeps an index and small previews of each pack in `DATA_DIR/asset-packs`; they are made again by "Read again" and are not in backups. The floors and walls chosen for each kind of dungeon are kept in `DATA_DIR/asset-packs/looks.json`.
+Map asset packs (Forgotten Adventures and the like) are added in the asset library by the path of their folder on the computer Chronicle runs on, unpacked. They are read in place and never copied. With Docker the container only sees what is mounted into it: mount the folder with the packs read-only, for example `- C:/Users/you/MapPacks:/packs:ro` under `volumes`, and add `/packs/Core_Mapmaking_Pack_Part1` in Chronicle. Chronicle keeps an index and small previews of each pack in `DATA_DIR/asset-packs`; they are made again by "Read again" and are not in backups. The floors and walls chosen for each kind of dungeon are kept in `DATA_DIR/asset-packs/looks.json`. Dungeon presets the GM saves in the map editor are kept in the database, so backups include them.
 
 ## Backups
 

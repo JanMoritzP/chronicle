@@ -39,6 +39,7 @@ import { tableRoutes } from './routes/tables.js'
 import { partyRoutes } from './routes/party.js'
 import { packRoutes } from './routes/packs.js'
 import { mapDocRoutes } from './routes/mapdocs.js'
+import { dungeonPresetRoutes } from './routes/dungeonpresets.js'
 import { accessRuleRoutes } from './routes/access.js'
 import { closeLibrary } from './library.js'
 import { pluginRoutes, startPlugins, stopPlugins } from './plugins.js'
@@ -103,6 +104,7 @@ await app.register(tableRoutes)
 await app.register(partyRoutes)
 await app.register(packRoutes)
 await app.register(mapDocRoutes)
+await app.register(dungeonPresetRoutes)
 await app.register(accessRuleRoutes)
 await app.register(backupRoutes)
 await app.register(pluginRoutes)

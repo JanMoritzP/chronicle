@@ -603,8 +603,11 @@ areas:
         name: "Dungeon generator: kinds of dungeon, exactly the rooms asked for, doors where corridors meet rooms, numbered rooms with roles, furnished from chosen libraries with a chosen amount and content"
         files: [web/src/tabletop/dungeon.ts, web/src/tabletop/dress.ts, web/src/tabletop/assets.ts, web/src/components/DungeonPanel.tsx]
       - id: table.dungeon-rooms
-        name: "Dungeon generator: search kinds of room and say how many of each a dungeon must have (0 is never)"
+        name: "Dungeon generator: search kinds of room and say from how many to how many of each a dungeon must have (0 to 0 is never)"
         files: [web/src/tabletop/dungeon.ts, web/src/components/DungeonPanel.tsx]
+      - id: table.dungeon-presets
+        name: "Dungeon generator: kinds of dungeon laid out in their own ways (round a great hall, one after another, in rows, in mirror image) with their own rooms from and to, and presets the GM saves and picks like them"
+        files: [web/src/tabletop/dungeon.ts, web/src/components/DungeonPanel.tsx, server/src/routes/dungeonpresets.ts, web/src/components/Select.tsx]
       - id: table.asset-packs
         name: "Asset packs: a folder of map pictures on the server read in place (Forgotten Adventures and the like), each picture read as what it is for with its size, variants and back side, folders corrected on a review screen, pictures placed from the map editor and used by the dungeon generator"
         files: [web/src/tabletop/packs.ts, server/src/routes/assetpacks.ts, web/src/components/AssetPacks.tsx, web/src/lib/assetPacks.ts, web/src/components/MapEditorPanels.tsx]

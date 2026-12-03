@@ -1,7 +1,7 @@
 import { catalogItem } from './mapObjects'
 import { DUNGEON_KINDS, type DungeonKind, type DungeonRoom, type RoleId } from './dungeon'
 import type { Difficulty, RuleSystem } from './encounter'
-import { difficulties, generateEncounter, PRESET_FOR_DUNGEON, type Candidate, type GenResult, type Shape } from './encounterGen'
+import { difficulties, fits, generateEncounter, PRESET_FOR_DUNGEON, PRESETS, type Candidate, type GenResult, type Shape } from './encounterGen'
 import { inObject, LIMITS, newId, objectBlocks, type DocFoe, type FoeRole, type MapDoc } from './mapdoc'
 
 // Enemies for a generated dungeon: which rooms have a fight, what fight (the encounter generator makes it, of the kind of foe that fits the
@@ -84,6 +84,45 @@ const PROFILES: Partial<Record<RoleId, Profile>> = {
   workshop: { chance: 0.4, tier: 0, shapes: ['group'] },
   menagerie: { chance: 0.7, tier: 1, shapes: ['group', 'horde'], lurk: true },
   empty: { chance: 0.2, tier: 0, shapes: ['group', 'solo'], lurk: true },
+  gatehouse: { chance: 0.8, tier: 1, shapes: ['group', 'leader'], sentries: true },
+  foyer: { chance: 0.4, tier: 0, shapes: ['group'], sentries: true },
+  gallery: { chance: 0.4, tier: 0, shapes: ['group', 'solo'] },
+  ballroom: { chance: 0.5, tier: 1, shapes: ['group', 'leader'] },
+  dining: { chance: 0.5, tier: 1, shapes: ['group', 'leader'] },
+  bedroom: { chance: 0.3, tier: 0, shapes: ['solo', 'leader'] },
+  servants: { chance: 0.3, tier: 0, shapes: ['group'] },
+  brewery: { chance: 0.4, tier: 0, shapes: ['group'] },
+  mine: { chance: 0.6, tier: 1, shapes: ['group', 'horde'], lurk: true },
+  depot: { chance: 0.4, tier: 0, shapes: ['group'] },
+  shaft: { chance: 0.4, tier: 0, shapes: ['group'], sentries: true },
+  yard: { chance: 0.5, tier: 0, shapes: ['group', 'horde'] },
+  warden: { chance: 0.6, tier: 1, shapes: ['leader'] },
+  mess: { chance: 0.6, tier: 1, shapes: ['group', 'horde'] },
+  antechamber: { chance: 0.6, tier: 0, shapes: ['group', 'solo'], sentries: true },
+  burial: { chance: 0.8, tier: 1, shapes: ['leader', 'solo'] },
+  offerings: { chance: 0.5, tier: 1, shapes: ['solo', 'group'] },
+  traphall: { chance: 0.4, tier: 0, shapes: ['group'], lurk: true },
+  observatory: { chance: 0.6, tier: 1, shapes: ['leader', 'solo'] },
+  scriptorium: { chance: 0.4, tier: 0, shapes: ['group', 'leader'] },
+  dock: { chance: 0.7, tier: 1, shapes: ['group', 'leader'], sentries: true },
+  hoardroom: { chance: 0.9, tier: 2, shapes: ['solo', 'leader'] },
+  bonefield: { chance: 0.6, tier: 1, shapes: ['group', 'horde'], lurk: true },
+  lavacave: { chance: 0.5, tier: 1, shapes: ['group', 'solo'], lurk: true },
+  webhall: { chance: 0.8, tier: 1, shapes: ['group', 'horde'], lurk: true },
+  slavepens: { chance: 0.5, tier: 0, shapes: ['group'], sentries: true },
+  midden: { chance: 0.4, tier: 0, shapes: ['horde', 'group'], lurk: true },
+  court: { chance: 0.5, tier: 1, shapes: ['group', 'horde'], lurk: true },
+  greathall: { chance: 0.8, tier: 1, shapes: ['group', 'leader', 'horde'] },
+  kennel: { chance: 0.7, tier: 1, shapes: ['horde', 'group'] },
+  frozenhall: { chance: 0.5, tier: 1, shapes: ['group', 'solo'], lurk: true },
+  flooded: { chance: 0.5, tier: 1, shapes: ['group', 'solo'], lurk: true },
+  broodpool: { chance: 0.9, tier: 1, shapes: ['leader', 'solo'] },
+  elemforge: { chance: 0.7, tier: 1, shapes: ['group', 'leader'] },
+  stable: { chance: 0.3, tier: 0, shapes: ['group'] },
+  trophy: { chance: 0.4, tier: 0, shapes: ['group', 'solo'] },
+  baths: { chance: 0.3, tier: 0, shapes: ['group', 'solo'], lurk: true },
+  garden: { chance: 0.3, tier: 0, shapes: ['group', 'solo'], lurk: true },
+  warroom: { chance: 0.6, tier: 1, shapes: ['leader', 'group'] },
 }
 const DEFAULT_PROFILE: Profile = { chance: 0.4, tier: 0, shapes: ['group'] }
 const BOSS_PROFILE: Profile = { chance: 1, tier: 2, shapes: ['leader', 'solo'] }
@@ -103,6 +142,7 @@ function rng(seed: number) {
 /** The cells things stand on that a creature should not: furniture and the like (what blocks, and anything on the object layer a cell or bigger). */
 export function occupiedCells(d: MapDoc): Set<number> {
   const out = new Set<number>()
+  for (let y = 0; y < d.rows; y++) for (let x = 0; x < d.cols; x++) if ('lpW'.includes(d.terrain[y]?.[x] ?? '.')) out.add(y * d.cols + x)
   for (const o of d.objects) {
     const layer = o.layer ?? catalogItem(o.kind)?.layer ?? 'object'
     if (layer !== 'object') continue
@@ -264,7 +304,13 @@ export function dungeonFoes(d: MapDoc, rooms: DungeonRoom[], kind: DungeonKind, 
   if (!cands.length) return { fights: [], notes: ['There are no creatures to place: add some to the world or download the library.'] }
   const rand = rng(o.seed)
   const k = DUNGEON_KINDS[kind]
-  const preset = o.preset || PRESET_FOR_DUNGEON[kind] || 'any'
+  let preset = o.preset || PRESET_FOR_DUNGEON[kind] || 'any'
+  // the kind of foe the dungeon suggests, when none of the creatures are of that kind: any creature will do
+  const own = PRESETS.find((p) => p.id === preset)
+  if (!o.preset && own && preset !== 'any' && !cands.some((c) => fits(own, c))) {
+    notes.push(`None of the creatures are ${own.name.toLowerCase()}, so the dungeon has any creatures.`)
+    preset = 'any'
+  }
   const diffs = difficulties(o.system)
   const fronts = roomFronts(d, rooms, kind)
   const occupied = occupiedCells(d)
@@ -282,8 +328,12 @@ export function dungeonFoes(d: MapDoc, rooms: DungeonRoom[], kind: DungeonKind, 
     let made: GenResult | null = null, difficulty = diffs[0].id
     for (let tier = Math.min(p.tier, diffs.length - 1); tier >= 0 && !made; tier--) {
       difficulty = diffs[tier].id
-      for (const shape of [...p.shapes, 'any' as Shape]) {
-        made = generateEncounter(cands, { levels: o.levels, difficulty, system: o.system, preset, shape, max, seed: Math.floor(rand() * 1e9) })
+      // the boss always has a fight: of any creatures when none of the dungeon's own kind fit
+      for (const pr of boss && !o.preset && preset !== 'any' ? [preset, 'any'] : [preset]) {
+        for (const shape of [...p.shapes, 'any' as Shape]) {
+          made = generateEncounter(cands, { levels: o.levels, difficulty, system: o.system, preset: pr, shape, max, seed: Math.floor(rand() * 1e9) })
+          if (made) break
+        }
         if (made) break
       }
     }

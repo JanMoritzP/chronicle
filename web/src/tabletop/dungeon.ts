@@ -26,7 +26,7 @@ interface Role {
   /** the material of its floor when floors match the rooms */
   floor?: string
   /** terrain painted in it: water in a pool, rubble where the ceiling came down, blood in a den */
-  terrain?: 'pool' | 'rubble' | 'cistern' | 'blood' | 'puddles'
+  terrain?: 'pool' | 'rubble' | 'cistern' | 'blood' | 'puddles' | 'lava' | 'pit' | 'web' | 'ice' | 'brush' | 'flooded'
   /** no light of its own */
   dark?: boolean
   /** the door into it */
@@ -69,6 +69,46 @@ const ROLES = {
   workshop: { name: 'Workshop', steps: [{ fn: 'workstation', place: 'wall', n: [1, 3], need: true }, { fn: 'shelf', place: 'wall', n: [1, 2] }, { fn: 'storage', place: 'cluster', n: [2, 4] }, { fn: 'table', place: 'centre', n: [0, 1] }, { fn: 'light-wall', place: 'wall', n: [1, 2] }] },
   menagerie: { name: 'Menagerie', dark: true, floor: 'd', steps: [{ fn: 'cage', place: 'wall', n: [2, 4], need: true, alt: 'restraint' }, { fn: 'remains', place: 'free', n: [1, 3] }, { fn: 'storage', place: 'cluster', n: [0, 2] }, { fn: 'gore', place: 'free', n: [0, 1] }, { fn: 'drain', place: 'free', n: [0, 1] }] },
   empty: { name: 'Empty room', dark: true, steps: [{ fn: 'debris', place: 'free', n: [0, 2] }, { fn: 'web', place: 'corner', n: [0, 2] }, { fn: 'remains', place: 'free', n: [0, 1] }] },
+  // ---- phase 6: more kinds of room ----
+  gatehouse: { name: 'Gatehouse', door: 'portcullis', steps: [{ fn: 'exit', place: 'corner', n: [1, 1], need: true, alt: 'hatch' }, { fn: 'weapons', place: 'wall', n: [1, 2] }, { fn: 'table', place: 'centre', n: [0, 1] }, { fn: 'seat', place: 'around', n: [0, 2] }, { fn: 'light-wall', place: 'wall', n: [1, 2] }, { fn: 'banner', place: 'wall', n: [0, 2] }] },
+  foyer: { name: 'Foyer', floor: 'm', steps: [{ fn: 'exit', place: 'corner', n: [1, 1], need: true, alt: 'hatch' }, { fn: 'runner', place: 'walkway', n: [1, 1] }, { fn: 'statue', place: 'flank', n: [0, 2] }, { fn: 'light-hang', place: 'centre', n: [0, 1] }, { fn: 'banner', place: 'wall', n: [1, 2] }, { fn: 'seat', place: 'wall', n: [0, 2], alt: 'bench' }] },
+  gallery: { name: 'Statue gallery', floor: 'h', steps: [{ fn: 'statue', place: 'rows', n: [3, 6], need: true }, { fn: 'column', place: 'pillars', n: [0, 1] }, { fn: 'runner', place: 'walkway', n: [0, 1] }, { fn: 'banner', place: 'wall', n: [1, 3] }, { fn: 'light-stand', place: 'corner', n: [0, 2] }] },
+  ballroom: { name: 'Ballroom', minArea: 36, floor: 'm', steps: [{ fn: 'light-hang', place: 'centre', n: [1, 2], need: true, alt: 'light-stand' }, { fn: 'column', place: 'pillars', n: [1, 1] }, { fn: 'seat', place: 'wall', n: [3, 6], alt: 'bench' }, { fn: 'banner', place: 'wall', n: [2, 4] }, { fn: 'rug', place: 'under', n: [0, 1] }] },
+  dining: { name: 'Dining room', floor: 'c', steps: [{ fn: 'long-table', place: 'centre', n: [1, 1], need: true, alt: 'table' }, { fn: 'seat', place: 'around', n: [4, 8] }, { fn: 'hearth', place: 'focus', n: [0, 1] }, { fn: 'light-hang', place: 'centre', n: [0, 1] }, { fn: 'cabinet', place: 'wall', n: [0, 2] }, { fn: 'rug', place: 'under', n: [0, 1] }] },
+  bedroom: { name: 'Bedchamber', floor: 'i', steps: [{ fn: 'bed', place: 'wall', n: [1, 1], need: true }, { fn: 'cabinet', place: 'wall', n: [1, 2] }, { fn: 'rug', place: 'under', n: [0, 1] }, { fn: 'desk', place: 'wall', n: [0, 1] }, { fn: 'seat', place: 'around', n: [0, 1] }, { fn: 'chest', place: 'wall', n: [0, 1] }, { fn: 'hearth', place: 'focus', n: [0, 1] }, { fn: 'candles', place: 'free', n: [0, 2] }] },
+  servants: { name: "Servants' quarters", floor: 'c', steps: [{ fn: 'bed', place: 'wall', n: [2, 4], need: true, alt: 'bedroll' }, { fn: 'cabinet', place: 'wall', n: [0, 1] }, { fn: 'table', place: 'centre', n: [0, 1] }, { fn: 'seat', place: 'around', n: [0, 2] }, { fn: 'storage', place: 'cluster', n: [0, 2] }] },
+  brewery: { name: 'Brewery', floor: 'c', steps: [{ fn: 'storage', place: 'cluster', n: [4, 8], need: true }, { fn: 'cooking', place: 'focus', n: [1, 2], alt: 'alchemy' }, { fn: 'workstation', place: 'wall', n: [0, 1] }, { fn: 'counter', place: 'wall', n: [0, 1] }, { fn: 'shelf', place: 'wall', n: [0, 2] }, { fn: 'light-wall', place: 'wall', n: [1, 1] }] },
+  mine: { name: 'Mine gallery', dark: true, floor: 'j', terrain: 'rubble', steps: [{ fn: 'rock', place: 'free', n: [2, 4], need: true }, { fn: 'cart', place: 'free', n: [0, 1] }, { fn: 'debris', place: 'free', n: [1, 2] }, { fn: 'storage', place: 'cluster', n: [0, 2] }, { fn: 'light-wall', place: 'wall', n: [0, 2] }, { fn: 'crystal', place: 'free', n: [0, 1] }] },
+  depot: { name: 'Ore depot', floor: 'd', steps: [{ fn: 'cart', place: 'free', n: [1, 2], need: true, alt: 'storage' }, { fn: 'storage', place: 'cluster', n: [2, 5] }, { fn: 'rock', place: 'free', n: [1, 3] }, { fn: 'workstation', place: 'wall', n: [0, 1] }, { fn: 'light-stand', place: 'corner', n: [1, 1] }] },
+  shaft: { name: 'Mine shaft', dark: true, floor: 'j', terrain: 'pit', steps: [{ fn: 'exit', place: 'corner', n: [1, 1], need: true, alt: 'hatch' }, { fn: 'rock', place: 'free', n: [1, 2] }, { fn: 'storage', place: 'cluster', n: [0, 2] }, { fn: 'light-stand', place: 'corner', n: [0, 1] }] },
+  yard: { name: 'Exercise yard', floor: 'g', steps: [{ fn: 'drain', place: 'centre', n: [1, 1], need: true, alt: 'debris' }, { fn: 'restraint', place: 'wall', n: [0, 2] }, { fn: 'bench', place: 'wall', n: [0, 2] }, { fn: 'puddle', place: 'free', n: [0, 2] }] },
+  warden: { name: "Warden's office", floor: 'c', steps: [{ fn: 'desk', place: 'focus', n: [1, 1], need: true, alt: 'table' }, { fn: 'seat', place: 'around', n: [1, 2] }, { fn: 'cabinet', place: 'wall', n: [1, 2] }, { fn: 'chest', place: 'wall', n: [0, 1] }, { fn: 'weapons', place: 'wall', n: [0, 1] }, { fn: 'light-wall', place: 'wall', n: [1, 1] }] },
+  mess: { name: 'Mess hall', minArea: 24, floor: 'c', steps: [{ fn: 'long-table', place: 'centre', n: [1, 2], need: true, alt: 'table' }, { fn: 'bench', place: 'around', n: [2, 6], alt: 'seat' }, { fn: 'counter', place: 'wall', n: [0, 1] }, { fn: 'cooking', place: 'free', n: [0, 1] }, { fn: 'storage', place: 'cluster', n: [1, 2] }, { fn: 'light-wall', place: 'wall', n: [1, 2] }] },
+  antechamber: { name: 'Antechamber', floor: 'h', door: 'door', steps: [{ fn: 'statue', place: 'flank', n: [2, 2], need: true }, { fn: 'light-stand', place: 'corner', n: [1, 2] }, { fn: 'runner', place: 'walkway', n: [0, 1] }, { fn: 'column', place: 'pillars', n: [0, 1] }, { fn: 'remains', place: 'free', n: [0, 1] }] },
+  burial: { name: 'Burial chamber', dark: true, floor: 'h', door: 'door', steps: [{ fn: 'tomb', place: 'focus', n: [1, 1], need: true }, { fn: 'statue', place: 'flank', n: [0, 2] }, { fn: 'hoard', place: 'free', n: [1, 3] }, { fn: 'candles', place: 'corner', n: [0, 2] }, { fn: 'chest', place: 'wall', n: [0, 2] }, { fn: 'web', place: 'corner', n: [0, 2] }] },
+  offerings: { name: 'Hall of offerings', floor: 'h', steps: [{ fn: 'altar', place: 'focus', n: [1, 1], need: true }, { fn: 'hoard', place: 'free', n: [1, 3] }, { fn: 'candles', place: 'flank', n: [1, 2], alt: 'light-stand' }, { fn: 'statue', place: 'corner', n: [0, 2] }, { fn: 'chest', place: 'wall', n: [0, 1] }] },
+  traphall: { name: 'Trapped hall', dark: true, terrain: 'pit', steps: [{ fn: 'column', place: 'pillars', n: [1, 1], need: true, alt: 'statue' }, { fn: 'statue', place: 'wall', n: [0, 2] }, { fn: 'remains', place: 'free', n: [1, 3] }, { fn: 'debris', place: 'free', n: [0, 2] }, { fn: 'web', place: 'corner', n: [0, 2] }] },
+  observatory: { name: 'Observatory', floor: 'h', steps: [{ fn: 'crystal', place: 'centre', n: [1, 1], need: true, alt: 'ritual' }, { fn: 'desk', place: 'wall', n: [1, 1] }, { fn: 'lectern', place: 'free', n: [0, 1] }, { fn: 'bookcase', place: 'wall', n: [1, 2] }, { fn: 'candles', place: 'free', n: [0, 2] }, { fn: 'rug', place: 'under', n: [0, 1] }] },
+  scriptorium: { name: 'Scriptorium', floor: 'c', steps: [{ fn: 'desk', place: 'rows', n: [2, 4], need: true, alt: 'table' }, { fn: 'seat', place: 'around', n: [1, 3] }, { fn: 'bookcase', place: 'wall', n: [1, 3] }, { fn: 'lectern', place: 'focus', n: [0, 1] }, { fn: 'candles', place: 'free', n: [1, 2] }] },
+  dock: { name: 'Hidden dock', dark: true, floor: 'c', terrain: 'pool', steps: [{ fn: 'storage', place: 'cluster', n: [3, 6], need: true }, { fn: 'cart', place: 'free', n: [0, 1] }, { fn: 'chest', place: 'wall', n: [0, 1] }, { fn: 'light-stand', place: 'corner', n: [1, 1] }, { fn: 'restraint', place: 'wall', n: [0, 1] }] },
+  hoardroom: { name: 'Hoard chamber', minArea: 30, dark: true, floor: 'j', steps: [{ fn: 'hoard', place: 'free', n: [4, 9], need: true }, { fn: 'chest', place: 'free', n: [1, 3] }, { fn: 'remains', place: 'free', n: [1, 3] }, { fn: 'statue', place: 'corner', n: [0, 1] }, { fn: 'rock', place: 'free', n: [0, 2] }] },
+  bonefield: { name: 'Field of bones', dark: true, floor: 'd', terrain: 'blood', steps: [{ fn: 'remains', place: 'free', n: [5, 10], need: true }, { fn: 'rock', place: 'free', n: [0, 2] }, { fn: 'gore', place: 'free', n: [0, 2] }, { fn: 'debris', place: 'free', n: [0, 2] }] },
+  lavacave: { name: 'Lava cave', floor: 'j', terrain: 'lava', steps: [{ fn: 'rock', place: 'free', n: [2, 4], need: true }, { fn: 'crystal', place: 'free', n: [0, 2] }, { fn: 'remains', place: 'free', n: [0, 1] }, { fn: 'debris', place: 'free', n: [0, 2] }] },
+  webhall: { name: 'Webbed hall', dark: true, terrain: 'web', steps: [{ fn: 'web', place: 'corner', n: [3, 6], need: true }, { fn: 'remains', place: 'free', n: [1, 3] }, { fn: 'restraint', place: 'free', n: [0, 2] }, { fn: 'debris', place: 'free', n: [0, 1] }] },
+  slavepens: { name: 'Slave pens', dark: true, floor: 'd', steps: [{ fn: 'cage', place: 'wall', n: [2, 4], need: true, alt: 'restraint' }, { fn: 'restraint', place: 'wall', n: [1, 3] }, { fn: 'bedroll', place: 'free', n: [0, 3] }, { fn: 'drain', place: 'free', n: [0, 1] }, { fn: 'remains', place: 'free', n: [0, 2] }] },
+  midden: { name: 'Midden', dark: true, floor: 'd', terrain: 'rubble', steps: [{ fn: 'debris', place: 'free', n: [3, 6], need: true }, { fn: 'remains', place: 'free', n: [1, 3] }, { fn: 'storage', place: 'cluster', n: [0, 2] }, { fn: 'gore', place: 'free', n: [0, 1] }, { fn: 'puddle', place: 'free', n: [0, 1] }] },
+  court: { name: 'Overgrown court', floor: 'l', terrain: 'brush', steps: [{ fn: 'statue', place: 'centre', n: [0, 1], alt: 'water-feature' }, { fn: 'tree', place: 'corner', n: [0, 2] }, { fn: 'rock', place: 'free', n: [1, 2] }, { fn: 'vegetation', place: 'free', n: [3, 6], need: true }, { fn: 'debris', place: 'free', n: [1, 2] }] },
+  greathall: { name: 'Great hall', minArea: 40, floor: 'c', steps: [{ fn: 'long-table', place: 'centre', n: [1, 2], need: true, alt: 'table' }, { fn: 'bench', place: 'around', n: [4, 8], alt: 'seat' }, { fn: 'hearth', place: 'focus', n: [1, 1], alt: 'fire' }, { fn: 'column', place: 'pillars', n: [1, 1] }, { fn: 'banner', place: 'wall', n: [2, 4] }, { fn: 'light-wall', place: 'wall', n: [2, 4] }] },
+  kennel: { name: 'Kennels', dark: true, floor: 'd', steps: [{ fn: 'cage', place: 'wall', n: [2, 4], need: true, alt: 'restraint' }, { fn: 'hay', place: 'free', n: [1, 2] }, { fn: 'trough', place: 'wall', n: [0, 1] }, { fn: 'remains', place: 'free', n: [1, 2] }] },
+  frozenhall: { name: 'Frozen hall', dark: true, floor: 'k', terrain: 'ice', steps: [{ fn: 'statue', place: 'free', n: [1, 3], need: true, alt: 'rock' }, { fn: 'crystal', place: 'free', n: [1, 3] }, { fn: 'remains', place: 'free', n: [0, 2] }, { fn: 'rock', place: 'free', n: [0, 2] }] },
+  flooded: { name: 'Flooded chamber', dark: true, terrain: 'flooded', steps: [{ fn: 'debris', place: 'free', n: [1, 3], need: true }, { fn: 'column', place: 'pillars', n: [0, 1] }, { fn: 'statue', place: 'corner', n: [0, 1] }, { fn: 'remains', place: 'free', n: [0, 1] }] },
+  broodpool: { name: 'Brine pool', minArea: 24, dark: true, floor: 'l', terrain: 'pool', steps: [{ fn: 'crystal', place: 'ring', n: [3, 5], need: true, alt: 'candles' }, { fn: 'remains', place: 'free', n: [1, 3] }, { fn: 'restraint', place: 'wall', n: [0, 2] }, { fn: 'fungus', place: 'free', n: [0, 2] }] },
+  elemforge: { name: 'Elemental forge', terrain: 'lava', steps: [{ fn: 'smithy', place: 'focus', n: [1, 2], need: true }, { fn: 'fire', place: 'free', n: [1, 2] }, { fn: 'workstation', place: 'wall', n: [1, 2] }, { fn: 'crystal', place: 'free', n: [0, 2] }, { fn: 'storage', place: 'cluster', n: [0, 2] }] },
+  stable: { name: 'Stables', floor: 'd', steps: [{ fn: 'hay', place: 'free', n: [2, 4], need: true }, { fn: 'trough', place: 'wall', n: [1, 2] }, { fn: 'cart', place: 'free', n: [0, 1] }, { fn: 'storage', place: 'cluster', n: [0, 2] }, { fn: 'light-wall', place: 'wall', n: [0, 1] }] },
+  trophy: { name: 'Trophy hall', floor: 'c', steps: [{ fn: 'weapons', place: 'wall', n: [2, 4], need: true }, { fn: 'banner', place: 'wall', n: [1, 3] }, { fn: 'statue', place: 'corner', n: [0, 2] }, { fn: 'remains', place: 'wall', n: [1, 2] }, { fn: 'rug', place: 'under', n: [0, 1] }, { fn: 'light-stand', place: 'flank', n: [0, 2] }] },
+  baths: { name: 'Baths', floor: 'b', terrain: 'pool', steps: [{ fn: 'column', place: 'pillars', n: [0, 1] }, { fn: 'bench', place: 'wall', n: [1, 3], need: true, alt: 'seat' }, { fn: 'statue', place: 'corner', n: [0, 2] }, { fn: 'light-stand', place: 'corner', n: [1, 2] }] },
+  garden: { name: 'Indoor garden', floor: 'e', steps: [{ fn: 'water-feature', place: 'centre', n: [0, 1] }, { fn: 'tree', place: 'corner', n: [0, 2] }, { fn: 'bench', place: 'wall', n: [0, 2] }, { fn: 'statue', place: 'wall', n: [0, 1] }, { fn: 'vegetation', place: 'free', n: [3, 6], need: true }] },
+  warroom: { name: 'War room', floor: 'c', steps: [{ fn: 'table', place: 'centre', n: [1, 1], need: true }, { fn: 'seat', place: 'around', n: [2, 6] }, { fn: 'banner', place: 'wall', n: [1, 3] }, { fn: 'desk', place: 'wall', n: [0, 1] }, { fn: 'weapons', place: 'wall', n: [0, 1] }, { fn: 'light-hang', place: 'centre', n: [0, 1] }] },
 } satisfies Record<string, Role>
 export type RoleId = keyof typeof ROLES
 export const roleName = (r: RoleId) => ROLES[r].name
@@ -110,6 +150,45 @@ const ROOM_WORDS: Record<RoleId, [string, string]> = {
   workshop: ['craft, tools, carpenter, artisan, engineer', 'workbenches, shelves, crates'],
   menagerie: ['zoo, kennel, beasts, animals, pens', 'cages, bones'],
   empty: ['abandoned, nothing, bare', 'little or nothing'],
+  gatehouse: ['gate, portcullis, entry, barbican, way in', 'a portcullis, weapon racks, a table for the guards'],
+  foyer: ['entry hall, vestibule, lobby, way in, palace', 'a carpet runner, statues, a chandelier'],
+  gallery: ['statues, sculpture, hall of heroes, museum', 'statues in rows, banners, pillars'],
+  ballroom: ['dance, party, palace, grand hall, court', 'chandeliers, pillars, seats along the walls'],
+  dining: ['dinner, banquet, meal, eat, noble', 'a long table with chairs, a fireplace'],
+  bedroom: ['bedchamber, noble, lord, lady, sleep, suite', 'a fine bed, wardrobes, a rug'],
+  servants: ['staff, maids, servants, workers, dorm', 'plain beds, a table'],
+  brewery: ['beer, ale, brew, distillery, barrels, dwarf', 'barrels, vats, a counter'],
+  mine: ['mining, ore, tunnel, dig, quarry, dwarf', 'rocks, rubble, a mine cart'],
+  depot: ['ore, carts, mine, loading, store', 'mine carts, crates and ore'],
+  shaft: ['mine shaft, pit, well, lift, ladder, down', 'a deep pit with a ladder'],
+  yard: ['courtyard, prison, exercise, open', 'a drain, chains on the walls'],
+  warden: ['jailer, office, prison, captain, keys', 'a desk, cabinets, a chest'],
+  mess: ['canteen, refectory, soldiers, eat, prison', 'long tables with benches, a counter'],
+  antechamber: ['tomb, entry, waiting, guardians, pyramid', 'two guardian statues, braziers'],
+  burial: ['sarcophagus, king, pharaoh, tomb, grave, pyramid', 'a great sarcophagus, treasure'],
+  offerings: ['gifts, tribute, treasure, altar, tomb', 'an altar heaped with offerings'],
+  traphall: ['traps, gauntlet, pit, danger, corridor', 'pillars, bones of those who failed, a pit'],
+  observatory: ['stars, astronomy, tower, telescope, wizard', 'a great crystal, desks and books'],
+  scriptorium: ['writing, scribes, monks, copying, books', 'desks in rows, bookcases'],
+  dock: ['harbour, boats, smugglers, pier, sea, water', 'water, crates and barrels'],
+  hoardroom: ['dragon, treasure, gold, hoard, lair', 'mountains of coins and gems'],
+  bonefield: ['bones, carcasses, feeding, dragon, beast', 'bones everywhere, blood'],
+  lavacave: ['lava, magma, fire, volcano, heat', 'a lava flow, rocks'],
+  webhall: ['spiders, webs, cocoons, drider, nest', 'webs everywhere, cocooned bones'],
+  slavepens: ['slaves, captives, pens, prisoners, cells', 'cages and chains'],
+  midden: ['rubbish, refuse, junk, dump, filth', 'heaps of rubbish and bones'],
+  court: ['courtyard, overgrown, ruins, plants, garden, open', 'undergrowth, trees, a broken statue'],
+  greathall: ['mead hall, giants, dwarves, feast, chief, jarl', 'long tables, a great hearth, pillars'],
+  kennel: ['dogs, wolves, beasts, hounds, pens', 'cages, hay and a trough'],
+  frozenhall: ['ice, frozen, cold, frost, statues', 'ice underfoot, frozen statues, crystals'],
+  flooded: ['water, flood, sunken, drowned, swamp', 'water everywhere, rubble'],
+  broodpool: ['brine, pool, brain, aberration, hive, spawning', 'a pool ringed with crystals'],
+  elemforge: ['fire, forge, lava, elemental, giant, smith', 'forges over a lava channel'],
+  stable: ['horses, stalls, mounts, hay, barn', 'hay, troughs, a cart'],
+  trophy: ['trophies, hunt, heads, weapons, victory', 'weapons and banners on the walls'],
+  baths: ['bathhouse, pool, water, spa, roman', 'a pool, benches, pillars'],
+  garden: ['plants, greenhouse, flowers, conservatory, trees', 'plants, trees and a fountain'],
+  warroom: ['strategy, maps, council, generals, planning', 'a table with chairs, banners'],
 }
 
 /** Every kind of room, for choosing the rooms a dungeon must have. */
@@ -127,32 +206,74 @@ export function searchRooms(q: string) {
   return ROOM_TYPES.filter((r) => words.every((w) => `${r.name} ${r.words} ${r.hint}`.toLowerCase().includes(w)))
 }
 
+/** How the rooms lie: scattered and joined by corridors; round a great room in the middle; one after another like beads on a string; in rows
+ * and columns along straight passages; or mirrored either side of a middle line, the way palaces and royal tombs are built. */
+export type Layout = 'scatter' | 'hub' | 'chain' | 'grid' | 'mirror'
+export const LAYOUTS: Record<Layout, string> = {
+  scatter: 'Rooms scattered and joined by corridors', hub: 'Rooms round a great room in the middle', chain: 'Rooms one after another, deeper and deeper',
+  grid: 'Rooms in rows along straight passages', mirror: 'Rooms mirrored either side of a middle line',
+}
+
 interface Kind {
   name: string
+  /** what it is like, for choosing it */
+  hint: string
   /** the look it is drawn in when the map's own look is an outdoor one */
   theme: ThemeId
   entrance: RoleId; boss: RoleId; bossName?: string; vault: RoleId
+  /** the rooms the rest are drawn from by chance, and how often */
   pool: Partial<Record<RoleId, number>>
   shape?: 'cave'
   /** how the doors are: caves have none */
   doors?: 'none'
+  layout?: Layout
+  /** the great room in the middle of a hub */
+  hub?: RoleId
+  /** how many rooms are round (0 to 1) */
+  round?: number
+  /** bigger rooms (above 1) or smaller ones (below 1) */
+  big?: number
+  /** corridors two cells wide */
+  wide?: boolean
+  /** how many rooms it has by default, from and to */
+  rooms: [number, number]
+  /** rooms of its own it has by default, each from and to */
+  musts?: Partial<Record<RoleId, [number, number]>>
+  /** how many corridors make loops by default */
+  loops?: number
 }
 
 export const DUNGEON_KINDS = {
-  classic: { name: 'Classic dungeon', theme: 'stone', entrance: 'entrance', boss: 'throne', vault: 'treasury', pool: { guard: 3, barracks: 2, storeroom: 3, armory: 2, prison: 2, shrine: 1, kitchen: 1, library: 1, torture: 1, quarters: 1, collapsed: 1, empty: 1 } },
-  fortress: { name: 'Fortress or keep', theme: 'castle', entrance: 'entrance', boss: 'throne', vault: 'treasury', pool: { guard: 3, barracks: 3, armory: 2, kitchen: 1, hall: 2, forge: 1, storeroom: 2, prison: 1, quarters: 1, shrine: 1 } },
-  crypt: { name: 'Crypt', theme: 'crypt', entrance: 'entrance', boss: 'tomb', bossName: 'Great tomb', vault: 'treasury', pool: { tomb: 4, ossuary: 2, shrine: 2, collapsed: 1, empty: 1, storeroom: 1, summoning: 1 } },
-  temple: { name: 'Temple', theme: 'temple', entrance: 'entrance', boss: 'temple', vault: 'treasury', pool: { shrine: 3, quarters: 2, library: 2, kitchen: 1, storeroom: 1, summoning: 1, tomb: 1, hall: 1 } },
-  wizard: { name: "Wizard's lair", theme: 'stone', entrance: 'entrance', boss: 'summoning', bossName: 'Ritual chamber', vault: 'treasury', pool: { library: 3, laboratory: 3, quarters: 1, storeroom: 2, guard: 1, prison: 1, shrine: 1 } },
-  bandit: { name: 'Bandit hideout', theme: 'wood', entrance: 'entrance', boss: 'quarters', bossName: "Leader's quarters", vault: 'loot', pool: { common: 3, sleeping: 3, storeroom: 2, prison: 1, kitchen: 1, guard: 1 } },
-  cave: { name: 'Cave lair', theme: 'cave', entrance: 'cavern', boss: 'den', bossName: "The beast's lair", vault: 'loot', shape: 'cave', doors: 'none', pool: { cavern: 4, grove: 2, pool: 2, den: 1, collapsed: 1, ossuary: 1 } },
-  sewer: { name: 'Sewers', theme: 'sewer', entrance: 'entrance', boss: 'smuggler', bossName: "Smugglers' hold", vault: 'loot', pool: { cistern: 3, storeroom: 1, smuggler: 1, collapsed: 2, den: 1, empty: 2, pool: 1 } },
+  classic: { name: 'Classic dungeon', hint: 'guard rooms, cells and storerooms round a throne room', theme: 'stone', entrance: 'entrance', boss: 'throne', vault: 'treasury', rooms: [6, 10], musts: { guard: [1, 2] }, pool: { guard: 3, barracks: 2, storeroom: 3, armory: 2, prison: 2, shrine: 1, kitchen: 1, library: 1, torture: 1, quarters: 1, collapsed: 1, empty: 1, warroom: 1, trophy: 1 } },
+  fortress: { name: 'Fortress or keep', hint: 'a gatehouse, barracks and a great hall, wide passages', theme: 'castle', entrance: 'gatehouse', boss: 'throne', vault: 'treasury', wide: true, rooms: [8, 12], musts: { barracks: [1, 2], guard: [1, 2] }, pool: { guard: 3, barracks: 3, armory: 2, kitchen: 1, hall: 2, forge: 1, storeroom: 2, prison: 1, quarters: 1, shrine: 1, stable: 1, warroom: 1, mess: 1 } },
+  crypt: { name: 'Crypt', hint: 'tombs one after another, deeper and deeper', theme: 'crypt', layout: 'chain', entrance: 'entrance', boss: 'tomb', bossName: 'Great tomb', vault: 'treasury', loops: 0.15, rooms: [5, 9], musts: { tomb: [2, 3] }, pool: { tomb: 4, ossuary: 2, shrine: 2, collapsed: 1, empty: 1, storeroom: 1, summoning: 1, traphall: 1, webhall: 1 } },
+  temple: { name: 'Temple', hint: 'built in mirror image round the temple itself', theme: 'temple', layout: 'mirror', round: 0.25, entrance: 'entrance', boss: 'temple', vault: 'treasury', rooms: [5, 9], musts: { shrine: [1, 2] }, pool: { shrine: 3, quarters: 2, library: 2, kitchen: 1, storeroom: 1, summoning: 1, tomb: 1, hall: 1, scriptorium: 1, garden: 1, gallery: 1 } },
+  wizard: { name: "Wizard's lair", hint: 'libraries and laboratories round a ritual chamber', theme: 'stone', entrance: 'entrance', boss: 'summoning', bossName: 'Ritual chamber', vault: 'treasury', rooms: [5, 8], musts: { laboratory: [1, 2], library: [1, 1] }, pool: { library: 3, laboratory: 3, quarters: 1, storeroom: 2, guard: 1, prison: 1, shrine: 1, study: 1, menagerie: 1 } },
+  bandit: { name: 'Bandit hideout', hint: 'a common room, bunks and the loot', theme: 'wood', entrance: 'entrance', boss: 'quarters', bossName: "Leader's quarters", vault: 'loot', rooms: [5, 8], musts: { sleeping: [1, 2] }, pool: { common: 3, sleeping: 3, storeroom: 2, prison: 1, kitchen: 1, guard: 1, stable: 1 } },
+  cave: { name: 'Cave lair', hint: 'natural caverns with a pool, no doors', theme: 'cave', entrance: 'cavern', boss: 'den', bossName: "The beast's lair", vault: 'loot', shape: 'cave', doors: 'none', rooms: [5, 8], musts: { cavern: [2, 3], pool: [1, 1] }, pool: { cavern: 4, grove: 2, pool: 2, den: 1, collapsed: 1, ossuary: 1, bonefield: 1 } },
+  sewer: { name: 'Sewers', hint: 'cisterns along straight tunnels in a grid', theme: 'sewer', layout: 'grid', entrance: 'entrance', boss: 'smuggler', bossName: "Smugglers' hold", vault: 'loot', rooms: [6, 10], musts: { cistern: [2, 3] }, pool: { cistern: 3, storeroom: 1, smuggler: 1, collapsed: 2, den: 1, empty: 2, pool: 1, flooded: 1, midden: 1 } },
+  // ---- phase 6: more kinds ----
+  dwarven: { name: 'Dwarven hold', hint: 'halls round a great hall, forges and a brewery, wide passages', theme: 'castle', layout: 'hub', hub: 'greathall', wide: true, big: 1.1, entrance: 'gatehouse', boss: 'throne', bossName: "The thane's throne", vault: 'treasury', rooms: [8, 12], musts: { forge: [1, 2], brewery: [1, 1] }, pool: { forge: 2, brewery: 1, mine: 1, armory: 2, barracks: 2, storeroom: 2, shrine: 1, kitchen: 1, trophy: 1, depot: 1 } },
+  mine: { name: 'Mine', hint: 'tunnels deeper and deeper into the rock, ore carts and a shaft', theme: 'cave', layout: 'chain', shape: 'cave', doors: 'none', big: 0.85, loops: 0.15, entrance: 'shaft', boss: 'den', bossName: 'What woke in the deep', vault: 'depot', rooms: [6, 10], musts: { mine: [2, 4] }, pool: { mine: 4, depot: 1, collapsed: 2, cavern: 1, storeroom: 1, warden: 1, lavacave: 1 } },
+  prison: { name: 'Prison', hint: 'cell blocks in rows along straight passages', theme: 'stone', layout: 'grid', entrance: 'gatehouse', boss: 'warden', bossName: "Warden's office", vault: 'treasury', rooms: [8, 12], musts: { prison: [2, 4], guard: [1, 2] }, pool: { prison: 4, guard: 2, torture: 1, mess: 1, yard: 1, kitchen: 1, storeroom: 1, kennel: 1 } },
+  palace: { name: 'Palace or manor', hint: 'built in mirror image: a foyer, a ballroom, bedchambers', theme: 'castle', layout: 'mirror', wide: true, entrance: 'foyer', boss: 'throne', vault: 'treasury', rooms: [8, 12], musts: { bedroom: [1, 2], dining: [1, 1] }, pool: { ballroom: 1, dining: 1, bedroom: 2, study: 1, library: 1, gallery: 1, kitchen: 1, servants: 1, garden: 1, baths: 1, warroom: 1 } },
+  royaltomb: { name: 'Royal tomb', hint: 'a pyramid in mirror image: traps, offerings, the king at the heart', theme: 'temple', layout: 'mirror', entrance: 'antechamber', boss: 'burial', bossName: 'Burial chamber of the king', vault: 'offerings', loops: 0.1, rooms: [6, 10], musts: { traphall: [1, 2] }, pool: { traphall: 2, tomb: 2, ossuary: 1, gallery: 1, shrine: 1, offerings: 1, webhall: 1 } },
+  tower: { name: "Mage's tower", hint: 'round rooms round a scriptorium: an observatory, laboratories', theme: 'stone', layout: 'hub', hub: 'scriptorium', round: 0.85, entrance: 'entrance', boss: 'observatory', bossName: "The archmage's observatory", vault: 'treasury', rooms: [6, 9], musts: { laboratory: [1, 2], library: [1, 1] }, pool: { library: 2, laboratory: 2, study: 1, menagerie: 1, summoning: 1, bedroom: 1, storeroom: 1, garden: 1 } },
+  smugglers: { name: "Smugglers' cove", hint: 'sea caves with a hidden dock, contraband everywhere', theme: 'cave', shape: 'cave', doors: 'none', entrance: 'cavern', boss: 'smuggler', bossName: "The captain's den", vault: 'loot', rooms: [5, 8], musts: { dock: [1, 1] }, pool: { dock: 1, storeroom: 2, sleeping: 1, common: 1, cavern: 2, pool: 1, flooded: 1 } },
+  dragon: { name: "Dragon's lair", hint: 'a few huge caverns, bones, lava and the hoard', theme: 'cave', shape: 'cave', doors: 'none', big: 1.5, loops: 0.2, entrance: 'cavern', boss: 'hoardroom', bossName: "The dragon's hoard", vault: 'loot', rooms: [3, 5], musts: { bonefield: [1, 1] }, pool: { bonefield: 2, lavacave: 1, cavern: 2, pool: 1, collapsed: 1 } },
+  warren: { name: 'Goblin warren', hint: 'many small holes joined every which way', theme: 'cave', shape: 'cave', doors: 'none', big: 0.7, loops: 0.6, entrance: 'cavern', boss: 'den', bossName: "The chief's hole", vault: 'loot', rooms: [8, 14], musts: { sleeping: [2, 3] }, pool: { sleeping: 3, midden: 2, kennel: 1, kitchen: 1, common: 1, slavepens: 1, cavern: 1, storeroom: 1 } },
+  ruins: { name: 'Ancient ruins', hint: 'overgrown courts and fallen rooms, half open to the sky', theme: 'stone', round: 0.2, entrance: 'court', boss: 'temple', bossName: 'The ruined sanctuary', vault: 'treasury', rooms: [6, 10], musts: { collapsed: [2, 3], court: [1, 2] }, pool: { court: 2, collapsed: 3, gallery: 1, shrine: 1, empty: 2, library: 1, garden: 1, webhall: 1 } },
+  frost: { name: "Frost giant's hall", hint: 'huge icy halls round a mead hall, kennels and trophies', theme: 'ice', layout: 'hub', hub: 'greathall', wide: true, big: 1.3, entrance: 'entrance', boss: 'throne', bossName: "The jarl's throne", vault: 'treasury', rooms: [5, 8], musts: { frozenhall: [1, 2] }, pool: { frozenhall: 2, kennel: 1, armory: 1, trophy: 1, storeroom: 1, kitchen: 1, barracks: 1 } },
+  sunken: { name: 'Sunken temple', hint: 'a flooded temple in mirror image, the altar drowned', theme: 'temple', layout: 'mirror', entrance: 'entrance', boss: 'temple', bossName: 'The drowned altar', vault: 'treasury', rooms: [5, 9], musts: { flooded: [2, 3] }, pool: { flooded: 3, shrine: 2, gallery: 1, tomb: 1, baths: 1, collapsed: 1 } },
+  forge: { name: 'Fire forge', hint: 'forges over lava round an elemental forge', theme: 'stone', layout: 'hub', hub: 'elemforge', wide: true, entrance: 'gatehouse', boss: 'throne', bossName: 'Throne of the forge lord', vault: 'treasury', rooms: [6, 9], musts: { lavacave: [1, 2] }, pool: { lavacave: 2, forge: 2, armory: 1, storeroom: 1, barracks: 1, depot: 1 } },
+  hive: { name: 'Aberrant colony', hint: 'round chambers, slave pens and a brine pool', theme: 'stone', round: 0.6, entrance: 'entrance', boss: 'broodpool', vault: 'loot', rooms: [6, 9], musts: { slavepens: [1, 2] }, pool: { slavepens: 2, laboratory: 1, study: 1, cavern: 1, library: 1, webhall: 1, storeroom: 1 } },
 } satisfies Record<string, Kind>
 export type DungeonKind = keyof typeof DUNGEON_KINDS
 
 export interface DungeonOptions {
   seed: number
-  rooms: number
+  /** how many rooms: exactly, or from and to (the seed chooses) */
+  rooms: number | [number, number]
   kind: DungeonKind
   intensity: Intensity
   content: Record<ContentGroup, boolean>
@@ -163,7 +284,7 @@ export interface DungeonOptions {
   loops: number
   theme: ThemeId
   /** rooms the dungeon must have, each exactly that many times (any kind of dungeon can have any room); 0 is never, except the entrance and the boss's room */
-  required?: { role: RoleId; count: number }[]
+  required?: RequiredRoom[]
   /** floors and walls from an asset pack, matched to the kind of dungeon (see packLooks.ts); without one the theme's own are drawn */
   look?: MapLook
 }
@@ -172,6 +293,43 @@ export const DEFAULT_CONTENT: Record<ContentGroup, boolean> = { furniture: true,
 
 export function defaultOptions(seed = 1): DungeonOptions {
   return { seed, rooms: 8, kind: 'classic', intensity: 'normal', content: { ...DEFAULT_CONTENT }, libraries: [BUILT_IN_LIBRARY], numbers: 'gm', loops: 0.3, theme: 'stone' }
+}
+
+/** A kind of dungeon the GM saved: the kind it is built on and the settings of the Dungeon tab (stored on the server, see routes/dungeonpresets.ts). */
+export interface DungeonPreset {
+  kind: string
+  rooms: [number, number]
+  loops: number
+  required: { role: string; min: number; max: number }[]
+  intensity?: string
+  content?: Record<string, boolean>
+  fights?: string
+  foePreset?: string
+}
+
+/** A built-in kind's own settings: its rooms from and to, the rooms of its own, its loops. */
+export function kindDefaults(kind: DungeonKind): { rooms: [number, number]; loops: number; required: { role: RoleId; min: number; max: number }[] } {
+  const k: Kind = DUNGEON_KINDS[kind]
+  return {
+    rooms: [...k.rooms],
+    loops: k.loops ?? 0.3,
+    required: Object.entries(k.musts ?? {}).map(([role, [min, max]]) => ({ role: role as RoleId, min, max })),
+  }
+}
+
+/** A room the dungeon must have: exactly `count` times, or from `min` to `max` times (the seed chooses). */
+export interface RequiredRoom { role: RoleId; count?: number; min?: number; max?: number }
+
+/** The number of rooms and of each room it must have, chosen from their ranges by the seed: the same seed, the same numbers. */
+export function resolveCounts(opts: Pick<DungeonOptions, 'seed' | 'rooms' | 'required'>) {
+  const pick = rng(opts.seed ^ 0x7a9e5)
+  const span = (a: number, b: number) => { const lo = Math.min(a, b), hi = Math.max(a, b); return lo + Math.floor(pick() * (hi - lo + 1)) }
+  const rooms = Array.isArray(opts.rooms) ? span(opts.rooms[0], opts.rooms[1]) : opts.rooms
+  const required = (opts.required ?? []).map((r) => {
+    const lo = r.min ?? r.count ?? 0, hi = r.max ?? r.count ?? lo
+    return { role: r.role, count: span(lo, hi) }
+  })
+  return { rooms, required }
 }
 
 export interface DungeonRoom {
@@ -211,26 +369,156 @@ export function rng(seed: number) {
 
 interface LRoom { x: number; y: number; w: number; h: number; cells: number[]; cx: number; cy: number }
 
-/** Rooms that keep two cells apart (so a wall and a corridor fit between), as many as asked for, smaller when they do not fit. */
-function placeRooms(rnd: () => number, cols: number, rows: number, n: number) {
-  const area = Math.max(1, (cols - 4) * (rows - 4))
-  let best: { x: number; y: number; w: number; h: number }[] = []
+type Box = { x: number; y: number; w: number; h: number }
+const apart = (a: Box, b: Box) => !(a.x < b.x + b.w + 2 && a.x + a.w + 2 > b.x && a.y < b.y + b.h + 2 && a.y + a.h + 2 > b.y)
+/** The usual size of a room for this many on this map. */
+const avgSize = (cols: number, rows: number, n: number, big: number) => Math.sqrt((Math.max(1, (cols - 4) * (rows - 4)) * 0.3) / n) * big
+
+/** Rooms that keep two cells apart (so a wall and a corridor fit between), as many as asked for, smaller when they do not fit. Rooms already
+ * placed (`pre`) stay where they are. */
+function placeRooms(rnd: () => number, cols: number, rows: number, n: number, big = 1, pre: Box[] = []) {
+  let best: Box[] = pre.slice()
   for (const scale of [1, 0.85, 0.72, 0.6, 0.5, 0.42, 0.36]) {
-    const avg = Math.sqrt((area * 0.3) / n) * scale
-    const lo = Math.max(3, Math.round(avg * 0.65)), hi = Math.min(16, Math.max(lo, Math.round(avg * 1.35)))
-    const out: typeof best = []
+    const avg = avgSize(cols, rows, n, big) * scale
+    const lo = Math.max(3, Math.round(avg * 0.65)), hi = Math.min(Math.round(16 * Math.max(1, big)), Math.max(lo, Math.round(avg * 1.35)))
+    const out: Box[] = pre.slice()
     for (let t = 0; t < n * 120 && out.length < n; t++) {
       const w = lo + Math.floor(rnd() * (hi - lo + 1))
       const h = Math.max(lo, Math.min(hi, Math.round(w * (0.6 + rnd() * 0.8))))
       if (w + 4 > cols || h + 4 > rows) continue
-      const x = 2 + Math.floor(rnd() * (cols - w - 3)), y = 2 + Math.floor(rnd() * (rows - h - 3))
-      if (out.some((o) => x < o.x + o.w + 2 && x + w + 2 > o.x && y < o.y + o.h + 2 && y + h + 2 > o.y)) continue
-      out.push({ x, y, w, h })
+      const b = { x: 2 + Math.floor(rnd() * (cols - w - 3)), y: 2 + Math.floor(rnd() * (rows - h - 3)), w, h }
+      if (out.some((o) => !apart(b, o))) continue
+      out.push(b)
     }
     if (out.length > best.length) best = out
     if (best.length >= n) break
   }
   return best
+}
+
+/** What a layout says beyond its boxes: which room is the way in, which the boss's, the great room of a hub, the corridors it prefers (a
+ * tree first, then loops), and rooms that mirror each other. */
+interface Plan { boxes: Box[]; entrance?: number; boss?: number; hub?: number; tree?: [number, number][]; loops?: [number, number][]; twin?: Map<number, number> }
+
+/** A great room in the middle and the rest round it. */
+function hubPlan(rnd: () => number, cols: number, rows: number, n: number, big: number): Plan {
+  const avg = avgSize(cols, rows, n, big)
+  const w = Math.max(6, Math.min(cols - 10, Math.round(avg * 1.8))), h = Math.max(5, Math.min(rows - 10, Math.round(w * (0.6 + rnd() * 0.25))))
+  if (w + 6 > cols || h + 6 > rows) return { boxes: placeRooms(rnd, cols, rows, n, big) }
+  const hub = { x: Math.round((cols - w) / 2 + (rnd() - 0.5) * cols * 0.08), y: Math.round((rows - h) / 2 + (rnd() - 0.5) * rows * 0.08), w, h }
+  hub.x = Math.max(2, Math.min(cols - w - 2, hub.x)); hub.y = Math.max(2, Math.min(rows - h - 2, hub.y))
+  return { boxes: placeRooms(rnd, cols, rows, n, big * 0.9, [hub]), hub: 0 }
+}
+
+/** Rooms one after another like beads on a string, now and then a branch; the first is the way in. */
+function chainPlan(rnd: () => number, cols: number, rows: number, n: number, big: number): Plan {
+  let best: Plan = { boxes: [] }
+  for (const scale of [1, 0.85, 0.72, 0.6, 0.5]) {
+    const avg = avgSize(cols, rows, n, big) * scale
+    const lo = Math.max(3, Math.round(avg * 0.6)), hi = Math.max(lo, Math.min(14, Math.round(avg * 1.2)))
+    const size = () => { const w = lo + Math.floor(rnd() * (hi - lo + 1)); return { w, h: Math.max(lo, Math.min(hi, Math.round(w * (0.6 + rnd() * 0.8)))) } }
+    const out: Box[] = [], tree: [number, number][] = []
+    // the first room near an edge, the string heading into the map
+    const s0 = size()
+    const side = Math.floor(rnd() * 4)
+    const first = side === 0 ? { x: 2 + Math.floor(rnd() * Math.max(1, cols - s0.w - 4)), y: 2, ...s0 } : side === 2 ? { x: 2 + Math.floor(rnd() * Math.max(1, cols - s0.w - 4)), y: rows - s0.h - 2, ...s0 }
+      : side === 3 ? { x: 2, y: 2 + Math.floor(rnd() * Math.max(1, rows - s0.h - 4)), ...s0 } : { x: cols - s0.w - 2, y: 2 + Math.floor(rnd() * Math.max(1, rows - s0.h - 4)), ...s0 }
+    if (first.x < 2 || first.y < 2 || first.x + first.w + 2 > cols || first.y + first.h + 2 > rows) continue
+    out.push(first)
+    let angle = Math.atan2(rows / 2 - (first.y + first.h / 2), cols / 2 - (first.x + first.w / 2))
+    let from = 0
+    for (let t = 0; t < n * 80 && out.length < n; t++) {
+      const prev = out[from], s = size()
+      const a = angle + (rnd() - 0.5) * 1.8
+      const d = Math.max(prev.w, prev.h) / 2 + Math.max(s.w, s.h) / 2 + 2 + rnd() * 3
+      const cx = prev.x + prev.w / 2 + Math.cos(a) * d, cy = prev.y + prev.h / 2 + Math.sin(a) * d
+      const b = { x: Math.round(cx - s.w / 2), y: Math.round(cy - s.h / 2), ...s }
+      const ok = b.x >= 2 && b.y >= 2 && b.x + b.w + 2 <= cols && b.y + b.h + 2 <= rows && out.every((o) => apart(b, o))
+      if (ok) { out.push(b); tree.push([from, out.length - 1]); from = out.length - 1; angle = a; continue }
+      // stuck: turn, and after a while go on from an earlier room (a branch)
+      if (t % 8 === 7) { angle += Math.PI / 2 * (rnd() < 0.5 ? 1 : -1); if (rnd() < 0.5) from = Math.floor(rnd() * out.length) }
+    }
+    // the boss at the far end of the string: the room the most rooms deep
+    const depth = [0]
+    for (const [a, b] of tree) depth[b] = depth[a] + 1
+    const far = depth.reduce((m, d, i) => (d >= depth[m] ? i : m), 0)
+    if (out.length > best.boxes.length) best = { boxes: out, tree, entrance: 0, boss: far > 0 ? far : undefined }
+    if (best.boxes.length >= n) break
+  }
+  // rooms that did not fit on the string go anywhere they fit
+  if (best.boxes.length < n) best.boxes = placeRooms(rnd, cols, rows, n, big, best.boxes)
+  return best
+}
+
+/** Rooms in rows and columns, one to a block, joined along straight passages. */
+function gridPlan(rnd: () => number, cols: number, rows: number, n: number, big: number): Plan {
+  for (let s = Math.max(7, Math.round(avgSize(cols, rows, n, big) + 3)); s >= 6; s--) {
+    const gx = Math.floor((cols - 2) / s), gy = Math.floor((rows - 2) / s)
+    if (gx * gy < n) continue
+    const ox = Math.floor((cols - gx * s) / 2), oy = Math.floor((rows - gy * s) / 2)
+    // a blob of blocks grown from one, so every block has a neighbour
+    const start = Math.floor(rnd() * gx * gy), chosen = [start], seen = new Set([start])
+    const tree: [number, number][] = []
+    const near = (k: number) => { const x = k % gx, y = Math.floor(k / gx); return [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]].filter(([a, b]) => a >= 0 && b >= 0 && a < gx && b < gy).map(([a, b]) => b * gx + a) }
+    while (chosen.length < n) {
+      const edge: [number, number][] = []
+      for (const k of chosen) for (const m of near(k)) if (!seen.has(m)) edge.push([k, m])
+      if (!edge.length) break
+      const [k, m] = edge[Math.floor(rnd() * edge.length)]
+      seen.add(m); chosen.push(m); tree.push([chosen.indexOf(k), chosen.length - 1])
+    }
+    if (chosen.length < n) continue
+    // every room a little smaller than its block and in its middle, so the passages between them run straight
+    const inner = s - 3
+    const boxes = chosen.map((k) => {
+      const w = Math.max(3, inner - Math.floor(rnd() * 3)), h = Math.max(3, inner - Math.floor(rnd() * 3))
+      const bx = ox + (k % gx) * s, by = oy + Math.floor(k / gx) * s
+      return { x: bx + 1 + Math.floor((s - 2 - w) / 2), y: by + 1 + Math.floor((s - 2 - h) / 2), w, h }
+    })
+    if (boxes.some((b) => b.x < 2 || b.y < 2 || b.x + b.w + 2 > cols || b.y + b.h + 2 > rows)) continue
+    const loops: [number, number][] = []
+    for (let i = 0; i < chosen.length; i++) for (const m of near(chosen[i])) { const j = chosen.indexOf(m); if (j > i && !tree.some(([a, b]) => (a === i && b === j) || (a === j && b === i))) loops.push([i, j]) }
+    return { boxes, tree, loops }
+  }
+  return { boxes: placeRooms(rnd, cols, rows, n, big) }
+}
+
+/** Rooms mirrored either side of a middle line: the way in at the bottom of the line, the boss's room at its top, pairs either side. */
+function mirrorPlan(rnd: () => number, cols: number, rows: number, n: number, big: number): Plan {
+  const axisCount = n >= 3 ? (n % 2 ? 3 : 2) : n
+  const pairs = (n - axisCount) / 2
+  for (const scale of [1, 0.85, 0.72, 0.6, 0.5, 0.42]) {
+    const avg = avgSize(cols, rows, n, big) * scale
+    const lo = Math.max(3, Math.round(avg * 0.65)), hi = Math.max(lo, Math.min(16, Math.round(avg * 1.3)))
+    // the middle line, from the bottom: the way in, (a middle room,) the boss's room; each as wide as keeps it centred exactly
+    const centred = (w: number) => (cols - w) % 2 ? w + 1 : w
+    const axis: Box[] = []
+    const heights = Array.from({ length: axisCount }, (_, i) => (i === axisCount - 1 ? Math.min(hi + 2, Math.round(hi * 1.15)) : lo + Math.floor(rnd() * (hi - lo + 1))))
+    const total = heights.reduce((a, b) => a + b, 0) + (axisCount - 1) * 3
+    if (total + 4 > rows) continue
+    let y = rows - 2 - Math.floor((rows - 4 - total) * (0.15 + rnd() * 0.2)) // a little up from the bottom
+    for (let i = 0; i < axisCount; i++) {
+      const h = heights[i], w = Math.min(cols - 8, centred(i === axisCount - 1 ? Math.round(hi * 1.3) : lo + Math.floor(rnd() * (hi - lo + 1))))
+      y -= h
+      axis.push({ x: (cols - w) / 2, y, w, h })
+      y -= 3
+    }
+    if (axis.some((b) => b.y < 2 || b.w < 3 || !Number.isInteger(b.x))) continue
+    // pairs on the left, mirrored to the right, never touching their twin or the middle line's rooms
+    const boxes: Box[] = [...axis], twin = new Map<number, number>()
+    for (let t = 0; t < pairs * 150 && (boxes.length - axisCount) / 2 < pairs; t++) {
+      const w = lo + Math.floor(rnd() * (hi - lo + 1)), h = Math.max(lo, Math.min(hi, Math.round(w * (0.6 + rnd() * 0.8))))
+      const x = 2 + Math.floor(rnd() * Math.max(1, cols / 2 - w - 3)), yy = 2 + Math.floor(rnd() * Math.max(1, rows - h - 3))
+      const b = { x, y: yy, w, h }, m = { x: cols - x - w, y: yy, w, h }
+      if (2 * x + 2 * w + 2 > cols || yy + h + 2 > rows || !apart(b, m) || boxes.some((o) => !apart(b, o) || !apart(m, o))) continue
+      boxes.push(b, m); twin.set(boxes.length - 2, boxes.length - 1); twin.set(boxes.length - 1, boxes.length - 2)
+    }
+    if ((boxes.length - axisCount) / 2 < pairs) continue
+    // the middle line is walked straight up
+    const tree: [number, number][] = axis.slice(1).map((_, i) => [i, i + 1])
+    return { boxes, entrance: 0, boss: axisCount - 1, tree, twin }
+  }
+  return { boxes: placeRooms(rnd, cols, rows, n, big) }
 }
 
 /** The cells of a room: a rectangle, an ellipse, or for caves an uneven blob that stays inside its box. */
@@ -279,14 +567,15 @@ class Heap {
 
 export function generateDungeon(cols: number, rows: number, opts: DungeonOptions): DungeonResult {
   const kind: Kind = DUNGEON_KINDS[opts.kind] ?? DUNGEON_KINDS.classic
+  const counts = resolveCounts(opts)
   const theme = THEMES[opts.theme]?.outdoor || !THEMES[opts.theme] ? kind.theme : opts.theme
   const N = cols * rows, notes: string[] = []
   // rooms asked for by kind: the entrance, the boss's room and the vault count towards them
   const required = new Map<RoleId, number>()
-  for (const r of opts.required ?? []) if (r.role in ROLES && r.count >= 0) required.set(r.role, Math.min(20, (required.get(r.role) ?? 0) + Math.round(r.count)))
-  const fixedRoles = [kind.entrance, kind.boss, kind.vault]
+  for (const r of counts.required) if (r.role in ROLES && r.count >= 0) required.set(r.role, Math.min(20, (required.get(r.role) ?? 0) + Math.round(r.count)))
+  const fixedRoles = [kind.entrance, kind.boss, kind.vault, ...(kind.layout === 'hub' && kind.hub ? [kind.hub] : [])]
   const extra = [...required].reduce((s, [r, c]) => s + Math.max(0, c - fixedRoles.filter((f) => f === r).length), 0)
-  const asked = Math.max(1, Math.min(40, Math.round(opts.rooms)))
+  const asked = Math.max(1, Math.min(40, Math.round(counts.rooms)))
   const want = Math.min(40, extra ? Math.max(asked, 3 + extra) : asked)
   if (want > asked) notes.push(`${want} rooms instead of ${asked}, to fit the rooms it must have.`)
   const cave = kind.shape === 'cave' || THEMES[theme].rough
@@ -296,10 +585,19 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
   // a layout, tried again from the same seed when a room did not fit or could not be reached
   const attempt = (k: number) => {
     const rnd = rng(opts.seed + k * 0x9e3779b9)
-    // rooms
-    const boxes = placeRooms(rnd, cols, rows, want)
-    const rooms: LRoom[] = boxes.map((b) => {
-      const shape = cave ? 'cave' : Math.min(b.w, b.h) >= 5 && rnd() < (opts.kind === 'temple' || opts.kind === 'crypt' ? 0.25 : 0.1) ? 'round' : 'rect'
+    // rooms, laid out the kind's way; twins of a mirrored layout take the same shape
+    const big = kind.big ?? 1
+    const plan: Plan = kind.layout === 'hub' ? hubPlan(rnd, cols, rows, want, big) : kind.layout === 'chain' ? chainPlan(rnd, cols, rows, want, big)
+      : kind.layout === 'grid' ? gridPlan(rnd, cols, rows, want, big) : kind.layout === 'mirror' ? mirrorPlan(rnd, cols, rows, want, big) : { boxes: placeRooms(rnd, cols, rows, want, big) }
+    const boxes = plan.boxes
+    const roundChance = kind.round ?? 0.1
+    const shapes: ('rect' | 'round' | 'cave')[] = []
+    boxes.forEach((b, i) => {
+      const t = plan.twin?.get(i)
+      shapes[i] = t !== undefined && t < i ? shapes[t] : cave ? 'cave' : Math.min(b.w, b.h) >= 5 && rnd() < roundChance ? 'round' : 'rect'
+    })
+    const rooms: LRoom[] = boxes.map((b, i) => {
+      const shape = shapes[i]
       let cells = roomCells(rnd, b, shape, cols)
       if (cells.length < 6) cells = roomCells(rnd, b, 'rect', cols)
       const cx = cells.reduce((s, c) => s + (c % cols) + 0.5, 0) / cells.length, cy = cells.reduce((s, c) => s + Math.floor(c / cols) + 0.5, 0) / cells.length
@@ -336,21 +634,28 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
       mouthDir[c] = dir; mouthCost[c] = open > 1 ? 4 : 0
     }
 
-    // which rooms to join: the shortest tree, and a few more for loops
+    // which rooms to join: the layout's own corridors first (a string, the blocks of a grid, the middle line), then the shortest tree (to a
+    // hub before anything else), and a few more for loops
     const dist = (a: LRoom, b: LRoom) => Math.hypot(a.cx - b.cx, a.cy - b.cy)
     const edges: [number, number, boolean][] = []
     if (rooms.length > 1) {
-      const inTree = new Set([0])
-      while (inTree.size < rooms.length) {
-        let best: [number, number] | null = null, bd = Infinity
-        for (const a of inTree) for (let b = 0; b < rooms.length; b++) if (!inTree.has(b)) { const d = dist(rooms[a], rooms[b]); if (d < bd) { bd = d; best = [a, b] } }
-        edges.push([best![0], best![1], false]); inTree.add(best![1])
-      }
+      const set = rooms.map((_, i) => i)
+      const top = (i: number): number => (set[i] === i ? i : (set[i] = top(set[i])))
+      const add = (a: number, b: number) => { if (a < rooms.length && b < rooms.length && top(a) !== top(b)) { set[top(a)] = top(b); edges.push([a, b, false]) } }
+      for (const [a, b] of plan.tree ?? []) add(a, b)
+      const weight = (a: number, b: number) => dist(rooms[a], rooms[b]) * (plan.hub !== undefined && (a === plan.hub || b === plan.hub) ? 0.6 : 1)
+      const pairs: [number, number, number][] = []
+      for (let a = 0; a < rooms.length; a++) for (let b = a + 1; b < rooms.length; b++) pairs.push([a, b, weight(a, b)])
+      pairs.sort((p, q) => p[2] - q[2])
+      for (const [a, b] of pairs) add(a, b)
       const has = (a: number, b: number) => edges.some(([p, q]) => (p === a && q === b) || (p === b && q === a))
       let extra = 0
-      for (let a = 0; a < rooms.length; a++) {
+      const cap = Math.ceil(rooms.length * opts.loops * 0.7)
+      if (plan.loops) {
+        for (const [a, b] of plan.loops) if (a < rooms.length && b < rooms.length && !has(a, b) && rnd() < opts.loops * 0.6 && extra < cap) { edges.push([a, b, true]); extra++ }
+      } else for (let a = 0; a < rooms.length; a++) {
         const near = rooms.map((_, b) => b).filter((b) => b !== a).sort((p, q) => dist(rooms[a], rooms[p]) - dist(rooms[a], rooms[q])).slice(0, 3)
-        for (const b of near) if (!has(a, b) && rnd() < opts.loops * 0.6 && extra < Math.ceil(rooms.length * opts.loops * 0.7)) { edges.push([a, b, true]); extra++ }
+        for (const b of near) if (!has(a, b) && rnd() < opts.loops * 0.6 && extra < cap) { edges.push([a, b, true]); extra++ }
       }
     }
 
@@ -436,11 +741,17 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
       const x = c % cols, y = Math.floor(c / cols), d = Math.floor(rnd() * 4), n = at(x + DX[d], y + DY[d])
       if (n >= 0 && !border(n) && roomAt[n] < 0 && rim[n] === -1) corridor[n] = 1
     }
-    return { rnd, rooms, roomAt, mouthDir, corridor, links, keep, live, dist }
+    // wide passages: each corridor cell takes the one beside it, away from the rooms
+    if (kind.wide && !cave) for (const l of links) if (keep[l.a]) for (const c of l.path.slice(1, -1)) {
+      const x = c % cols, y = Math.floor(c / cols)
+      for (const [dx, dy] of [[1, 0], [0, 1]]) { const n = at(x + dx, y + dy); if (n >= 0 && !border(n) && roomAt[n] < 0 && rim[n] === -1) corridor[n] = 1 }
+    }
+    return { rnd, rooms, roomAt, mouthDir, corridor, links, keep, live, dist, plan }
   }
   let lay = attempt(0)
   for (let k = 1; k < 8 && lay.live.length < want; k++) { const t = attempt(k); if (t.live.length > lay.live.length) lay = t }
-  const { rnd, rooms, roomAt, mouthDir, corridor, links, keep, live, dist } = lay
+  const { rnd, rooms, roomAt, mouthDir, corridor, links, keep, live, dist, plan } = lay
+  const hint = (i?: number) => (i !== undefined && keep[i] ? i : undefined)
 
   // the graph of rooms and doors
   const adj = new Map<number, Set<number>>(live.map(({ i }) => [i, new Set<number>()]))
@@ -464,13 +775,17 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
   }
   const edgeDist = (r: LRoom) => Math.min(r.x, r.y, cols - r.x - r.w, rows - r.y - r.h)
   const ids = live.map(({ i }) => i)
-  const entrance = ids.slice().sort((a, b) => edgeDist(rooms[a]) - edgeDist(rooms[b]) || (adj.get(a)!.size - adj.get(b)!.size))[0]
+  const entrance = hint(plan.entrance) ?? ids.slice().sort((a, b) => edgeDist(rooms[a]) - edgeDist(rooms[b]) || (adj.get(a)!.size - adj.get(b)!.size))[0]
   role.set(entrance, kind.entrance)
+  // the great room of a hub
+  const hubRoom = kind.layout === 'hub' && kind.hub ? hint(plan.hub) : undefined
+  if (hubRoom !== undefined && hubRoom !== entrance && kind.hub && required.get(kind.hub) !== 0) role.set(hubRoom, kind.hub)
   const fromEntrance = bfs(entrance)
   const sizes = ids.map((i) => rooms[i].cells.length).sort((a, b) => a - b), median = sizes[Math.floor(sizes.length / 2)] ?? 0
   // the boss is deep in and has room to fight in: far from the entrance, and big
   const bossScore = (i: number) => fromEntrance.get(i)! + (rooms[i].cells.length / Math.max(1, median)) * 2.5
-  const bossPick = ids.filter((i) => i !== entrance).sort((a, b) => bossScore(b) - bossScore(a))[0]
+  const planned = hint(plan.boss)
+  const bossPick = planned !== undefined && !role.has(planned) ? planned : ids.filter((i) => !role.has(i)).sort((a, b) => bossScore(b) - bossScore(a))[0]
   if (bossPick !== undefined) role.set(bossPick, kind.boss)
   const rest = ids.filter((i) => !role.has(i))
   if (rest.length && required.get(kind.vault) !== 0) {
@@ -496,6 +811,9 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
   const filler = (['empty', 'storeroom', 'cavern', 'collapsed', ...Object.keys(ROLES)] as RoleId[]).find((r) => !required.has(r)) ?? 'empty'
   for (const i of shuffle(ids.filter((i) => !role.has(i)), rnd)) {
     const area = rooms[i].cells.length
+    // a mirrored room is what its twin is, when that is a room by chance
+    const tw = plan.twin?.get(i), tr = tw !== undefined ? role.get(tw) : undefined
+    if (tr && !required.has(tr) && !fixedRoles.includes(tr) && area >= ((ROLES[tr] as Role).minArea ?? 0)) { role.set(i, tr); continue }
     const options = (Object.entries(weights) as [RoleId, number][]).filter(([r]) => area >= ((ROLES[r] as Role).minArea ?? 0))
     const total = options.reduce((s, [, w]) => s + w, 0)
     let pick: RoleId = filler, t = rnd() * total
@@ -609,6 +927,16 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
       if (ro.terrain === 'rubble') for (let k = 0; k < 2 + Math.floor(R() * 2); k++) { const p = anywhere(); blob(p.x, p.y, 1 + R(), 'r') }
       if (ro.terrain === 'blood' && R() < 0.7 * Math.max(mult, 0.5)) { const p = anywhere(); blob(p.x, p.y, 0.6 + R() * 0.6, 's') }
       if (ro.terrain === 'puddles' && R() < 0.4) { const p = anywhere(); blob(p.x, p.y, 0.8 + R() * 0.8, 'w') }
+      // a lava flow across the room, from one spot to another
+      if (ro.terrain === 'lava') {
+        const a = anywhere(), b = anywhere(), steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 2) + 1
+        for (let k = 0; k <= steps; k++) blob(a.x + ((b.x - a.x) * k) / steps, a.y + ((b.y - a.y) * k) / steps, 0.7, 'l')
+      }
+      if (ro.terrain === 'pit') blob(r.cx, r.cy, Math.max(0.8, Math.min(r.w, r.h) * 0.2), 'p')
+      if (ro.terrain === 'web') for (let k = 0; k < 2 + Math.floor(R() * 3); k++) { const p = anywhere(); blob(p.x, p.y, 0.8 + R() * 0.7, 'x') }
+      if (ro.terrain === 'ice') for (let k = 0; k < 2 + Math.floor(R() * 2); k++) { const p = anywhere(); blob(p.x, p.y, 1 + R(), 'i') }
+      if (ro.terrain === 'brush') for (let k = 0; k < 3 + Math.floor(R() * 3); k++) { const p = anywhere(); blob(p.x, p.y, 0.8 + R() * 0.8, 'b') }
+      if (ro.terrain === 'flooded') { for (const c of r.cells) paint(c, 'w'); if (Math.min(r.w, r.h) >= 6) blob(r.cx, r.cy, Math.min(r.w, r.h) * 0.22, 'W') }
     }
     // the room's number
     const name = i === bossPick && kind.bossName ? kind.bossName : ro.name

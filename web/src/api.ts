@@ -1,6 +1,7 @@
 import { get, set } from 'idb-keyval'
 import type { Calendar } from './lib/calendar'
 import type { PackData } from './lib/systems'
+import type { DungeonPreset } from './tabletop/dungeon'
 import type { AccessRule, Member, PartyMember, TableInfo, WorldRole, BuilderEntry, ClassSpell, HomebrewEntry, LibraryCollection, LibraryCollectionEntry, CommentItem, Macro, Encounter, EncounterBody, Invite, Person, LibraryEntry, LibraryIndex, LibraryStatus, BackupInfo, PluginInfo, Bootstrap, EventRow, FullPage, MapFull, MapItem, MapLayer, CopyPreview, CopyResult, GameSession, MapMeta, PageType, PageVersion, Relation, StatsResult, StatTemplateRow, Template, TodoItem, User, Workspace, WorldSettings } from './types'
 
 export interface StatTemplateBody { name: string; sections: any[]; look?: Record<string, any> }
@@ -144,6 +145,9 @@ export const api = {
   createEncounter: (ws: string, b: EncounterBody) => req<Encounter>('POST', `/api/workspaces/${ws}/encounters`, b),
   patchEncounter: (id: string, b: EncounterBody) => req<Encounter>('PATCH', `/api/encounters/${id}`, b),
   deleteEncounter: (id: string) => req('DELETE', `/api/encounters/${id}`),
+  listDungeonPresets: () => req<{ id: string; name: string; data: DungeonPreset }[]>('GET', '/api/dungeon-presets'),
+  saveDungeonPreset: (name: string, data: DungeonPreset) => req<{ id: string; name: string; data: DungeonPreset }>('POST', '/api/dungeon-presets', { name, data }),
+  deleteDungeonPreset: (id: string) => req('DELETE', `/api/dungeon-presets/${id}`),
   listInvites: (ws: string) => req<Invite[]>('GET', `/api/workspaces/${ws}/invites`),
   createInvite: (ws: string, b: { role: 'editor' | 'viewer'; days: number | null; maxUses: number | null; label?: string }) => req<{ id: string; token: string; path: string }>('POST', `/api/workspaces/${ws}/invites`, b),
   revokeInvite: (id: string) => req('DELETE', `/api/invites/${id}`),

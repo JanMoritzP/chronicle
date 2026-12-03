@@ -2,7 +2,7 @@ import { Check, ChevronDown } from 'lucide-react'
 import { Children, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-export interface SelectOption { value: string; label: ReactNode; text: string }
+export interface SelectOption { value: string; label: ReactNode; text: string; group?: string }
 
 interface Props {
   value: string
@@ -19,13 +19,14 @@ interface Props {
 const textOf = (n: ReactNode): string =>
   typeof n === 'string' || typeof n === 'number' ? String(n) : Array.isArray(n) ? n.map(textOf).join('') : isValidElement(n) ? textOf((n.props as any).children) : ''
 
-function optionsOf(children: ReactNode): SelectOption[] {
+/** The options, with the label of the <optgroup> each is in (shown as a heading in the menu). */
+function optionsOf(children: ReactNode, group?: string): SelectOption[] {
   const out: SelectOption[] = []
   Children.toArray(children).forEach((c) => {
     if (!isValidElement(c)) return
     const p = c.props as any
-    if (c.type === 'option') out.push({ value: String(p.value ?? textOf(p.children)), label: p.children, text: textOf(p.children) })
-    else if (p.children) out.push(...optionsOf(p.children))
+    if (c.type === 'option') out.push({ value: String(p.value ?? textOf(p.children)), label: p.children, text: textOf(p.children), group })
+    else if (p.children) out.push(...optionsOf(p.children, c.type === 'optgroup' ? String(p.label ?? '') : group))
   })
   return out
 }
@@ -71,7 +72,14 @@ export function Select({ value, onChange, children, className = '', style, disab
       if (list.current?.contains(t) || btn.current?.contains(t)) return
       setOpen(false)
     }
-    const away = (e: Event) => { if (!list.current?.contains(e.target as Node)) setOpen(false) }
+    // a scroll closes the menu only when it moved the button (a scroll that ends just after the menu opened leaves it where it was)
+    const at = btn.current?.getBoundingClientRect()
+    const away = (e: Event) => {
+      if (list.current?.contains(e.target as Node)) return
+      const r = btn.current?.getBoundingClientRect()
+      if (e.type === 'scroll' && at && r && Math.abs(r.top - at.top) < 1 && Math.abs(r.left - at.left) < 1) return
+      setOpen(false)
+    }
     document.addEventListener('mousedown', down)
     window.addEventListener('resize', away)
     window.addEventListener('scroll', away, true)
@@ -134,7 +142,8 @@ export function Select({ value, onChange, children, className = '', style, disab
       </button>
       {open && pos && createPortal(
         <div ref={list} className="select-list" role="listbox" style={pos}>
-          {options.map((o, i) => (
+          {options.map((o, i) => [
+            o.group && o.group !== options[i - 1]?.group && <div key={'g' + i} className="select-group" role="presentation">{o.group}</div>,
             <div
               key={o.value + i}
               role="option"
@@ -147,8 +156,8 @@ export function Select({ value, onChange, children, className = '', style, disab
             >
               <span className="grow">{o.label}</span>
               {o.value === value && <Check size={14} />}
-            </div>
-          ))}
+            </div>,
+          ])}
         </div>,
         document.body,
       )}

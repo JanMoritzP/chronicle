@@ -679,6 +679,15 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
     scanned_at INTEGER
   );
   `,
+  // kinds of dungeon the GM saved in the map editor (see routes/dungeonpresets.ts)
+  `
+  CREATE TABLE IF NOT EXISTS dungeon_presets (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  `,
 ]
 
 export const SCHEMA_VERSION = migrations.length

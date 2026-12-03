@@ -69,6 +69,8 @@ export const PRESETS: Preset[] = [
 /** The preset that suits a kind of dungeon (dungeon.ts DUNGEON_KINDS), for the dungeon generator. */
 export const PRESET_FOR_DUNGEON: Record<string, string> = {
   classic: 'goblinoids', fortress: 'soldiers', crypt: 'undead', temple: 'cult', wizard: 'constructs', bandit: 'bandits', cave: 'cave', sewer: 'vermin',
+  dwarven: 'underdark', mine: 'cave', prison: 'soldiers', palace: 'soldiers', royaltomb: 'undead', tower: 'constructs', smugglers: 'bandits', dragon: 'dragons',
+  warren: 'goblinoids', ruins: 'beasts', frost: 'giants', sunken: 'swamp', forge: 'elementals', hive: 'aberrations',
 }
 
 const lowerWords = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9' -]+/g, ' ')} `

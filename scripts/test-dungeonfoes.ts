@@ -90,7 +90,8 @@ for (const kind of Object.keys(DUNGEON_KINDS) as DungeonKind[]) for (const seed 
     for (const f of r.fights) {
       const room = g.rooms.find((x) => x.n === f.room)!
       const cells = new Set(room.cells)
-      for (const m of f.monsters) if (!fits(preset, m.c) && !f.monsters.every((x) => !fits(preset, x.c))) wrongKind++
+      // the boss has a fight of any creatures when none of the dungeon's kind fit
+      if (f.room !== bossRoom?.n) for (const m of f.monsters) if (!fits(preset, m.c) && !f.monsters.every((x) => !fits(preset, x.c))) wrongKind++
       for (const foe of f.foes) {
         total++
         for (const [x, y] of footprint(foe)) {
@@ -121,6 +122,15 @@ for (const kind of Object.keys(DUNGEON_KINDS) as DungeonKind[]) for (const seed 
       check(`${DUNGEON_KINDS[kind].name}: the same seed places the same enemies`, JSON.stringify(again.fights.map((f) => f.foes.map((x) => [x.name, x.x, x.y]))) === JSON.stringify(r.fights.map((f) => f.foes.map((x) => [x.name, x.x, x.y]))))
     }
   }
+}
+{
+  // a dwarf hold with no Underdark folk among the creatures: any creatures, and it says so
+  const g = generateDungeon(48, 36, { ...defaultOptions(3), kind: 'dwarven', rooms: 9 })
+  const r = dungeonFoes(g.doc, g.rooms, 'dwarven', cands, { levels: [3, 3, 3, 3], system: '5e', preset: '', fights: 'some', seed: 3 })
+  check("no creatures of the dungeon's kind: any creatures, and a note says so", r.fights.length > 0 && r.notes.some((n) => n.includes('any creatures')), r.notes.join(' | '))
+  // one the GM picked is kept even then
+  const picked = dungeonFoes(g.doc, g.rooms, 'classic', cands, { levels: [3, 3, 3, 3], system: '5e', preset: 'underdark', fights: 'some', seed: 3 })
+  check('a kind of foe the GM picked is kept', picked.fights.length === 0)
 }
 check('every dungeon has its boss', withBoss === dungeons, `${withBoss} of ${dungeons}`)
 check('nobody stands off the floor, on furniture or in a doorway', badCell === 0, `${badCell} of ${total}`)
