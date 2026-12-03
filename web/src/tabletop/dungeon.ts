@@ -674,7 +674,7 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
   if (summary.length < want) notes.push(`Only ${summary.length} of ${want} rooms fit on a map of ${cols} by ${rows} cells. Make the map bigger or ask for fewer rooms.`)
   const doc: MapDoc = {
     v: 2, cols, rows, theme, floor: floor.map((r) => r.join('')), terrain: terrain.map((r) => r.join('')),
-    openings, walls: [], objects: objects.slice(0, 2000), lights, labels: labels.slice(0, 300), ...(opts.look ? { look: opts.look } : {}),
+    openings, walls: [], objects: objects.slice(0, 2000), lights, labels: labels.slice(0, 300), foes: [], ...(opts.look ? { look: opts.look } : {}),
   }
   return { doc, rooms: summary.sort((a, b) => a.n - b.n), missing: [...missing].sort(), notes }
 }

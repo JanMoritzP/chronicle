@@ -1,10 +1,10 @@
 import { catalogItem } from './mapObjects'
-import { floorWalls, isFloor, materialAt, objectLight, openingFits, openingLine, TERRAIN_BY_CH, THEMES, type DocObject, type DocOpening, type MapDoc, type MaterialId } from './mapdoc'
+import { FOE_COLOURS, floorWalls, isFloor, materialAt, objectLight, openingFits, openingLine, TERRAIN_BY_CH, THEMES, type DocObject, type DocOpening, type MapDoc, type MaterialId } from './mapdoc'
 
 // Draws a map document: the picture the scene will use, and in the editor the parts only the GM sees (secret doors marked, GM labels, lights).
 // Canvas 2D. Textures are worked out from the cell's position, so a map looks the same every time it is drawn.
 
-export type MapLayer = 'floor' | 'terrain' | 'walls' | 'objects' | 'lights' | 'labels'
+export type MapLayer = 'floor' | 'terrain' | 'walls' | 'objects' | 'lights' | 'labels' | 'creatures'
 export interface DrawOpts {
   /** the editor: lights and their reach, secret doors marked, GM labels */
   editor?: boolean
@@ -505,6 +505,18 @@ export function drawMap(ctx: CanvasRenderingContext2D, d: MapDoc, px: number, op
       ctx.font = `bold ${Math.max(8, l.size * px)}px Georgia, serif`
       ctx.lineWidth = Math.max(2, l.size * px * 0.16); ctx.strokeStyle = l.gm ? 'rgba(40,30,0,0.9)' : 'rgba(0,0,0,0.85)'; ctx.strokeText(l.text, l.x * px, l.y * px)
       ctx.fillStyle = l.gm ? '#ffd23f' : '#f4ecd8'; ctx.fillText(l.text, l.x * px, l.y * px)
+    }
+  }
+  // creatures waiting for a fight: only in the editor, a coloured disc by what they do, with their initials
+  if (opts.editor && !hide.has('creatures')) {
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    for (const f of d.foes) {
+      const r = f.size * px * 0.42
+      ctx.beginPath(); ctx.arc(f.x * px, f.y * px, r, 0, Math.PI * 2)
+      ctx.fillStyle = FOE_COLOURS[f.role] ?? '#c0392b'; ctx.fill()
+      ctx.lineWidth = Math.max(1.5, px * 0.05); ctx.strokeStyle = f.role === 'boss' ? '#ffd23f' : '#1a0a0a'; ctx.stroke()
+      const initials = f.name.split(/[\s-]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('')
+      ctx.font = `bold ${Math.max(7, r * 0.8)}px system-ui, sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText(initials, f.x * px, f.y * px)
     }
   }
   if (opts.editor && !hide.has('lights')) {

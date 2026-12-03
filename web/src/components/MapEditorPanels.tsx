@@ -2,7 +2,8 @@ import { Eye, EyeOff, Lock, Unlock, Upload } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { CATEGORIES, catalogItem, searchCatalog, type Category } from '../tabletop/mapObjects'
 import { catalogThumb, type MapLayer } from '../tabletop/mapRender'
-import { itemOf, OPENINGS, WALL_KINDS, type DocLabel, type DocLight, type DocObject, type DocOpening, type DocWallLine, type MapDoc, type Ref } from '../tabletop/mapdoc'
+import { ROLE_NAMES } from '../tabletop/dungeonFoes'
+import { FOE_ROLES, itemOf, OPENINGS, WALL_KINDS, type DocFoe, type DocLabel, type DocLight, type DocObject, type DocOpening, type DocWallLine, type MapDoc, type Ref } from '../tabletop/mapdoc'
 import { packsApi, thumbUrl, type PackFolder, type PackSummary } from '../lib/assetPacks'
 import { layerOf, packUrl, type PackGroup } from '../tabletop/packs'
 import { Select } from './Select'
@@ -136,7 +137,7 @@ function PackBrowser({ packs, q, pick, onPick }: { packs: PackSummary[]; q: stri
   )
 }
 
-const LAYER_NAMES: [MapLayer, string][] = [['floor', 'Floor'], ['terrain', 'Terrain'], ['walls', 'Walls and doors'], ['objects', 'Objects'], ['lights', 'Lights'], ['labels', 'Labels']]
+const LAYER_NAMES: [MapLayer, string][] = [['floor', 'Floor'], ['terrain', 'Terrain'], ['walls', 'Walls and doors'], ['objects', 'Objects'], ['lights', 'Lights'], ['labels', 'Labels'], ['creatures', 'Creatures']]
 
 export function LayersPanel({ hidden, locked, onToggle }: { hidden: Set<MapLayer>; locked: Set<MapLayer>; onToggle: (layer: MapLayer, what: 'hidden' | 'locked') => void }) {
   return (
@@ -229,6 +230,18 @@ export function Inspector({ doc, sel, onPatch, onDelete }: { doc: MapDoc; sel: R
               <Select className="input" value={o.kind} onChange={(v) => patch({ kind: v })} title="Kind of opening">{OPENINGS.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}</Select>
             </label>
             {numIn('Cells wide', o.len, (n) => patch({ len: Math.round(n) }), { min: 1, max: 30 })}
+          </>
+        )
+      })()}
+      {one.t === 'foe' && (() => {
+        const f = item as DocFoe
+        return (
+          <>
+            <b>{f.name}</b>
+            <p className="muted tt-hint">{f.room ? `For the fight in room ${f.room}. ` : ''}Only the GM sees it here; it becomes a hidden token when the scene is made.</p>
+            <label className="sv-mini">What it does
+              <Select className="input" value={f.role} onChange={(v) => patch({ role: v })} title="What it does in the fight">{FOE_ROLES.map((r) => <option key={r} value={r}>{ROLE_NAMES[r].name}</option>)}</Select>
+            </label>
           </>
         )
       })()}

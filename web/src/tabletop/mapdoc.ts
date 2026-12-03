@@ -7,7 +7,7 @@ import { catalogItem, OLD_PROPS } from './mapObjects'
 
 export const MIN_SIDE = 5
 export const MAX_SIDE = 150
-export const LIMITS = { openings: 600, walls: 1000, objects: 2000, lights: 300, labels: 300 }
+export const LIMITS = { openings: 600, walls: 1000, objects: 2000, lights: 300, labels: 300, foes: 200 }
 
 /** Floor materials. "1" in the floor is the theme's own material, "0" is no floor. */
 export const MATERIALS = [
@@ -92,6 +92,17 @@ export interface DocLight { id: string; x: number; y: number; /** cells of brigh
 /** Text on the map. A GM label is only seen by the GM: it is not in the picture, it becomes a GM-only note on the table. */
 export interface DocLabel { id: string; x: number; y: number; text: string; size: number; gm: boolean }
 
+/** What a creature does in the fight it was placed for: where it stands follows from it (see dungeonFoes.ts). */
+export const FOE_ROLES = ['boss', 'leader', 'ranged', 'melee', 'sentry', 'swarm', 'lurker'] as const
+export type FoeRole = (typeof FOE_ROLES)[number]
+/** The colour a creature has in the map editor, by what it does. */
+export const FOE_COLOURS: Record<FoeRole, string> = { boss: '#7a0f1c', leader: '#a3242f', ranged: '#b5651d', melee: '#c0392b', sentry: '#8a6d00', swarm: '#9b3b3b', lurker: '#5b3a7a' }
+/** A creature waiting on the map: only the GM sees it in the editor, and it becomes a hidden token when the scene is made. Centre in cells,
+ * size in cells across. `ref` is a page of the world, or "lib:" and a library key for a creature of the library, made a page of the world then. */
+export interface DocFoe { id: string; x: number; y: number; ref: string; name: string; size: number; role: FoeRole; room?: number }
+/** A page id, or "lib:" and a library key. */
+export const FOE_REF = /^(lib:[\w.:-]{1,200}|[A-Za-z0-9_-]{1,40})$/
+
 /** Floors and walls drawn from pictures (an asset pack's textures and wall strips) instead of Chronicle's own: a picture for any material,
  * covering `cells` cells and repeated; a wall strip `cells` long and `thick` high, repeated along each wall with the wall in its middle. */
 export interface MapLook {
@@ -112,6 +123,8 @@ export interface MapDoc {
   objects: DocObject[]
   lights: DocLight[]
   labels: DocLabel[]
+  /** creatures placed for fights (the dungeon generator places them), seen by the GM only */
+  foes: DocFoe[]
   theme: ThemeId
   /** floors and walls from pictures; without one the theme's own are drawn */
   look?: MapLook
@@ -124,7 +137,7 @@ export const newId = () => `${Date.now().toString(36).slice(-4)}${(idCounter++ %
 
 export function emptyDoc(cols = 30, rows = 20, theme: ThemeId = 'stone'): MapDoc {
   const c = clamp(Math.round(cols), MIN_SIDE, MAX_SIDE), r = clamp(Math.round(rows), MIN_SIDE, MAX_SIDE)
-  return { v: 2, cols: c, rows: r, floor: Array.from({ length: r }, () => '0'.repeat(c)), terrain: Array.from({ length: r }, () => '.'.repeat(c)), openings: [], walls: [], objects: [], lights: [], labels: [], theme }
+  return { v: 2, cols: c, rows: r, floor: Array.from({ length: r }, () => '0'.repeat(c)), terrain: Array.from({ length: r }, () => '.'.repeat(c)), openings: [], walls: [], objects: [], lights: [], labels: [], foes: [], theme }
 }
 
 export const inside = (d: MapDoc, x: number, y: number) => x >= 0 && y >= 0 && x < d.cols && y < d.rows
@@ -400,12 +413,12 @@ export function terrainAreas(d: MapDoc, px: number): { kind: TerrainId; points: 
 
 // ---- selecting and changing items -----------------------------------------------------------------------------------------------------------
 
-export type ItemType = 'object' | 'light' | 'label' | 'opening' | 'wall'
+export type ItemType = 'object' | 'light' | 'label' | 'opening' | 'wall' | 'foe'
 export interface Ref { t: ItemType; id: string }
-const LIST: Record<ItemType, 'objects' | 'lights' | 'labels' | 'openings' | 'walls'> = { object: 'objects', light: 'lights', label: 'labels', opening: 'openings', wall: 'walls' }
+const LIST: Record<ItemType, 'objects' | 'lights' | 'labels' | 'openings' | 'walls' | 'foes'> = { object: 'objects', light: 'lights', label: 'labels', opening: 'openings', wall: 'walls', foe: 'foes' }
 export const sameRef = (a: Ref, b: Ref) => a.t === b.t && a.id === b.id
 export const hasRef = (refs: Ref[], r: Ref) => refs.some((x) => sameRef(x, r))
-export function itemOf(d: MapDoc, r: Ref): DocObject | DocLight | DocLabel | DocOpening | DocWallLine | undefined {
+export function itemOf(d: MapDoc, r: Ref): DocObject | DocLight | DocLabel | DocOpening | DocWallLine | DocFoe | undefined {
   return (d[LIST[r.t]] as { id: string }[]).find((x) => x.id === r.id) as never
 }
 
@@ -425,8 +438,9 @@ export function inObject(o: DocObject, fx: number, fy: number) {
 export type ItemFilter = Partial<Record<ItemType | 'floorObjects' | 'topObjects', boolean>>
 const objLayer = (o: DocObject) => o.layer ?? catalogItem(o.kind)?.layer ?? 'object'
 
-/** The item under a point (in cells), the one on top first: labels, lights, objects from the top layer down, openings, walls. `skip` leaves kinds out (hidden or locked layers). */
+/** The item under a point (in cells), the one on top first: creatures, labels, lights, objects from the top layer down, openings, walls. `skip` leaves kinds out (hidden or locked layers). */
 export function itemAt(d: MapDoc, fx: number, fy: number, skip: ItemFilter = {}): Ref | null {
+  if (!skip.foe) for (let i = d.foes.length - 1; i >= 0; i--) { const f = d.foes[i]; if (Math.hypot(fx - f.x, fy - f.y) <= Math.max(0.35, f.size * 0.45)) return { t: 'foe', id: f.id } }
   if (!skip.label) for (let i = d.labels.length - 1; i >= 0; i--) { const l = d.labels[i]; if (Math.abs(fx - l.x) <= Math.max(0.4, (l.text.length * l.size) / 3.2) && Math.abs(fy - l.y) <= Math.max(0.3, l.size / 2)) return { t: 'label', id: l.id } }
   if (!skip.light) for (let i = d.lights.length - 1; i >= 0; i--) { const l = d.lights[i]; if (Math.hypot(fx - l.x, fy - l.y) <= 0.35) return { t: 'light', id: l.id } }
   if (!skip.object) {
@@ -453,7 +467,7 @@ export function itemCentre(d: MapDoc, r: Ref): { x: number; y: number } | null {
 export function itemsIn(d: MapDoc, x0: number, y0: number, x1: number, y1: number, skip: ItemFilter = {}): Ref[] {
   const [l, r, t, b] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)]
   const out: Ref[] = []
-  for (const type of ['object', 'light', 'label', 'opening', 'wall'] as const) {
+  for (const type of ['object', 'light', 'label', 'opening', 'wall', 'foe'] as const) {
     if (skip[type]) continue
     for (const it of d[LIST[type]] as { id: string }[]) {
       if (type === 'object' && ((objLayer(it as DocObject) === 'top' && skip.topObjects) || (objLayer(it as DocObject) === 'floor' && skip.floorObjects))) continue
@@ -506,10 +520,10 @@ export const scaleItems = (d: MapDoc, refs: Ref[], f: number): MapDoc =>
     : t === 'label' ? { ...it, size: clamp(+(it.size * f).toFixed(2), 0.2, 6) } : it)
 
 /** What a copy holds: the items, ready to be pasted into this or another map. */
-export interface Clip { objects: DocObject[]; lights: DocLight[]; labels: DocLabel[]; openings: DocOpening[]; walls: DocWallLine[] }
+export interface Clip { objects: DocObject[]; lights: DocLight[]; labels: DocLabel[]; openings: DocOpening[]; walls: DocWallLine[]; foes?: DocFoe[] }
 export function copyItems(d: MapDoc, refs: Ref[]): Clip {
   const pick = <T extends { id: string }>(t: ItemType, list: T[]) => list.filter((it) => hasRef(refs, { t, id: it.id }))
-  return { objects: pick('object', d.objects), lights: pick('light', d.lights), labels: pick('label', d.labels), openings: pick('opening', d.openings), walls: pick('wall', d.walls) }
+  return { objects: pick('object', d.objects), lights: pick('light', d.lights), labels: pick('label', d.labels), openings: pick('opening', d.openings), walls: pick('wall', d.walls), foes: pick('foe', d.foes) }
 }
 /** Adds copied items, moved by some cells and with new ids, and says which they are so they can be selected. */
 export function pasteItems(d: MapDoc, clip: Clip, dx: number, dy: number): { doc: MapDoc; refs: Ref[] } {
@@ -523,6 +537,7 @@ export function pasteItems(d: MapDoc, clip: Clip, dx: number, dy: number): { doc
     labels: [...d.labels, ...fresh('label', clip.labels, (o) => ({ ...o, x: o.x + dx, y: o.y + dy }))].slice(0, LIMITS.labels),
     openings: [...d.openings, ...fresh('opening', clip.openings, (o) => ({ ...o, x: o.x + ix, y: o.y + iy }))].slice(0, LIMITS.openings),
     walls: [...d.walls, ...fresh('wall', clip.walls, (o) => ({ ...o, x1: o.x1 + dx, y1: o.y1 + dy, x2: o.x2 + dx, y2: o.y2 + dy }))].slice(0, LIMITS.walls),
+    foes: [...d.foes, ...fresh('foe', clip.foes ?? [], (o) => ({ ...o, x: o.x + dx, y: o.y + dy }))].slice(0, LIMITS.foes),
   }
   return { doc, refs }
 }
@@ -544,6 +559,7 @@ export function resizeDoc(d: MapDoc, cols: number, rows: number, left = 0, top =
     objects: d.objects.map((o) => ({ ...o, x: o.x + left, y: o.y + top })).filter((o) => inPt(o.x, o.y)),
     lights: d.lights.map((o) => ({ ...o, x: o.x + left, y: o.y + top })).filter((o) => inPt(o.x, o.y)),
     labels: d.labels.map((o) => ({ ...o, x: o.x + left, y: o.y + top })).filter((o) => inPt(o.x, o.y)),
+    foes: d.foes.map((o) => ({ ...o, x: o.x + left, y: o.y + top })).filter((o) => inPt(o.x, o.y)),
   }
 }
 
@@ -551,7 +567,7 @@ export function resizeDoc(d: MapDoc, cols: number, rows: number, left = 0, top =
 export function docStats(d: MapDoc) {
   let floor = 0
   for (const row of d.floor) for (const ch of row) if (ch !== '0') floor++
-  return { floor, openings: d.openings.length, walls: d.walls.length, objects: d.objects.length, lights: d.lights.length, labels: d.labels.length }
+  return { floor, openings: d.openings.length, walls: d.walls.length, objects: d.objects.length, lights: d.lights.length, labels: d.labels.length, foes: d.foes.length }
 }
 
 // ---- reading documents ----------------------------------------------------------------------------------------------------------------------
@@ -579,7 +595,7 @@ function upgradeV1(d: any): MapDoc | null {
       return old ? { ...base, kind: old.kind, w: old.w, h: old.h, blocks: false, lit: false, ...('layer' in old ? { layer: old.layer } : {}) } : null
     }).filter(Boolean),
     lights: (Array.isArray(d.lights) ? d.lights : []).map((l: any) => ({ id: newId(), x: Number(l?.x) + 0.5, y: Number(l?.y) + 0.5, radius: l?.radius, color: l?.color })),
-    labels: [],
+    labels: [], foes: [],
     theme: d.theme,
   }
 }
@@ -637,8 +653,13 @@ export function cleanDoc(raw: unknown): MapDoc | null {
     .map((l: any) => ({ id: id(l.id), x: l.x, y: l.y, radius: num(l.radius, 1, 30, 4), color: colour(l.color, '#ffd9a0') })).slice(0, LIMITS.lights)
   const labels: DocLabel[] = list(d.labels).filter((l: any) => pt(l.x, l.y) && typeof l.text === 'string' && l.text.trim())
     .map((l: any) => ({ id: id(l.id), x: l.x, y: l.y, text: String(l.text).slice(0, 80), size: num(l.size, 0.2, 6, 0.8), gm: l.gm === true })).slice(0, LIMITS.labels)
+  const foes: DocFoe[] = list(d.foes).filter((f: any) => pt(f.x, f.y) && typeof f.ref === 'string' && FOE_REF.test(f.ref) && typeof f.name === 'string' && f.name.trim())
+    .map((f: any) => ({
+      id: id(f.id), x: f.x, y: f.y, ref: f.ref, name: String(f.name).slice(0, 80), size: num(f.size, 0.5, 4, 1), role: FOE_ROLES.includes(f.role) ? f.role : 'melee',
+      ...(Number.isInteger(f.room) && f.room > 0 && f.room < 1000 ? { room: f.room } : {}),
+    })).slice(0, LIMITS.foes)
   const look = cleanLook(d.look)
-  return { v: 2, cols, rows, floor: d.floor, terrain, openings, walls, objects, lights, labels, theme, ...(look ? { look } : {}) }
+  return { v: 2, cols, rows, floor: d.floor, terrain, openings, walls, objects, lights, labels, foes, theme, ...(look ? { look } : {}) }
 }
 
 /** A catalog object placed at a point, at the catalog's size. */

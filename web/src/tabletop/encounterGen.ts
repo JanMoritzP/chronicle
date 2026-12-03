@@ -17,6 +17,8 @@ export interface Candidate {
   /** creature type, lower case ("humanoid") */
   type: string
   size?: string
+  /** it fights from afar (a world page's sheet says so); otherwise its name tells (dungeonFoes.ts) */
+  ranged?: boolean
   /** where it is from: "world" or a library source key */
   source: string
 }

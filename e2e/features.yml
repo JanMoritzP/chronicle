@@ -611,6 +611,9 @@ areas:
       - id: table.encounter-generator
         name: "Encounter generator: a fight for the party of the difficulty asked for, from the world's creatures and the libraries, by kind of foe (bandits, undead, a cult…) and how they come (one big foe, a leader and followers, a mixed group, a horde), made again until it suits and saved as an encounter"
         files: [web/src/tabletop/encounterGen.ts, web/src/components/EncounterGenerator.tsx, web/src/components/TableEncounters.tsx, web/src/components/Library.tsx]
+      - id: table.dungeon-enemies
+        name: "Enemies in generated dungeons: fights of the kind of foe that fits the dungeon (or one chosen), for the current party, of a difficulty that fits each room (the boss hardest), each creature where it makes sense (the boss at the back, archers behind cover, sentries by the door, lurkers at the flanks), shown to the GM in the editor and made hidden tokens with the scene"
+        files: [web/src/tabletop/dungeonFoes.ts, web/src/lib/creatures.ts, web/src/components/DungeonPanel.tsx, web/src/components/PartyPicker.tsx, web/src/components/MapEditor.tsx, web/src/tabletop/mapdoc.ts, web/src/tabletop/mapRender.ts, server/src/table.ts, server/src/tabletop.ts, server/src/routes/mapdocs.ts]
       - id: table.pack-looks
         name: "Floors and walls from asset packs: floor textures and wall strips read from the packs, a look proposed for each kind of dungeon (a crypt in slate, a cave in Underdark rock), chosen otherwise on a review screen, used by the dungeon generator and the map editor"
         files: [web/src/tabletop/packLooks.ts, web/src/tabletop/mapRender.ts, web/src/tabletop/mapdoc.ts, server/src/routes/assetpacks.ts, server/src/routes/mapdocs.ts, web/src/components/AssetPacks.tsx, web/src/components/DungeonPanel.tsx, web/src/components/MapEditor.tsx]

@@ -82,8 +82,12 @@ export function Select({ value, onChange, children, className = '', style, disab
     }
   }, [open])
 
+  // the chosen option in view: only the menu scrolls (scrollIntoView could scroll the panel around the menu too, and any scroll closes it)
   useEffect(() => {
-    if (open) list.current?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({ block: 'nearest' })
+    const l = list.current, a = l?.querySelector<HTMLElement>('[data-active="true"]')
+    if (!open || !l || !a) return
+    if (a.offsetTop < l.scrollTop) l.scrollTop = a.offsetTop
+    else if (a.offsetTop + a.offsetHeight > l.scrollTop + l.clientHeight) l.scrollTop = a.offsetTop + a.offsetHeight - l.clientHeight
   }, [open, active, pos])
 
   const onKey = (e: React.KeyboardEvent) => {

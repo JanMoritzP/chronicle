@@ -1,59 +1,29 @@
-import { Dice5, Save, Wand2, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Save, Wand2, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { useCandidates, useParty } from '../lib/creatures'
 import { alertDialog } from '../lib/dialog'
-import { totalLevel } from '../lib/levelup'
-import { useLibrary } from '../lib/library'
 import { crText } from '../lib/sheet'
 import { useStore } from '../store'
-import { xpOfCr, type Difficulty, type RuleSystem } from '../tabletop/encounter'
-import { dedupe, difficulties, generateEncounter, PRESETS, readSub, SHAPES, whyNothing, type Candidate, type GenResult, type Shape } from '../tabletop/encounterGen'
+import type { Difficulty, RuleSystem } from '../tabletop/encounter'
+import { difficulties, generateEncounter, PRESETS, SHAPES, whyNothing, type GenResult, type Shape } from '../tabletop/encounterGen'
 import type { Encounter } from '../types'
 import { importToWorld } from './Library'
+import { PartyPicker, partyLevels, type PartyMode } from './PartyPicker'
 import { Select } from './Select'
-import { loadSheet } from './TableSheet'
 
 // "Generate an encounter" in the Encounters panel: a fight for the party from the world's creatures and the libraries, of the kind of foe, the
 // difficulty and the shape the GM asks for. It can be made again until it suits, and saved as an encounter: creatures from a library become
 // pages of the world then. The settings are kept in this browser.
 
 /** who the fight is for: the world's current party (the default when there is one), or the levels the GM types, kept for next time */
-interface Settings { preset: string; difficulty: Difficulty | ''; shape: Shape; max: number; world: boolean; sources: string[] | null; party: 'current' | 'custom' | null; levels: number[] }
+interface Settings { preset: string; difficulty: Difficulty | ''; shape: Shape; max: number; world: boolean; sources: string[] | null; party: PartyMode; levels: number[] }
 const KEY = 'chronicle.encounterGenerator'
 const DEFAULTS: Settings = { preset: 'any', difficulty: '', shape: 'any', max: 10, world: true, sources: null, party: null, levels: [] }
 const load = (): Settings => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') } } catch { return DEFAULTS } }
 
-/** The world's own creatures: pages of monsters (and other pages with stat blocks), read from their sheets once. */
-function useWorldCreatures(on: boolean) {
-  const pages = useStore((s) => s.data.pages)
-  const index = useLibrary((s) => s.index)
-  const [list, setList] = useState<Candidate[] | null>(null)
-  const key = pages.filter((p) => p.type === 'monster' || p.hasStats).map((p) => p.id).join()
-  useEffect(() => {
-    if (!on) return
-    let live = true
-    const subs = new Map((index?.rows ?? []).filter((r) => r[1] === 'creature').map((r) => [r[0], r[4]]))
-    const mine = pages.filter((p) => p.type === 'monster' || (p.hasStats && p.type !== 'character')).slice(0, 400)
-    Promise.all(mine.map(async (p): Promise<Candidate | null> => {
-      const r = await loadSheet(p.id)
-      const s = r.sheet
-      if (s?.kind === 'character') return null
-      const fromLib = p.library ? subs.get(p.library) : undefined
-      const sub = fromLib ? readSub(fromLib) : null
-      const cr = s?.cr ?? sub?.cr ?? null
-      const level = s?.pf2e?.level ?? null
-      if (cr == null && level == null) return null
-      return { id: p.id, name: p.title, cr, xp: s?.xp ?? xpOfCr(cr), level, type: (s?.type || sub?.type || '').toLowerCase(), source: 'world' }
-    })).then((l) => { if (live) setList(l.filter((x): x is Candidate => !!x)) })
-    return () => { live = false }
-  }, [on, key, index])
-  return list
-}
-
 export function EncounterGenerator({ system, onSaved, onClose }: { system: RuleSystem; onSaved: (e: Encounter) => void; onClose: () => void }) {
   const wsId = useStore((s) => s.wsId)!
-  const { index, loaded } = useLibrary()
-  useEffect(() => { if (!loaded) useLibrary.getState().load().catch(() => undefined) }, [loaded])
   const [s, setS] = useState(load)
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(s)) } catch { /* private window */ } }, [s])
   const set = (p: Partial<Settings>) => setS((o) => ({ ...o, ...p }))
@@ -61,30 +31,11 @@ export function EncounterGenerator({ system, onSaved, onClose }: { system: RuleS
   const difficulty = (diffs.some((d) => d.id === s.difficulty) ? s.difficulty : diffs[1].id) as Difficulty
 
   // the party: the world's current party when it has one, or levels the GM gives
-  const [members, setMembers] = useState<{ name: string; level: number }[] | null>(null)
-  useEffect(() => {
-    api.party(wsId).then((ps) => setMembers(ps.map((p) => ({ name: p.title, level: totalLevel(p.sheet?.classes) })).filter((m) => m.level >= 1 && m.level <= 20)))
-      .catch(() => setMembers([]))
-  }, [wsId])
-  const useParty = members === null ? s.party !== 'custom' : members.length > 0 && s.party !== 'custom'
-  const levels: number[] | null = useParty ? (members === null ? null : members.map((m) => m.level)) : s.levels
+  const members = useParty(wsId)
+  const { levels } = partyLevels(members, s.party, s.levels)
 
   // where creatures come from: the world, and each library that has creatures (Pathfinder only has the world's: the libraries are 5e)
-  const libSources = useMemo(() => {
-    if (!index) return []
-    const n = new Map<string, number>()
-    for (const r of index.rows) if (r[1] === 'creature' && readSub(r[4]).cr != null) n.set(r[3], (n.get(r[3]) ?? 0) + 1)
-    return [...n].map(([id, count]) => ({ id, name: index.sources[id] ?? id, count })).sort((a, b) => a.name.localeCompare(b.name))
-  }, [index])
-  const chosen = s.sources ?? libSources.map((x) => x.id)
-  const world = useWorldCreatures(s.world)
-  const cands = useMemo(() => {
-    const lib: Candidate[] = system === 'pf2e' ? [] : (index?.rows ?? []).filter((r) => r[1] === 'creature' && chosen.includes(r[3])).flatMap((r) => {
-      const sub = readSub(r[4])
-      return sub.cr == null ? [] : [{ id: `lib:${r[0]}`, name: r[2], cr: sub.cr, xp: xpOfCr(sub.cr), type: sub.type, size: sub.size, source: r[3] }]
-    })
-    return dedupe([...(s.world ? world ?? [] : []), ...lib], system)
-  }, [index, chosen.join(), s.world, world, system])
+  const { cands, world, sources: libSources, chosen, index, loaded } = useCandidates(system, s.world, s.sources)
 
   const [result, setResult] = useState<GenResult | null>(null)
   const [why, setWhy] = useState('')
@@ -123,16 +74,7 @@ export function EncounterGenerator({ system, onSaved, onClose }: { system: RuleS
         <b className="grow"><Wand2 size={13} /> Generate an encounter</b>
         <button className="btn ghost sm" aria-label="Close the generator" onClick={onClose}><X size={13} /></button>
       </div>
-      <fieldset className="me-fieldset">
-        <legend>For whom</legend>
-        <label className="tt-check"><input type="radio" name="tt-gen-party" checked={useParty} disabled={!members?.length} onChange={() => set({ party: 'current' })} />
-          The current party <span className="muted">{members === null ? '(…)' : members.length ? `(${members.map((m) => `${m.name} ${m.level}`).join(', ')})` : '(the world has no party yet)'}</span></label>
-        <label className="tt-check"><input type="radio" name="tt-gen-party" checked={!useParty} onChange={() => set({ party: 'custom' })} />Other levels</label>
-        {!useParty && (
-          <input className="input" placeholder="3, 3, 4, 4" aria-label="Party levels for the generator" defaultValue={s.levels.join(', ')}
-            onBlur={(e) => set({ levels: e.target.value.split(/[ ,]+/).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 20).slice(0, 12) })} />
-        )}
-      </fieldset>
+      <PartyPicker members={members} mode={s.party} levels={s.levels} name="tt-gen-party" levelsLabel="Party levels for the generator" onChange={set} />
       <label className="sv-mini">Kind of foe
         <Select className="input" value={s.preset} onChange={(v) => set({ preset: v })} title="Kind of foe">
           {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}

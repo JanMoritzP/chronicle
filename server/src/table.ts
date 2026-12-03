@@ -101,6 +101,37 @@ const allOf = (k: string) => [...conns].filter((c) => W(c.ws) === W(k))
 
 const scenesOf = (ws: string, c?: Conn) => (db.prepare('SELECT * FROM scenes WHERE workspace_id = ? AND table_id IS ? ORDER BY sort, created_at').all(W(ws), T(ws)) as SceneRow[]).map((r) => (c ? sceneFor(c, r) : sceneJson(r)))
 const sceneRow = (id: string, ws: string) => db.prepare('SELECT * FROM scenes WHERE id = ? AND workspace_id = ? AND table_id IS ?').get(id, W(ws), T(ws)) as SceneRow | undefined
+
+// ---- creatures as tokens (an encounter staged, a map's creatures placed) -------------------------------------------------------------------
+
+const TOKEN_COLORS = ['#c0392b', '#8e44ad', '#d35400', '#16a085', '#7f8c8d', '#2e86c1']
+const CREATURE_SIZE: Record<string, number> = { tiny: 0.5, small: 1, medium: 1, large: 2, huge: 3, gargantuan: 4 }
+
+/** A creature's page, with what its token starts with: size, portrait, hit points, armor class and speed. */
+function creaturePage(pageId: string, ws: string) {
+  const page = db.prepare('SELECT title, props FROM pages WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL').get(pageId, ws) as { title: string; props: string } | undefined
+  if (!page) return null
+  const props = parse<{ sheet?: { size?: string; hp?: { max?: number }; ac?: { value?: number }; speed?: { walk?: number } }; portrait?: string }>(page.props, {})
+  const sheet = props.sheet
+  const image = typeof props.portrait === 'string' && /^\/api\/uploads\/[A-Za-z0-9-]+$/.test(props.portrait) ? props.portrait : ''
+  const data: Record<string, unknown> = { hpPrivate: true, group: page.title }
+  if (sheet?.hp?.max) data.hp = { value: sheet.hp.max, max: sheet.hp.max }
+  if (sheet?.ac?.value != null) data.ac = sheet.ac.value
+  if (sheet?.speed?.walk) data.speed = sheet.speed.walk
+  return { id: pageId, title: page.title, size: CREATURE_SIZE[String(sheet?.size ?? '').toLowerCase()] ?? 1, image, data }
+}
+
+/** Makes a token of a creature's page and tells everyone; returns its id. */
+function creatureToken(ws: string, sceneId: string, page: NonNullable<ReturnType<typeof creaturePage>>, name: string, x: number, y: number, size: number, hidden: boolean, color: string, extra: Record<string, unknown>): string {
+  const id = uid(), t = now()
+  const z = ((db.prepare('SELECT MAX(z) AS z FROM tokens WHERE scene_id = ?').get(sceneId) as { z: number | null }).z ?? 0) + 1
+  db.prepare(
+    `INSERT INTO tokens(id,scene_id,workspace_id,name,x,y,size,rotation,image,color,page_id,hidden,locked,owners,z,data,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  ).run(id, sceneId, W(ws), name, x, y, size, 0, page.image, color, page.id, hidden ? 1 : 0, 0, '[]', z, JSON.stringify({ ...page.data, ...extra }), t, t)
+  emitToken(ws, null, tokenRow(id, ws)!)
+  return id
+}
 const tokenRow = (id: string, ws: string) => {
   const r = db.prepare('SELECT t.* FROM tokens t JOIN scenes s ON s.id = t.scene_id WHERE t.id = ? AND t.workspace_id = ? AND s.table_id IS ?').get(id, W(ws), T(ws)) as TokenDb | undefined
   return r ? tokenJson(r) : undefined
@@ -1434,34 +1465,17 @@ async function handle(c: Conn, m: ClientMessage) {
       const enc = encounterRow(m.id, W(ws))
       const scene = sceneRow(m.sceneId, ws)
       if (!enc || !scene) return nack(c, m, 'no such encounter or scene')
-      const SIZE: Record<string, number> = { tiny: 0.5, small: 1, medium: 1, large: 2, huge: 3, gargantuan: 4 }
-      const COLORS = ['#c0392b', '#8e44ad', '#d35400', '#16a085', '#7f8c8d', '#2e86c1']
       const created: string[] = []
       let slot = 0, col = 0
       for (const mon of enc.monsters) {
-        const page = db.prepare('SELECT title, props FROM pages WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL').get(mon.pageId, W(ws)) as { title: string; props: string } | undefined
+        const page = creaturePage(mon.pageId, W(ws))
         if (!page) continue
-        const props = parse<{ sheet?: { size?: string; hp?: { max?: number }; ac?: { value?: number }; speed?: { walk?: number } }; portrait?: string }>(page.props, {})
-        const sheet = props.sheet
-        const size = SIZE[String(sheet?.size ?? '').toLowerCase()] ?? 1
-        const image = typeof props.portrait === 'string' && /^\/api\/uploads\/[A-Za-z0-9-]+$/.test(props.portrait) ? props.portrait : ''
-        const data: Record<string, unknown> = { hpPrivate: true, group: page.title }
-        if (sheet?.hp?.max) data.hp = { value: sheet.hp.max, max: sheet.hp.max }
-        if (sheet?.ac?.value != null) data.ac = sheet.ac.value
-        if (sheet?.speed?.walk) data.speed = sheet.speed.walk
         for (let i = 1; i <= mon.count; i++) {
           // a row of tokens that wraps after six, each one cell or more apart
-          const x = m.x + (slot % 6) * scene.grid_size * Math.max(1, size)
-          const y = m.y + Math.floor(slot / 6) * scene.grid_size * Math.max(1, size)
+          const x = m.x + (slot % 6) * scene.grid_size * Math.max(1, page.size)
+          const y = m.y + Math.floor(slot / 6) * scene.grid_size * Math.max(1, page.size)
           slot++
-          const id = uid(), t = now()
-          const z = ((db.prepare('SELECT MAX(z) AS z FROM tokens WHERE scene_id = ?').get(m.sceneId) as { z: number | null }).z ?? 0) + 1
-          db.prepare(
-            `INSERT INTO tokens(id,scene_id,workspace_id,name,x,y,size,rotation,image,color,page_id,hidden,locked,owners,z,data,created_at,updated_at)
-             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-          ).run(id, m.sceneId, W(ws), mon.count > 1 ? `${page.title} ${i}` : page.title, x, y, size, 0, image, COLORS[col % COLORS.length], mon.pageId, m.hidden ? 1 : 0, 0, '[]', z, JSON.stringify(data), t, t)
-          created.push(id)
-          emitToken(ws, null, tokenRow(id, ws)!)
+          created.push(creatureToken(ws, m.sceneId, page, mon.count > 1 ? `${page.title} ${i}` : page.title, x, y, page.size, m.hidden, TOKEN_COLORS[col % TOKEN_COLORS.length], {}))
         }
         col++
       }
@@ -1469,6 +1483,25 @@ async function handle(c: Conn, m: ClientMessage) {
       if (m.combat && created.length) {
         await handle(c, { t: 'combat.add', tokenIds: created })
         await handle(c, { t: 'combat.roll' })
+      }
+      return
+    }
+    case 'foes.place': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      if (!sceneRow(m.sceneId, ws)) return nack(c, m, 'no such scene')
+      // numbered by kind across the map ("Goblin 1", "Goblin 2"), hidden from the players until the GM shows them
+      const pages = new Map<string, ReturnType<typeof creaturePage>>()
+      for (const f of m.foes) if (!pages.has(f.pageId)) pages.set(f.pageId, creaturePage(f.pageId, W(ws)))
+      const many = new Map<string, number>(), seen = new Map<string, number>()
+      for (const f of m.foes) many.set(f.pageId, (many.get(f.pageId) ?? 0) + 1)
+      const kinds = [...pages.keys()]
+      for (const f of m.foes) {
+        const page = pages.get(f.pageId)
+        if (!page) continue
+        const n = (seen.get(f.pageId) ?? 0) + 1
+        seen.set(f.pageId, n)
+        creatureToken(ws, m.sceneId, page, many.get(f.pageId)! > 1 ? `${page.title} ${n}` : page.title, f.x, f.y, f.size, true, TOKEN_COLORS[kinds.indexOf(f.pageId) % TOKEN_COLORS.length],
+          { editorFoe: { id: f.id, x: f.x, y: f.y }, foeRole: f.role })
       }
       return
     }

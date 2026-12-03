@@ -1,9 +1,13 @@
-import { Dice5, Plus, Wand2, X } from 'lucide-react'
+import { Dice5, Plus, Swords, Wand2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { BUILT_IN_LIBRARY, CONTENT_GROUPS, picturesLibrary, type AssetLibrary, type ContentGroup } from '../tabletop/assets'
 import { DEFAULT_CONTENT, DUNGEON_KINDS, generateDungeon, INTENSITIES, ROOM_TYPES, searchRooms, type DungeonKind, type DungeonResult, type Intensity, type RoleId, type RoomNumbers } from '../tabletop/dungeon'
 import { packLookFor, type PackLooks } from '../lib/assetPacks'
-import { THEMES, type ThemeId } from '../tabletop/mapdoc'
+import { useCandidates, useParty, useSystem } from '../lib/creatures'
+import { dungeonFoes, FIGHTS, type Fights, type RoomFight } from '../tabletop/dungeonFoes'
+import { difficulties, PRESET_FOR_DUNGEON, PRESETS } from '../tabletop/encounterGen'
+import { THEMES, type DocFoe, type ThemeId } from '../tabletop/mapdoc'
+import { PartyPicker, partyLevels, type PartyMode } from './PartyPicker'
 import type { WorldPicture } from './MapEditorPanels'
 import { Select } from './Select'
 
@@ -17,9 +21,11 @@ interface Settings {
   packLook: boolean
   /** rooms it must have, exactly that many (0: never) */
   required: { role: RoleId; count: number }[]
+  /** enemies: how many fights, of what kind of foe ('' fits the dungeon), for whom */
+  fights: Fights; foePreset: string; party: PartyMode; levels: number[]
 }
 const KEY = 'chronicle.dungeonGenerator'
-const DEFAULTS: Settings = { kind: 'classic', rooms: 8, loops: 0.3, intensity: 'normal', content: { ...DEFAULT_CONTENT }, libraries: ['chronicle'], numbers: 'gm', matchLook: true, packLook: true, required: [] }
+const DEFAULTS: Settings = { kind: 'classic', rooms: 8, loops: 0.3, intensity: 'normal', content: { ...DEFAULT_CONTENT }, libraries: ['chronicle'], numbers: 'gm', matchLook: true, packLook: true, required: [], fights: 'some', foePreset: '', party: null, levels: [] }
 
 function load(): Settings {
   try {
@@ -27,22 +33,29 @@ function load(): Settings {
     return {
       ...DEFAULTS, ...s, content: { ...DEFAULTS.content, ...s.content }, kind: s.kind && s.kind in DUNGEON_KINDS ? s.kind : DEFAULTS.kind,
       required: (s.required ?? []).filter((r) => ROOM_TYPES.some((t) => t.id === r.role)),
+      fights: FIGHTS.some((f) => f.id === s.fights) ? s.fights! : DEFAULTS.fights, foePreset: PRESETS.some((p) => p.id === s.foePreset) ? s.foePreset! : '',
     }
   } catch { return DEFAULTS }
 }
 
-export function DungeonPanel({ cols, rows, theme, pictures, packs = [], looks = null, onGenerate }: {
-  cols: number; rows: number; theme: ThemeId; pictures: WorldPicture[] | null
+export function DungeonPanel({ wsId, cols, rows, theme, pictures, packs = [], looks = null, onGenerate, onFoes }: {
+  wsId: string; cols: number; rows: number; theme: ThemeId; pictures: WorldPicture[] | null
   /** imported asset packs, when there are any */
   packs?: AssetLibrary[]
   /** the floors and walls of the imported packs */
   looks?: PackLooks | null
   onGenerate: (r: DungeonResult) => Promise<boolean>
+  /** puts other enemies into the map as it is */
+  onFoes: (foes: DocFoe[]) => void
 }) {
   const [s, setS] = useState(load)
   const [seed, setSeed] = useState('')
   const [last, setLast] = useState<DungeonResult | null>(null)
   const [q, setQ] = useState('')
+  const [fights, setFights] = useState<{ list: RoomFight[]; notes: string[] } | null>(null)
+  const system = useSystem()
+  const members = useParty(wsId)
+  const { cands } = useCandidates(system, true, null)
   const found = useMemo(() => (q.trim() ? searchRooms(q).filter((r) => !s.required.some((x) => x.role === r.id)).slice(0, 8) : []), [q, s.required])
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(s)) } catch { /* private window */ } }, [s])
   const set = (p: Partial<Settings>) => setS((o) => ({ ...o, ...p }))
@@ -63,9 +76,23 @@ export function DungeonPanel({ cols, rows, theme, pictures, packs = [], looks = 
       theme: s.matchLook ? kind.theme : theme,
       look: s.packLook && looks ? packLookFor(looks, s.kind, kind.name) : undefined,
     })
-    if (!(await onGenerate(r))) return
-    setSeed(String(n)); setLast(r)
+    const f = enemies(r, n)
+    if (!(await onGenerate({ ...r, doc: { ...r.doc, foes: f.list.flatMap((x) => x.foes) } }))) return
+    setSeed(String(n)); setLast(r); setFights(f)
   }
+  // enemies for the rooms: fights of the kind of foe that fits (or the one chosen), for the party
+  const enemies = (r: DungeonResult, n: number) => {
+    const { levels } = partyLevels(members, s.party, s.levels)
+    const f = dungeonFoes(r.doc, r.rooms, s.kind, cands, { levels: levels ?? [], system, preset: s.foePreset, fights: s.fights, seed: n })
+    return { list: f.fights, notes: f.notes }
+  }
+  const otherEnemies = () => {
+    if (!last) return
+    const f = enemies(last, Math.floor(Math.random() * 1e9))
+    onFoes(f.list.flatMap((x) => x.foes)); setFights(f)
+  }
+  const diffName = (id: string) => difficulties(system).find((d) => d.id === id)?.name.toLowerCase() ?? id
+  const fightIn = (n: number) => fights?.list.find((f) => f.room === n)
 
   return (
     <div className="tt-form me-dungeon">
@@ -149,6 +176,27 @@ export function DungeonPanel({ cols, rows, theme, pictures, packs = [], looks = 
         ))}
         <p className="muted tt-hint">Pictures from packs are used before the drawings. Your own pictures count when their name or tags say what they are, like "barrel" or "altar 2x1".</p>
       </fieldset>
+      <b>Enemies</b>
+      <label className="sv-mini">How many fights
+        <Select className="input" value={s.fights} onChange={(v) => set({ fights: v as Fights })} title="Enemies in the dungeon">
+          {FIGHTS.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+        </Select>
+      </label>
+      {s.fights !== 'none' && (
+        <>
+          <label className="sv-mini">Kind of foe
+            <Select className="input" value={s.foePreset} onChange={(v) => set({ foePreset: v })} title="Kind of foe in the dungeon">
+              <option value="">Fits the dungeon ({PRESETS.find((p) => p.id === PRESET_FOR_DUNGEON[s.kind])?.name ?? 'anything'})</option>
+              {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Select>
+          </label>
+          <PartyPicker members={members} mode={s.party} levels={s.levels} name="me-dungeon-party" levelsLabel="Party levels for the dungeon" onChange={set} />
+          <p className="muted tt-hint">
+            The creatures come from this world and the libraries ({cands.length}). The boss waits at the back of its room, those who shoot stand behind cover, sentries by the doors.
+            Only you see them here; making the scene places them as hidden tokens.
+          </p>
+        </>
+      )}
       <label className="sv-mini">Room numbers
         <Select className="input" value={s.numbers} onChange={(v) => set({ numbers: v as RoomNumbers })} title="Room numbers">
           <option value="gm">Number and kind, for the GM only</option><option value="picture">Numbers in the picture</option><option value="none">None</option>
@@ -158,10 +206,14 @@ export function DungeonPanel({ cols, rows, theme, pictures, packs = [], looks = 
         <button className="btn sm primary" title="A new dungeon with a new seed" onClick={() => void run(true)}><Wand2 size={13} /> Generate a dungeon</button>
         <button className="btn sm" disabled={!seed} title="The same rooms again with the settings as they are now (another furnishing, other numbers)" onClick={() => void run(false)}><Dice5 size={13} /> Same seed again</button>
       </div>
+      {last && s.fights !== 'none' && <button className="btn sm" title="Other fights in the same rooms; the rest of the map stays as it is" onClick={otherEnemies}><Swords size={13} /> Other enemies</button>}
       {last && (
         <div className="me-result" aria-live="polite">
-          {last.notes.map((n) => <p key={n} className="tt-hint me-warn">{n}</p>)}
-          <ol>{last.rooms.map((r) => <li key={r.n} value={r.n}>{r.name}</li>)}</ol>
+          {[...last.notes, ...(fights?.notes ?? [])].map((n) => <p key={n} className="tt-hint me-warn">{n}</p>)}
+          <ol aria-label="Rooms of the dungeon">{last.rooms.map((r) => {
+            const f = fightIn(r.n)
+            return <li key={r.n} value={r.n}>{r.name}{f && <span className="muted">: {f.monsters.map((m) => `${m.count} × ${m.c.name}`).join(', ')} ({diffName(f.difficulty)})</span>}</li>
+          })}</ol>
           {last.missing.length > 0 && <p className="muted tt-hint">Not in the chosen libraries, so left out: {last.missing.join(', ')}.</p>}
         </div>
       )}

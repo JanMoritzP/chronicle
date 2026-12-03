@@ -35,6 +35,11 @@ const v2 = z.object({
   })).max(2000),
   lights: z.array(z.object({ id: itemId, x: at, y: at, radius: z.number().min(1).max(30), color: z.string().regex(/^#[0-9a-fA-F]{6}$/) })).max(300),
   labels: z.array(z.object({ id: itemId, x: at, y: at, text: z.string().min(1).max(80), size: z.number().min(0.2).max(6), gm: z.boolean() })).max(300),
+  // creatures placed for fights: a page of the world, or one of the library (see DocFoe in web/src/tabletop/mapdoc.ts)
+  foes: z.array(z.object({
+    id: itemId, x: at, y: at, ref: z.string().regex(/^(lib:[\w.:-]{1,200}|[A-Za-z0-9_-]{1,40})$/), name: z.string().min(1).max(80), size: z.number().min(0.5).max(4),
+    role: z.enum(['boss', 'leader', 'ranged', 'melee', 'sentry', 'swarm', 'lurker']), room: z.number().int().min(1).max(999).optional(),
+  })).max(200).optional(),
   theme: z.enum(['stone', 'castle', 'crypt', 'temple', 'sewer', 'wood', 'cave', 'ice', 'forest', 'desert', 'town']),
   // floors and walls from pictures (see MapLook in web/src/tabletop/mapdoc.ts)
   look: z.object({

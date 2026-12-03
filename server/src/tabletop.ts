@@ -292,6 +292,11 @@ export const clientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('deck.draw'), id, count: z.number().int().min(1).max(10), to: z.enum(['hand', 'table']) }),
   z.object({ t: z.literal('deck.play'), id, card: z.number().int().min(0).max(1000) }),
   z.object({ t: z.literal('combat.control'), action: z.enum(['start', 'next', 'prev', 'end', 'clear']) }),
+  /** the creatures of a map made into a scene: hidden tokens of their pages where the map editor placed them (see placeFoes in MapEditor.tsx) */
+  z.object({
+    t: z.literal('foes.place'), sceneId: id,
+    foes: z.array(z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/), pageId: id, x: coord, y: coord, size: z.number().min(0.5).max(4), role: z.enum(['boss', 'leader', 'ranged', 'melee', 'sentry', 'swarm', 'lurker']) })).min(1).max(200),
+  }),
   z.object({ t: z.literal('encounter.stage'), id, sceneId: id, x: coord, y: coord, hidden: z.boolean().default(true), combat: z.boolean().default(false) }),
   z.object({
     t: z.literal('draw.add'), sceneId: id, kind: z.enum(['free', 'line', 'arrow', 'polygon', 'rect', 'ellipse', 'text', 'cone', 'beam', 'blast', 'cube']), points: z.array(point).min(1).max(600),

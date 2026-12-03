@@ -2435,3 +2435,74 @@ test('the encounter generator makes a fight from the library and the world, and 
   await expect(app.getByRole('group', { name: 'Difficulty' })).toContainText('Easy')
   await expect(app.locator('.tt-enc-row')).toContainText('Goblin')
 })
+
+test('enemies in a generated dungeon: fights for the party where they make sense, made hidden tokens with the scene', { tag: '@feature:table.dungeon-enemies' }, async ({ app, api, makePage }) => {
+  // the library is shared by every test; download it from the stand-in (goblins and wolves) when no other test has yet
+  const status = await api.json<{ open5e: number }>('get', '/api/library/status')
+  if (!status.open5e) await api.json('post', '/api/library/refresh')
+  await expect.poll(async () => (await api.json<{ open5e: number }>('get', '/api/library/status')).open5e, { timeout: 30_000 }).toBeGreaterThan(5)
+  // the party: four level 3 characters
+  const pc = (name: string) => ({
+    v: 1, ruleset: '5e', kind: 'character', name, size: 'Medium', type: 'humanoid', alignment: '', abilities: { str: 14, dex: 12, con: 14, int: 10, wis: 10, cha: 10 },
+    ac: { value: 16, note: '' }, hp: { max: 28, formula: '' }, speed: { walk: 30 }, saves: {}, skills: {}, senses: {}, vulnerabilities: '', resistances: '', immunities: '', conditionImmunities: '', languages: '',
+    features: { traits: [], actions: [], bonus: [], reactions: [], legendary: [] }, classes: [{ name: 'Fighter', level: 3 }],
+  })
+  for (const n of ['Avra', 'Brin', 'Cole', 'Dace']) await makePage(n, { props: { type: 'pc', sheet: pc(n) } })
+  await app.reload()
+  await openTable(app)
+  await makeScene(app, 'Warren')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
+  await app.getByRole('button', { name: 'Open the map editor' }).click()
+  const editor = app.getByRole('dialog', { name: 'Map editor' })
+  await editor.getByRole('tab', { name: 'Dungeon' }).click()
+  const choose = async (title: string, option: string | RegExp) => { await editor.getByTitle(title, { exact: true }).click(); await app.getByRole('option', { name: option }).click() }
+  await choose('Kind of dungeon', 'Classic dungeon')
+  await editor.getByLabel('Rooms to generate').fill('6')
+  await editor.getByLabel('Seed of the dungeon').fill('4242')
+  await choose('Enemies in the dungeon', 'Many fights')
+  // the kind of foe that fits a classic dungeon, for the world's party
+  await expect(editor.getByTitle('Kind of foe in the dungeon', { exact: true })).toContainText('Fits the dungeon (Goblins, orcs and kin)')
+  await expect(editor.getByRole('group', { name: 'For whom' })).toContainText('Avra 3, Brin 3, Cole 3, Dace 3')
+  await editor.getByRole('button', { name: 'Same seed again' }).click()
+
+  // the rooms say who waits in them, of the difficulty that fits the room; the map holds the creatures
+  const rooms = editor.getByRole('list', { name: 'Rooms of the dungeon' })
+  await expect(rooms).toContainText(/\d+ × Goblin/)
+  await expect(rooms).not.toContainText('Wolf')
+  await expect(rooms).toContainText(/\((easy|medium|hard)\)/)
+  await expect(editor.locator('.me-status')).toContainText(/[1-9]\d* creatures?/)
+  const count = async () => Number((await editor.locator('.me-status').textContent())!.match(/(\d+) creatures?/)?.[1] ?? 0)
+
+  // other enemies in the same rooms
+  await editor.getByRole('button', { name: 'Other enemies' }).click()
+  await expect(rooms).toContainText(/\d+ × Goblin/)
+  await expect(editor.locator('.me-status')).toContainText(/[1-9]\d* creatures?/)
+  const now = await count()
+  expect(now).toBeGreaterThan(0)
+
+  // the creatures layer can be hidden in the editor
+  await editor.getByRole('tab', { name: 'Layers' }).click()
+  await expect(editor.getByRole('button', { name: 'Hide Creatures' })).toBeVisible()
+
+  // made into the scene: hidden tokens of a Goblin page the library made, numbered
+  await editor.getByRole('button', { name: 'Make the scene' }).click()
+  const confirm = app.getByRole('dialog').filter({ hasText: 'become hidden tokens' })
+  await expect(confirm).toContainText(`The map's ${now} creatures become hidden tokens`)
+  await confirm.locator('button[type=submit]').click()
+  await expect(editor).toHaveCount(0)
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Token' }).click()
+  await app.locator('.tt-canvas canvas').click({ position: { x: 5, y: 5 } })
+  const tokens = app.getByRole('list', { name: 'Tokens on this scene' })
+  await expect(tokens).toContainText('Goblin 1')
+  await expect(tokens).toContainText('(hidden)')
+  await expect(tokens.locator('li', { hasText: /Goblin/ })).toHaveCount(now)
+
+  // made again: the creatures nobody moved are replaced, not placed twice
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
+  await app.getByRole('button', { name: 'Open the map editor' }).click()
+  await editor.getByRole('button', { name: 'Make the scene' }).click()
+  await app.getByRole('dialog').filter({ hasText: 'become hidden tokens' }).locator('button[type=submit]').click()
+  await expect(editor).toHaveCount(0)
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Token' }).click()
+  await expect(tokens.locator('li', { hasText: /Goblin/ })).toHaveCount(now)
+})

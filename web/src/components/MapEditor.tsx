@@ -16,6 +16,7 @@ import { drawMap, drawObject, mapPicture, pictureAspect, type MapLayer } from '.
 import { sendTable, useTable, type Scene } from '../tabletop/state'
 import { pickImage, uploadImage } from '../tabletop/upload'
 import { DungeonPanel } from './DungeonPanel'
+import { importToWorld } from './Library'
 import { Inspector, LayersPanel, ObjectPalette, type ObjectPick, type WorldPicture } from './MapEditorPanels'
 import { Select } from './Select'
 
@@ -47,7 +48,7 @@ const SHORTCUTS: [string, string][] = [
   ['Enter or double click', 'Finish a shape or a wall'], ['Escape', 'Cancel, or select nothing'],
 ]
 const SCENE_PX = 70
-const LAYER_OF: Record<Ref['t'], MapLayer> = { object: 'objects', light: 'lights', label: 'labels', opening: 'walls', wall: 'walls' }
+const LAYER_OF: Record<Ref['t'], MapLayer> = { object: 'objects', light: 'lights', label: 'labels', opening: 'walls', wall: 'walls', foe: 'creatures' }
 
 type Pt = { x: number; y: number }
 type Gesture =
@@ -182,7 +183,7 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
 
   const floorCh = clearing ? CLEAR.floor : material
   const terrainCh = clearing ? CLEAR.terrain : terrain
-  const skip: ItemFilter = { object: hidden.has('objects') || locked.has('objects'), light: hidden.has('lights') || locked.has('lights'), label: hidden.has('labels') || locked.has('labels'), opening: hidden.has('walls') || locked.has('walls'), wall: hidden.has('walls') || locked.has('walls') }
+  const skip: ItemFilter = { object: hidden.has('objects') || locked.has('objects'), light: hidden.has('lights') || locked.has('lights'), label: hidden.has('labels') || locked.has('labels'), opening: hidden.has('walls') || locked.has('walls'), wall: hidden.has('walls') || locked.has('walls'), foe: hidden.has('creatures') || locked.has('creatures') }
 
   // the map on screen: the map, and what is being dragged
   const shown = useMemo(() => {
@@ -511,7 +512,7 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
     if (!walls.length && !docStats(doc).floor && !doc.objects.length) { await alertDialog('The map is empty. Draw some rooms first.'); return }
     const st = useTable.getState()
     const sceneWalls = st.walls
-    if (!(await confirmDialog(`This makes the picture of “${scene.name}” from the map and replaces its ${sceneWalls.length} walls and doors with the ones the map makes, and the lights, difficult terrain and GM notes the editor placed before. Tokens stay where they are.`, { title: 'Make the scene from the map', okLabel: 'Make the scene' }))) return
+    if (!(await confirmDialog(`This makes the picture of “${scene.name}” from the map and replaces its ${sceneWalls.length} walls and doors with the ones the map makes, and the lights, difficult terrain and GM notes the editor placed before.${doc.foes.length ? ` The map's ${doc.foes.length} creatures become hidden tokens; creatures placed before that nobody has moved are replaced.` : ''} Other tokens stay where they are.`, { title: 'Make the scene from the map', okLabel: 'Make the scene' }))) return
     setBusy(true)
     try {
       const blob = await mapPicture(doc, SCENE_PX)
@@ -534,9 +535,24 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
       for (let i = 0; i < stale.length; i += 100) sendTable({ t: 'draw.delete', ids: stale.slice(i, i + 100) })
       for (const a of terrainAreas(doc, SCENE_PX)) sendTable({ t: 'draw.add', sceneId: scene.id, kind: 'rect', points: a.points, color: '#6fb3d9', width: 1, fill: '', gmOnly: true, terrain: true })
       for (const l of doc.labels.filter((x) => x.gm)) sendTable({ t: 'draw.add', sceneId: scene.id, kind: 'text', points: [labelSpot(l)], color: '#ffd23f', width: Math.min(40, Math.max(1, Math.round((l.size * SCENE_PX * 0.7 - 14) / 3))), text: l.text, gmOnly: true })
+      await placeFoes(st.tokens)
       appliedDoc.current = doc
       onClose()
     } catch (e: any) { setBusy(false); await alertDialog(e.message ?? 'The map could not be applied.') }
+  }
+
+  // the map's creatures become hidden tokens: creatures of a library become pages of the world first. Those placed before that nobody has
+  // moved are taken away and placed again; one the GM moved stays, and is not placed twice.
+  const placeFoes = async (tokens: { id: string; x: number; y: number; data: Record<string, any> }[]) => {
+    const before = tokens.filter((t) => t.data?.editorFoe)
+    const moved = new Set(before.filter((t) => t.x !== t.data.editorFoe.x || t.y !== t.data.editorFoe.y).map((t) => t.data.editorFoe.id as string))
+    const stale = before.filter((t) => !moved.has(t.data.editorFoe.id)).map((t) => t.id)
+    for (let i = 0; i < stale.length; i += 100) sendTable({ t: 'token.delete', ids: stale.slice(i, i + 100) })
+    const pages = new Map<string, string | null>()
+    for (const ref of new Set(doc.foes.map((f) => f.ref))) pages.set(ref, ref.startsWith('lib:') ? (await importToWorld(ref.slice(4)))?.id ?? null : ref)
+    const foes = doc.foes.filter((f) => !moved.has(f.id) && pages.get(f.ref))
+      .map((f) => ({ id: f.id, pageId: pages.get(f.ref)!, x: Math.round(f.x * SCENE_PX), y: Math.round(f.y * SCENE_PX), size: f.size, role: f.role }))
+    if (foes.length) sendTable({ t: 'foes.place', sceneId: scene.id, foes })
   }
 
   const close = async () => {
@@ -655,7 +671,7 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
             onPointerCancel={() => setGesture(null)} onDoubleClick={() => { if (tool === 'shape') finishShape(); else if (tool === 'wall') setPoly([]) }} onContextMenu={(e) => e.preventDefault()}
             style={{ touchAction: 'none', cursor: gesture?.k === 'pan' ? 'grabbing' : tool === 'select' ? 'default' : 'crosshair' }} />
           <div className="me-status muted">
-            {hover && `${Math.floor(hover.x) + 1}, ${Math.floor(hover.y) + 1} · `}{[count(stats.floor, 'cell of floor', 'cells of floor'), count(stats.openings, 'opening'), count(stats.walls, 'wall'), count(stats.objects, 'object'), count(stats.lights, 'light'), count(stats.labels, 'label')].join(' · ')}
+            {hover && `${Math.floor(hover.x) + 1}, ${Math.floor(hover.y) + 1} · `}{[count(stats.floor, 'cell of floor', 'cells of floor'), count(stats.openings, 'opening'), count(stats.walls, 'wall'), count(stats.objects, 'object'), count(stats.lights, 'light'), count(stats.labels, 'label'), ...(stats.foes ? [count(stats.foes, 'creature')] : [])].join(' · ')}
           </div>
           {help && (
             <div className="me-help" role="dialog" aria-label="Keyboard shortcuts">
@@ -681,7 +697,7 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
               <p className="muted tt-hint">Hidden layers are still part of the map and its picture. Locked layers cannot be selected, so you can work on what lies under them.</p>
             </>
           )}
-          {panel === 'dungeon' && <DungeonPanel cols={doc.cols} rows={doc.rows} theme={doc.theme} pictures={pictures} packs={packLibs} looks={looks} onGenerate={generate} />}
+          {panel === 'dungeon' && <DungeonPanel wsId={wsId} onFoes={(foes) => { commit({ ...doc, foes }); setSel([]) }} cols={doc.cols} rows={doc.rows} theme={doc.theme} pictures={pictures} packs={packLibs} looks={looks} onGenerate={generate} />}
           {panel === 'map' && (
             <div className="tt-form">
               <label className="sv-mini">Look
