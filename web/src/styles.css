@@ -579,6 +579,13 @@ a.btn { display: inline-block; color: inherit; text-decoration: none; }
 .select-opt { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; cursor: pointer; user-select: none; }
 .select-opt.act { background: var(--bg-hover); }
 .select-opt.sel { color: var(--accent); font-weight: 600; }
+.select-opt-action { flex-shrink: 0; width: 26px; height: 24px; margin: -3px -4px -3px 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; opacity: 0.55; }
+.select-opt.act .select-opt-action, .select-opt-action:focus-visible { opacity: 1; }
+.select-opt-action:hover { background: var(--accent-soft); color: var(--accent); opacity: 1; }
+.dg-preview { position: fixed; z-index: 410; width: 364px; padding: 10px 12px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; animation: pop .1s ease-out; }
+.dg-preview-head { display: flex; align-items: center; gap: 4px; }
+.dg-preview canvas { display: block; border-radius: 8px; border: 1px solid var(--border); }
+.dg-preview-text { margin: 0; font-size: 12.5px; line-height: 1.4; }
 .select-group { padding: 8px 10px 2px; font-size: 0.75rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .tl { margin-bottom: 12px; }
 .tl-top, .tl-bottom { margin-bottom: 14px; }
@@ -1273,6 +1280,8 @@ button.cs-roll:disabled { cursor: default; }
 .me-packs button small { font-size: 12px; }
 .me-packs button:disabled { opacity: 0.6; cursor: default; }
 .me-widen { align-self: flex-start; }
+.me-handonly { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--bg-hover); color: var(--muted); font-size: 10.5px; vertical-align: 1px; }
+.me-grid button.handonly img { outline: 1px dashed var(--border); outline-offset: 2px; }
 .me-grid button:hover { border-color: var(--accent); transform: translateY(-1px); }
 .me-grid button.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent) inset; }
 .me-layers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }

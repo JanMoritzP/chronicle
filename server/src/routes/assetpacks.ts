@@ -264,6 +264,8 @@ export async function assetPackRoutes(app: FastifyInstance) {
     const p = ready(req, reply)
     if (!p) return
     const out = new Map<string, { path: string; pictures: number; things: number; furnishing: number; fns: Record<string, number>; skip: number; facing: number; sample?: string }>()
+    // a folder left out of furnishing still shows one of its pictures
+    const anyPicture = new Map<string, string>()
     for (const g of p.l.groups) {
       const parts = g.folder.split('/')
       for (let i = 1; i <= parts.length; i++) {
@@ -274,8 +276,10 @@ export async function assetPackRoutes(app: FastifyInstance) {
         if (g.skip) f.skip++
         else if (!g.worn && g.fns.length) { f.furnishing++; for (const fn of g.fns) f.fns[fn] = (f.fns[fn] ?? 0) + 1 }
         if (!f.sample && !g.skip && g.fns.length) f.sample = g.variants[0]
+        if (!anyPicture.has(k)) anyPicture.set(k, g.variants[0])
       }
     }
+    for (const f of out.values()) f.sample ??= anyPicture.get(f.path)
     return { ppc: p.r.ppc, fixes: settingsOf(p.r).folders, folders: [...out.values()].sort((a, b) => (a.path < b.path ? -1 : 1)) }
   })
 

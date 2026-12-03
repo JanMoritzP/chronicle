@@ -2077,7 +2077,7 @@ test('the dungeon generator: rooms a dungeon must have, found by searching, from
   await expect(editor.getByRole('list', { name: 'Rooms it must have' }).locator('li')).toHaveCount(1)
 })
 
-test('the dungeon generator: kinds of dungeon with their own rooms, from and to, and presets of the GM picked like them', { tag: '@feature:table.dungeon-presets' }, async ({ app, api }) => {
+test('the dungeon generator: kinds of dungeon with their own rooms, from and to, and presets of the GM picked like them', { tag: ['@feature:table.dungeon-presets', '@feature:table.dungeon-preview'] }, async ({ app, api }) => {
   await openTable(app)
   await makeScene(app, 'Hold')
   await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
@@ -2085,6 +2085,18 @@ test('the dungeon generator: kinds of dungeon with their own rooms, from and to,
   const editor = app.getByRole('dialog', { name: 'Map editor' })
   await editor.getByRole('tab', { name: 'Dungeon' }).click()
   const choose = async (title: string, option: string | RegExp) => { await editor.getByTitle(title, { exact: true }).click(); await app.getByRole('option', { name: option, exact: true }).click() }
+  // the eye beside a kind in the list draws a small sample of it, without choosing it
+  await editor.getByTitle('Kind of dungeon', { exact: true }).click()
+  await app.getByRole('button', { name: 'Preview: Mine' }).click()
+  const preview = app.getByRole('dialog', { name: 'Preview: Mine' })
+  await expect(preview.locator('canvas')).toBeVisible()
+  await expect(preview).toContainText('Rooms one after another')
+  await expect(preview.locator('canvas')).toHaveAttribute('aria-label', /A sample of Mine: .+/)
+  await preview.getByRole('button', { name: 'Another sample' }).click()
+  await app.keyboard.press('Escape')
+  await expect(preview).toHaveCount(0)
+  await app.keyboard.press('Escape')
+  await expect(editor.getByTitle('Kind of dungeon', { exact: true })).not.toContainText('Mine')
   // a kind of dungeon brings its own number of rooms and rooms of its own, and says how it is laid out
   await choose('Kind of dungeon', 'Dwarven hold')
   await expect(editor.getByLabel('Fewest rooms')).not.toHaveValue('')

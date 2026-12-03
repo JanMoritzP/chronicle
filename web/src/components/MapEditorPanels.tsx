@@ -145,8 +145,10 @@ const nice = (s: string) => s.replace(/^!+/, '').replace(/_/g, ' ')
 function PackTile({ id, g, pick, onPick }: { id: string; g: PackGroup; pick: ObjectPick; onPick: (p: ObjectPick, r: Recent) => void }) {
   const url = packUrl(id, g.variants[0])
   const on = !!pick.variants && pick.variants[0] === url
+  // the dungeon generator leaves these out (a folder of clutter, something broken, or nothing a room asks for); they are placed by hand
+  const handOnly = g.skip || g.worn || !g.fns.length
   return (
-    <button role="option" aria-selected={on} className={on ? 'on' : ''} title={`${g.name}, ${g.w} × ${g.h} cells${g.variants.length > 1 ? `, ${g.variants.length} variants` : ''}`}
+    <button role="option" aria-selected={on} className={`${on ? 'on' : ''}${handOnly ? ' handonly' : ''}`} title={`${g.name}, ${g.w} × ${g.h} cells${g.variants.length > 1 ? `, ${g.variants.length} variants` : ''}${handOnly ? '. Not used by the dungeon generator' : ''}`}
       onClick={() => onPick({ kind: 'image', image: url, w: g.w, h: g.h, layer: layerOf(g.fns), variants: g.variants.map((v) => packUrl(id, v)) }, { pick: { kind: 'image', image: url, w: g.w, h: g.h, layer: layerOf(g.fns), variants: g.variants.map((v) => packUrl(id, v)) }, name: g.name, thumb: thumbUrl(url) })}>
       <img src={thumbUrl(url)} alt="" loading="lazy" />
       <span>{g.name}</span>
@@ -188,7 +190,7 @@ function PackBrowser({ packs, q, setQ, pick, onPick, tile, setTile, recent: rece
       // start where the pack starts to branch (packs often wrap everything in one folder)
       let at = ''
       for (;;) {
-        const kids = d.folders.filter((f) => f.path.split('/').length === (at ? at.split('/').length + 1 : 1) && (!at || f.path.startsWith(at + '/')) && f.skip < f.things)
+        const kids = d.folders.filter((f) => f.path.split('/').length === (at ? at.split('/').length + 1 : 1) && (!at || f.path.startsWith(at + '/')))
         if (kids.length !== 1) break
         at = kids[0].path
       }
@@ -201,7 +203,7 @@ function PackBrowser({ packs, q, setQ, pick, onPick, tile, setTile, recent: rece
   useEffect(() => {
     if (!id || folders === null) return
     let live = true
-    const t = setTimeout(() => packsApi.search(id, { q, folder, limit }).then((r) => { if (live) setRes(r) }).catch(() => { if (live) setRes({ total: 0, items: [] }) }), 200)
+    const t = setTimeout(() => packsApi.search(id, { q, folder, limit, all: true }).then((r) => { if (live) setRes(r) }).catch(() => { if (live) setRes({ total: 0, items: [] }) }), 200)
     return () => { live = false; clearTimeout(t) }
   }, [id, folder, q, limit, folders])
   // at the top: a search through every pack
@@ -209,7 +211,7 @@ function PackBrowser({ packs, q, setQ, pick, onPick, tile, setTile, recent: rece
     if (id || !q.trim()) { setEverywhere(null); return }
     let live = true
     const t = setTimeout(() => {
-      Promise.all(ready.map((p) => packsApi.search(p.id, { q, limit: 40 }).then((r) => ({ id: p.id, ...r })).catch(() => ({ id: p.id, total: 0, items: [] as PackGroup[] }))))
+      Promise.all(ready.map((p) => packsApi.search(p.id, { q, limit: 40, all: true }).then((r) => ({ id: p.id, ...r })).catch(() => ({ id: p.id, total: 0, items: [] as PackGroup[] }))))
         .then((all) => { if (live) setEverywhere(all) })
     }, 200)
     return () => { live = false; clearTimeout(t) }
@@ -217,7 +219,7 @@ function PackBrowser({ packs, q, setQ, pick, onPick, tile, setTile, recent: rece
 
   const nameOf = (pid: string) => packs.find((p) => p.id === pid)?.name ?? 'Pack'
   const depth = folder ? folder.split('/').length : 0
-  const subs = (folders ?? []).filter((f) => f.path.split('/').length === depth + 1 && (!folder || f.path.startsWith(folder + '/')) && f.skip < f.things)
+  const subs = (folders ?? []).filter((f) => f.path.split('/').length === depth + 1 && (!folder || f.path.startsWith(folder + '/')))
   const crumbs = folder ? folder.split('/') : []
   const up = () => (crumbs.length ? setFolder(crumbs.slice(0, -1).join('/')) : packs.length > 1 ? setId('') : undefined)
 
@@ -244,7 +246,7 @@ function PackBrowser({ packs, q, setQ, pick, onPick, tile, setTile, recent: rece
               {packs.map((p) => (
                 <button key={p.id} disabled={p.status !== 'ready'} onClick={() => setId(p.id)}>
                   <Package size={20} className="me-folder-icon" />
-                  <span className="grow"><b>{p.name}</b><small className="muted">{p.status === 'ready' ? `${p.things} things` : p.status === 'scanning' ? `Reading… ${p.total ? Math.round((p.done / p.total) * 100) : 0}%` : 'Could not be read'}</small></span>
+                  <span className="grow"><b>{p.name}</b><small className="muted">{p.status === 'ready' ? `${p.pictures} pictures` : p.status === 'scanning' ? `Reading… ${p.total ? Math.round((p.done / p.total) * 100) : 0}%` : 'Could not be read'}</small></span>
                   <ChevronRight size={15} className="muted" />
                 </button>
               ))}
@@ -290,8 +292,8 @@ function PackBrowser({ packs, q, setQ, pick, onPick, tile, setTile, recent: rece
           {subs.map((f) => (
             <button key={f.path} onClick={() => setFolder(f.path)}>
               {f.sample ? <img src={thumbUrl(packUrl(id, f.sample))} alt="" width={28} height={28} loading="lazy" /> : <Folder size={18} className="me-folder-icon" />}
-              <span className="grow">{nice(f.path.split('/').pop()!)}</span>
-              <span className="muted" title="Things in it, with its folders">{f.things - f.skip}</span>
+              <span className="grow">{nice(f.path.split('/').pop()!)}{f.furnishing === 0 && <small className="me-handonly" title="The dungeon generator does not furnish rooms with these; you can place them yourself">by hand only</small>}</span>
+              <span className="muted" title="Things in it, with its folders">{f.things}</span>
               <ChevronRight size={14} className="muted" />
             </button>
           ))}

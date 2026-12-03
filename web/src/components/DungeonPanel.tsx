@@ -1,4 +1,4 @@
-import { Dice5, Plus, Save, Swords, Trash2, Wand2, X } from 'lucide-react'
+import { Dice5, Eye, Plus, Save, Swords, Trash2, Wand2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { askText, alertDialog, confirmDialog } from '../lib/dialog'
@@ -10,6 +10,7 @@ import { dungeonFoes, FIGHTS, type Fights, type RoomFight } from '../tabletop/du
 import { difficulties, PRESET_FOR_DUNGEON, PRESETS } from '../tabletop/encounterGen'
 import { THEMES, type DocFoe, type ThemeId } from '../tabletop/mapdoc'
 import { PartyPicker, partyLevels, type PartyMode } from './PartyPicker'
+import { DungeonPreview, type PreviewOf } from './DungeonPreview'
 import type { WorldPicture } from './MapEditorPanels'
 import { Select } from './Select'
 
@@ -90,6 +91,7 @@ export function DungeonPanel({ wsId, cols, rows, theme, pictures, packs = [], lo
   const [q, setQ] = useState('')
   const [fights, setFights] = useState<{ list: RoomFight[]; notes: string[] } | null>(null)
   const [presets, setPresets] = useState<{ id: string; name: string; data: DungeonPreset }[]>([])
+  const [preview, setPreview] = useState<PreviewOf | null>(null)
   useEffect(() => { api.listDungeonPresets().then(setPresets).catch(() => setPresets([])) }, [])
   const system = useSystem()
   const members = useParty(wsId)
@@ -170,7 +172,16 @@ export function DungeonPanel({ wsId, cols, rows, theme, pictures, packs = [], lo
   return (
     <div className="tt-form me-dungeon">
       <label className="sv-mini">Kind of dungeon
-        <Select className="input" value={mine ? `preset:${mine.id}` : s.kind} onChange={pickKind} title="Kind of dungeon">
+        <Select className="input" value={mine ? `preset:${mine.id}` : s.kind} onChange={(v) => { setPreview(null); pickKind(v) }} title="Kind of dungeon"
+          optionAction={{
+            icon: <Eye size={14} />,
+            label: (text) => `Preview: ${text}`,
+            onClick: (v, text, el) => {
+              const p = v.startsWith('preset:') ? presets.find((x) => x.id === v.slice(7)) : undefined
+              const k = (p ? (p.data.kind in DUNGEON_KINDS ? p.data.kind : 'classic') : v) as DungeonKind
+              setPreview({ kind: k, name: text, required: p ? cleanRequired(p.data.required) : kindDefaults(k).required, at: el.getBoundingClientRect() })
+            },
+          }}>
           <optgroup label="Built in">
             {Object.entries(DUNGEON_KINDS).map(([k, d]) => <option key={k} value={k}>{d.name}</option>)}
           </optgroup>
@@ -181,6 +192,11 @@ export function DungeonPanel({ wsId, cols, rows, theme, pictures, packs = [], lo
           )}
         </Select>
       </label>
+      {preview && (
+        <DungeonPreview of={preview} onClose={() => setPreview(null)} libraries={chosen}
+          theme={s.matchLook ? DUNGEON_KINDS[preview.kind].theme : theme}
+          look={s.packLook && looks ? packLookFor(looks, preview.kind, DUNGEON_KINDS[preview.kind].name) : undefined} />
+      )}
       <p className="muted tt-hint" aria-label="About this kind of dungeon">
         {mine && <>Your preset, built on {kind.name.toLowerCase()}. </>}{kind.hint[0].toUpperCase() + kind.hint.slice(1)}. {LAYOUTS[('layout' in kind && kind.layout) || 'scatter']}.
       </p>

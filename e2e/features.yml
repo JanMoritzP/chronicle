@@ -608,6 +608,9 @@ areas:
       - id: table.dungeon-presets
         name: "Dungeon generator: kinds of dungeon laid out in their own ways (round a great hall, one after another, in rows, in mirror image) with their own rooms from and to, and presets the GM saves and picks like them"
         files: [web/src/tabletop/dungeon.ts, web/src/components/DungeonPanel.tsx, server/src/routes/dungeonpresets.ts, web/src/components/Select.tsx]
+      - id: table.dungeon-preview
+        name: "Dungeon generator: an eye beside each kind of dungeon in the list draws a small sample of it on the spot (its look, rooms and furnishing), without choosing it"
+        files: [web/src/components/DungeonPreview.tsx, web/src/components/DungeonPanel.tsx, web/src/components/Select.tsx]
       - id: table.asset-packs
         name: "Asset packs: a folder of map pictures on the server read in place (Forgotten Adventures and the like), each picture read as what it is for with its size, variants and back side, folders corrected on a review screen, pictures placed from the map editor (whose palette opens on the packs, searches them all at once and remembers what was used lately) and used by the dungeon generator"
         files: [web/src/tabletop/packs.ts, server/src/routes/assetpacks.ts, web/src/components/AssetPacks.tsx, web/src/lib/assetPacks.ts, web/src/components/MapEditorPanels.tsx]

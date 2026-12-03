@@ -14,6 +14,8 @@ interface Props {
   disabled?: boolean
   title?: string
   placeholder?: string
+  /** a small button on each option (a preview of it, say): clicking it does not choose the option */
+  optionAction?: { icon: ReactNode; label: (text: string) => string; onClick: (value: string, text: string, option: HTMLElement) => void }
 }
 
 const textOf = (n: ReactNode): string =>
@@ -32,7 +34,7 @@ function optionsOf(children: ReactNode, group?: string): SelectOption[] {
 }
 
 /** A dropdown in the app's own style, used instead of the browser's native select (whose popup can't be themed). */
-export function Select({ value, onChange, children, className = '', style, disabled, title, placeholder }: Props) {
+export function Select({ value, onChange, children, className = '', style, disabled, title, placeholder, optionAction }: Props) {
   const options = useMemo(() => optionsOf(children), [children])
   const current = options.find((o) => o.value === value)
   const [open, setOpen] = useState(false)
@@ -148,6 +150,7 @@ export function Select({ value, onChange, children, className = '', style, disab
               key={o.value + i}
               role="option"
               aria-selected={o.value === value}
+              aria-label={optionAction ? o.text : undefined}
               data-active={i === active}
               className={`select-opt${o.value === value ? ' sel' : ''}${i === active ? ' act' : ''}`}
               onMouseEnter={() => setActive(i)}
@@ -156,6 +159,12 @@ export function Select({ value, onChange, children, className = '', style, disab
             >
               <span className="grow">{o.label}</span>
               {o.value === value && <Check size={14} />}
+              {optionAction && (
+                <button type="button" className="select-opt-action" aria-label={optionAction.label(o.text)} title={optionAction.label(o.text)}
+                  onClick={(e) => { e.stopPropagation(); optionAction.onClick(o.value, o.text, e.currentTarget.parentElement as HTMLElement) }}>
+                  {optionAction.icon}
+                </button>
+              )}
             </div>,
           ])}
         </div>,
