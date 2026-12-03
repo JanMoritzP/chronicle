@@ -1,4 +1,4 @@
-import { Minus, Plus, Swords, Trash2 } from 'lucide-react'
+import { Minus, Plus, Swords, Trash2, Wand2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
@@ -7,6 +7,7 @@ import { useStore } from '../store'
 import { pf2eCreatureXp, rate, xpOfCr } from '../tabletop/encounter'
 import { sendTable, useTable } from '../tabletop/state'
 import type { Encounter } from '../types'
+import { EncounterGenerator } from './EncounterGenerator'
 import { PagePicker } from './PagePicker'
 import { loadSheet } from './TableSheet'
 
@@ -42,6 +43,7 @@ export function EncounterPanel() {
   const [openId, setOpenId] = useState<string | null>(null)
   const [hidden, setHidden] = useState(true)
   const [adding, setAdding] = useState(false)
+  const [generating, setGenerating] = useState(false)
   useEffect(() => { api.listEncounters(wsId).then(setList).catch((e) => alertDialog(e.message)) }, [wsId])
   const enc = list?.find((e) => e.id === openId) ?? null
   const info = useInfo(enc?.monsters.map((m) => m.pageId) ?? [])
@@ -69,10 +71,14 @@ export function EncounterPanel() {
   return (
     <div className="tt-form">
       <b><Swords size={13} /> Encounters</b>
-      <div className="tt-row"><button className="btn sm" onClick={create}><Plus size={13} /> New encounter</button></div>
+      <div className="tt-row">
+        <button className="btn sm" onClick={create}><Plus size={13} /> New encounter</button>
+        <button className="btn sm" aria-expanded={generating} onClick={() => setGenerating(!generating)}><Wand2 size={13} /> Generate an encounter</button>
+      </div>
+      {generating && <EncounterGenerator system={system} onClose={() => setGenerating(false)} onSaved={(e) => { setList((l) => [...(l ?? []), e]); setOpenId(e.id); setGenerating(false) }} />}
       <ul className="tt-tokens" aria-label="Encounters">
         {list.map((e) => <li key={e.id}><button className={`btn ghost sm${e.id === openId ? ' on' : ''}`} onClick={() => setOpenId(e.id === openId ? null : e.id)}>{e.name}</button></li>)}
-        {list.length === 0 && <li className="muted tt-hint">Plan a fight: add creatures from your world's pages, tell Chronicle who is in the party, and see how hard it is.</li>}
+        {list.length === 0 && <li className="muted tt-hint">Plan a fight: add creatures from your world's pages, tell Chronicle who is in the party, and see how hard it is. Or let Chronicle make one from the world's creatures and the library.</li>}
       </ul>
       {enc && rated && (
         <>

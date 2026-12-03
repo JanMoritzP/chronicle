@@ -8,7 +8,7 @@ import { highlight } from '../lib/fuzzy'
 import { categoryLabel, LIBRARY_CATEGORIES, fetchLibraryEntry as fetchEntry, searchLibrary, useLibrary, type LibraryHit } from '../lib/library'
 import { importPlan } from '../lib/open5e'
 import { useStore } from '../store'
-import type { LibraryCategory, LibraryCollection, LibraryCollectionEntry, LibraryEntry } from '../types'
+import type { LibraryCategory, LibraryCollection, LibraryCollectionEntry, LibraryEntry, PageMeta } from '../types'
 import { HomebrewDialog, useCollections } from './Homebrew'
 import { EntryBody } from './LibraryEntry'
 import { Select } from './Select'
@@ -23,12 +23,9 @@ export async function addToWorld(key: string): Promise<void> {
   if (existing) { st.navigate({ type: 'page', id: existing.id }); return }
   const e = await fetchEntry(key)
   const linking = new Set(st.data.links.filter((l) => l.libKey === key).map((l) => l.sourceId)).size
-  const ws = await st.ensureWorkspace()
-  if (!ws) return
-  // homebrew brings its pictures from the library into the world
-  const plan = e.homebrew ? await homebrewPlan(e, ws, new Set(resolveTypes(st.data.pageTypes).map((t) => t.id))) : importPlan(e, useLibrary.getState().index)
-  const page = await st.createPage({ title: e.name, type: plan.type, props: plan.props, content: plan.content, tags: 'tags' in plan ? plan.tags : undefined, open: false })
+  const page = await importToWorld(key)
   if (!page) return
+  const ws = useStore.getState().wsId!
   if (linking > 0) {
     const ok = await confirmDialog(
       `${linking === 1 ? '1 page links' : `${linking} pages link`} to “${e.name}” in the library. Point ${linking === 1 ? 'that link' : 'those links'} at your new page instead?`,
@@ -351,4 +348,17 @@ export function LibraryView({ entryKey }: { entryKey?: string }) {
       </div>
     </div>
   )
+}
+
+/** Makes a page of a library entry in this world, or finds the one made before; it is not opened. The page, or null when there is no world. */
+export async function importToWorld(key: string): Promise<PageMeta | null> {
+  const st = useStore.getState()
+  const existing = st.data.pages.find((p) => p.library === key)
+  if (existing) return existing
+  const e = await fetchEntry(key)
+  const ws = await st.ensureWorkspace()
+  if (!ws) return null
+  // homebrew brings its pictures from the library into the world
+  const plan = e.homebrew ? await homebrewPlan(e, ws, new Set(resolveTypes(st.data.pageTypes).map((t) => t.id))) : importPlan(e, useLibrary.getState().index)
+  return st.createPage({ title: e.name, type: plan.type, props: plan.props, content: plan.content, tags: 'tags' in plan ? plan.tags : undefined, open: false })
 }

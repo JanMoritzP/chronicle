@@ -2368,3 +2368,70 @@ test('floors and walls from asset packs: proposed for each kind of dungeon, chos
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('the encounter generator makes a fight from the library and the world, and saves it as an encounter', { tag: '@feature:table.encounter-generator' }, async ({ app, api, makePage }) => {
+  // the library is shared by every test; download it from the stand-in (goblins and wolves) when no other test has yet
+  const status = await api.json<{ open5e: number }>('get', '/api/library/status')
+  if (!status.open5e) await api.json('post', '/api/library/refresh')
+  await expect.poll(async () => (await api.json<{ open5e: number }>('get', '/api/library/status')).open5e, { timeout: 30_000 }).toBeGreaterThan(5)
+  const sheet = {
+    v: 1, ruleset: '5e', name: 'Ash Warlord', size: 'Medium', type: 'humanoid', alignment: 'chaotic evil',
+    abilities: { str: 16, dex: 12, con: 14, int: 10, wis: 10, cha: 12 }, ac: { value: 16, note: '' }, hp: { max: 60, formula: '8d8+24' },
+    speed: { walk: 30 }, saves: {}, skills: {}, senses: {}, vulnerabilities: '', resistances: '', immunities: '', conditionImmunities: '', languages: '', cr: 3, xp: 700,
+    features: { traits: [], actions: [], bonus: [], reactions: [], legendary: [] },
+  }
+  await makePage('Ash Warlord', { props: { type: 'monster', sheet } })
+  // the world's party: four level 3 characters, whom the generator makes the fight for unless told otherwise
+  const pc = (name: string) => ({ ...sheet, kind: 'character', name, cr: undefined, xp: undefined, classes: [{ name: 'Fighter', level: 3 }] })
+  for (const n of ['Avra', 'Brin', 'Cole', 'Dace']) await makePage(n, { props: { type: 'pc', sheet: pc(n) } })
+  await app.reload()
+  await openTable(app)
+  await makeScene(app, 'Pass')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Encounters' }).click()
+  await app.getByRole('button', { name: 'Generate an encounter' }).click()
+  const gen = app.getByRole('region', { name: 'Generate an encounter' })
+  const whom = gen.getByRole('group', { name: 'For whom' })
+  await expect(whom.getByRole('radio', { name: /The current party/ })).toBeChecked()
+  await expect(whom).toContainText('Avra 3, Brin 3, Cole 3, Dace 3')
+  await expect(gen.getByLabel('Party levels for the generator')).toHaveCount(0)
+  // other levels can be given instead, and the current party chosen again
+  await whom.getByRole('radio', { name: 'Other levels' }).check()
+  await gen.getByLabel('Party levels for the generator').fill('9, 9')
+  await whom.getByRole('radio', { name: /The current party/ }).check()
+  const choose = async (title: string, option: string) => { await gen.getByTitle(title, { exact: true }).click(); await app.getByRole('option', { name: option, exact: true }).click() }
+
+  // goblins from the library: an easy fight for four level 3 characters (300 to 599 adjusted XP)
+  await choose('Kind of foe', 'Goblins, orcs and kin')
+  await choose('Difficulty', 'Easy')
+  await gen.getByRole('button', { name: 'Generate' }).click()
+  const made = gen.getByRole('list', { name: 'Generated creatures' })
+  await expect(made).toContainText(/\d+ × Goblin/)
+  await expect(gen).toContainText(/Easy: \d+ creatures, \d+ adjusted XP/)
+  await expect(made).not.toContainText('Wolf')
+
+  // the world's own creature: one big foe makes a medium fight on its own
+  await choose('Kind of foe', 'Anything')
+  await choose('Difficulty', 'Medium')
+  await choose('How they come', 'One big foe')
+  await gen.getByRole('button', { name: 'Another one' }).click()
+  await expect(made).toContainText('1 × Ash Warlord')
+  await expect(made).toContainText('in this world')
+
+  // without the world's creatures nothing makes it: it says why
+  const sources = gen.getByRole('group', { name: 'Take the creatures from' })
+  await sources.getByLabel(/This world's creatures/).uncheck()
+  await gen.getByRole('button', { name: 'Another one' }).click()
+  await expect(gen.getByRole('status')).toContainText('No mix of anything makes a medium fight')
+
+  // saved: the goblins of the library become a page of the world, and the encounter is rated as it was made
+  await choose('How they come', 'Any way')
+  await choose('Difficulty', 'Easy')
+  await choose('Kind of foe', 'Goblins, orcs and kin')
+  await gen.getByRole('button', { name: /Another one|Generate/ }).click()
+  await expect(made).toContainText('Goblin')
+  await gen.getByRole('button', { name: 'Save as an encounter' }).click()
+  await expect(gen).toHaveCount(0)
+  await expect(app.getByRole('list', { name: 'Encounters' })).toContainText('Goblins, orcs and kin, easy')
+  await expect(app.getByRole('group', { name: 'Difficulty' })).toContainText('Easy')
+  await expect(app.locator('.tt-enc-row')).toContainText('Goblin')
+})

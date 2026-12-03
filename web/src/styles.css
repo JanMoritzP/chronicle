@@ -2010,3 +2010,5 @@ div.ps-row.static { border: 1px solid var(--border); border-radius: 8px; backgro
 .me-folders { display: flex; flex-wrap: wrap; gap: 4px; }
 .me-folders button { font-size: 11px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer; }
 .ap-looks .ap-strip { width: 96px; height: 24px; object-fit: cover; flex: none; }
+.tt-gen { padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.tt-gen-result ul { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
