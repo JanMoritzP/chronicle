@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { userFromRequest, type AuthUser } from './auth.js'
 import { db } from './db.js'
 import { publishWorld } from './live.js'
-import { levelOnPage, worldAccess, type MemberRole, type WorldAccess } from './pageAccess.js'
+import { levelOnPage, madeBy, worldAccess, type MemberRole, type WorldAccess } from './pageAccess.js'
 import { playsInWorld } from './players.js'
 
 export type WorldRole = MemberRole
@@ -14,6 +14,8 @@ declare module 'fastify' {
     worldRole?: WorldRole
     /** a read-only member changing a page they were given (the character they play, or a page opened to them): only its text and sheet */
     playerEdit?: boolean
+    /** the page the request is about was made by the person asking (their own note or character) */
+    ownPage?: boolean
   }
 }
 
@@ -43,6 +45,9 @@ export function accessOf(req: FastifyRequest, ws: string = req.worldId ?? ''): W
   cache.set(req, a)
   return a
 }
+
+/** Has this person made a page of their own in this world (so may upload pictures for it)? */
+const makesInWorld = (ws: string, userId: string) => !!db.prepare('SELECT 1 FROM pages WHERE workspace_id = ? AND created_by = ? AND deleted_at IS NULL').get(ws, userId)
 
 export function visibleWorldIds(user: AuthUser): string[] {
   const rows = user.role === 'owner'
@@ -104,6 +109,11 @@ function pageOfPath(path: string): string | undefined {
 const WRITES = new Set(['POST', 'PATCH', 'PUT', 'DELETE'])
 const PLAYER_PAGE = /^\/api\/pages\/([^/]+)$/
 const PLAYER_UPLOAD = /^\/api\/workspaces\/[^/]+\/uploads$/
+// what a read-only player may do with what is their own: make pages (notes and characters) and quick notes, and share, delete and
+// bring back their own pages; the routes check the rest (a new page only at the top, a quick note only their own)
+const OWN_PAGE_WRITE = /^\/api\/pages\/[^/]+(?:\/access|\/restore|\/purge)?$/
+const NEW_PAGE = /^\/api\/workspaces\/[^/]+\/pages$/
+const QUICK_NOTE = /^\/api\/(?:workspaces\/[^/]+\/zettels|zettels\/[^/]+)$/
 const AREA = /^\/api\/(?:workspaces\/[^/]+\/)?([a-z-]+)/
 
 export function accessRoutes(app: FastifyInstance) {
@@ -125,11 +135,16 @@ export function accessRoutes(app: FastifyInstance) {
     const level = pageId ? levelOnPage(user, pageId, role) : null
     if (level === 'none') return reply.code(404).send({ error: 'not found' })
 
+    const own = !!pageId && madeBy(pageId, user.id)
+    if (own) req.ownPage = true
     if (role === 'viewer' && write) {
-      // a reader may change a page given to them (the character they play, or one opened to them), and upload a picture for it
+      // a reader may change a page given to them (the character they play, or one opened to them), and upload a picture for it;
+      // and keep pages and quick notes of their own
       const page = req.method === 'PATCH' ? PLAYER_PAGE.exec(path)?.[1] : undefined
       const upload = req.method === 'POST' && PLAYER_UPLOAD.test(path)
-      if (!(page && level === 'edit') && !(upload && playsInWorld(ws, user.id))) return reply.code(403).send({ error: 'read-only account' })
+      const ownWrite = own && OWN_PAGE_WRITE.test(path)
+      const making = (req.method === 'POST' && NEW_PAGE.test(path)) || QUICK_NOTE.test(path)
+      if (!(page && level === 'edit') && !(upload && (playsInWorld(ws, user.id) || makesInWorld(ws, user.id))) && !ownWrite && !making) return reply.code(403).send({ error: 'read-only account' })
       req.playerEdit = true
     } else if (write && level === 'view') {
       return reply.code(403).send({ error: 'You can read this page but not change it.' })

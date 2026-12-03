@@ -33,11 +33,11 @@ export const hasRule = (r: AccessRule | null | undefined): r is AccessRule => !!
 export const LEVEL_LABEL: Record<AccessLevel, string> = { edit: 'Can change', view: 'Can read', none: 'Hidden' }
 
 /** A few words on what a rule does, for menus and the page's details. */
-export function ruleSummary(rule: AccessRule | null | undefined, members: { id: string; username: string }[] = []): string {
+export function ruleSummary(rule: AccessRule | null | undefined, members: { id: string; username: string }[] = [], mine = false): string {
   if (!hasRule(rule)) return 'Everyone by their role'
   const name = (id: string) => members.find((m) => m.id === id)?.username ?? 'someone'
   const people = Object.entries(rule.people ?? {})
-  const base = rule.everyone === 'none' ? 'Only GMs' : rule.everyone === 'view' ? 'Everyone can read' : rule.everyone === 'edit' ? 'Everyone can change' : 'Everyone by their role'
+  const base = rule.everyone === 'none' ? (mine ? 'Only you and the GMs' : 'Only GMs') : rule.everyone === 'view' ? 'Everyone can read' : rule.everyone === 'edit' ? 'Everyone can change' : 'Everyone by their role'
   if (!people.length) return base
   const plus = people.filter(([, l]) => l !== 'none').map(([id]) => name(id))
   const minus = people.filter(([, l]) => l === 'none').map(([id]) => name(id))

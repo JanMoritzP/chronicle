@@ -46,8 +46,9 @@ function afterRuleChange(ws: string) {
 export async function accessRuleRoutes(app: FastifyInstance) {
   const body = z.object({ rule: ruleSchema.nullable() })
 
+  // a GM, or the player who made the page (their own note or character, which they share as they like)
   app.put('/api/pages/:id/access', { preHandler: requireUser }, async (req, reply) => {
-    if (!onlyGm(req, reply)) return
+    if (!req.ownPage && !onlyGm(req, reply)) return
     const { id } = req.params as { id: string }
     const b = body.safeParse(req.body)
     if (!b.success) return reply.code(400).send({ error: 'bad request' })

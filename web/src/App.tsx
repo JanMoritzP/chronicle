@@ -159,8 +159,9 @@ function Shell() {
       e.preventDefault()
       switch (action) {
         case 'search': st.setUi({ searchOpen: !st.searchOpen, searchInitial: '' }); break
-        case 'newPage': if (!readOnly) st.createPage(); break
-        case 'capture': if (!readOnly) st.setUi({ captureOpen: true }); break
+        // players make notes and quick notes of their own
+        case 'newPage': st.createPage().catch(() => {}); break
+        case 'capture': st.setUi({ captureOpen: true }); break
         case 'zen': st.setUi({ zen: !st.zen }); break
         case 'back': st.back(); break
         case 'forward': st.forward(); break

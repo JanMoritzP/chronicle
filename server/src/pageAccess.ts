@@ -11,8 +11,11 @@ import { playersOf } from './players.js'
  * A world member has a role: GM (sees and changes everything, secrets included), editor (writes) or viewer (reads).
  * A page or a folder can carry an access rule that changes this for everyone in the world or for single people:
  * `{ everyone?: level, people?: { [userId]: level } }` with level none, view or edit. A page without a rule follows the
- * nearest folder above it that has one; with none at all, the role decides. GMs are never limited by a rule, and the
- * people who play a character always reach its page.
+ * nearest folder above it that has one; with none at all, the role decides, unless the world is set so that players see only
+ * what is shared with them (`sharedOnly` in the world's settings): then a page or folder without a rule is hidden from everyone
+ * but GMs. GMs are never limited by a rule, the people who play a character always reach its page, and so does the player who
+ * made a page (their own notes and characters: `pages.created_by`). A page a read-only player makes starts hidden from the
+ * others; they can share it themselves.
  *
  * Secret boxes (callouts of kind "secret") are for GMs. A secret can name people who may read it as well (`reveal`).
  * Everyone else gets the page without them: in the page itself, its search text, outline, links, todos and comments.
@@ -46,13 +49,19 @@ export function storedRule(rule: AccessRule | null): string | null {
   return clean.everyone || clean.people ? JSON.stringify(clean) : null
 }
 
-/** The role of a member who has no rule in the way. */
-const baseLevel = (role: MemberRole): Level => (role === 'viewer' ? 'view' : 'edit')
+/** The role of a member who has no rule in the way: in a world where players see only what is shared with them, nothing. */
+const baseLevel = (role: MemberRole, sharedOnly: boolean): Level => (sharedOnly ? 'none' : role === 'viewer' ? 'view' : 'edit')
 
-function levelUnder(rule: AccessRule | null, userId: string, role: MemberRole): Level {
+function levelUnder(rule: AccessRule | null, userId: string, role: MemberRole, sharedOnly: boolean): Level {
   if (role === 'gm') return 'edit'
-  if (!rule) return baseLevel(role)
-  return rule.people?.[userId] ?? rule.everyone ?? baseLevel(role)
+  if (!rule) return baseLevel(role, sharedOnly)
+  return rule.people?.[userId] ?? rule.everyone ?? baseLevel(role, sharedOnly)
+}
+
+/** Does the world show players only what is shared with them? */
+export function sharedOnly(ws: string): boolean {
+  const row = db.prepare('SELECT settings FROM workspaces WHERE id = ?').get(ws) as { settings: string | null } | undefined
+  try { return JSON.parse(row?.settings || '{}').sharedOnly === true } catch { return false }
 }
 
 interface FolderRow { id: string; parent_id: string | null; access: string | null }
@@ -76,14 +85,14 @@ function foldersOf(ws: string): Map<string, FolderRow> {
   return new Map((db.prepare('SELECT id, parent_id, access FROM folders WHERE workspace_id = ?').all(ws) as FolderRow[]).map((f) => [f.id, f]))
 }
 
-interface PageAccessRow { id: string; folder_id: string | null; access: string | null; props: string }
+interface PageAccessRow { id: string; folder_id: string | null; access: string | null; props: string; created_by: string | null }
 
-function pageLevel(row: PageAccessRow, folders: Map<string, FolderRow>, userId: string, role: MemberRole): Level {
+function pageLevel(row: PageAccessRow, folders: Map<string, FolderRow>, userId: string, role: MemberRole, shared: boolean): Level {
   if (role === 'gm') return 'edit'
-  // the people who play a character always reach its page
-  if (playersOf(row.props).includes(userId)) return 'edit'
+  // the people who play a character always reach its page, and a player the page they made
+  if (playersOf(row.props).includes(userId) || row.created_by === userId) return 'edit'
   const own = parseRule(row.access)
-  return levelUnder(own ?? folderRule(folders, row.folder_id).rule, userId, role)
+  return levelUnder(own ?? folderRule(folders, row.folder_id).rule, userId, role, shared)
 }
 
 /** Everything one person may see and change in one world, worked out once per request. */
@@ -99,23 +108,26 @@ export interface WorldAccess {
   folderLevel(folderId: string | null): Level
   /** The rule a page or a new page in this folder would follow, as text, so two places can be compared. */
   ruleKey(folderId: string | null): string
+  /** pages this person made (empty for GMs, who are never limited anyway) */
+  mine(pageId: string): boolean
 }
 
 export function worldAccess(user: AuthUser, ws: string, role: MemberRole): WorldAccess {
   const gm = role === 'gm'
+  const shared = !gm && sharedOnly(ws)
   const folders = foldersOf(ws)
-  const pages = gm ? new Map<string, PageAccessRow>() : new Map((db.prepare('SELECT id, folder_id, access, props FROM pages WHERE workspace_id = ?').all(ws) as PageAccessRow[]).map((p) => [p.id, p]))
+  const pages = gm ? new Map<string, PageAccessRow>() : new Map((db.prepare('SELECT id, folder_id, access, props, created_by FROM pages WHERE workspace_id = ?').all(ws) as PageAccessRow[]).map((p) => [p.id, p]))
   const levels = new Map<string, Level>()
   const level = (id: string): Level => {
     if (gm) return 'edit'
     const hit = levels.get(id)
     if (hit) return hit
     const row = pages.get(id)
-    const l = row ? pageLevel(row, folders, user.id, role) : 'none'
+    const l = row ? pageLevel(row, folders, user.id, role, shared) : 'none'
     levels.set(id, l)
     return l
   }
-  const folderLevel = (folderId: string | null) => levelUnder(folderRule(folders, folderId).rule, user.id, role)
+  const folderLevel = (folderId: string | null) => levelUnder(folderRule(folders, folderId).rule, user.id, role, shared)
   let shownFolders: Set<string> | null = null
   const seesFolder = (folderId: string) => {
     if (gm) return true
@@ -131,6 +143,7 @@ export function worldAccess(user: AuthUser, ws: string, role: MemberRole): World
     userId: user.id, role, gm, level, folderLevel, seesFolder,
     sees: (id) => !id || level(id) !== 'none',
     ruleKey: (folderId) => JSON.stringify(folderRule(folders, folderId).rule),
+    mine: (id) => pages.get(id)?.created_by === user.id,
   }
 }
 
@@ -148,9 +161,14 @@ export function seesThing(a: WorldAccess, raw: string | null | undefined, pageId
 /** The level of one person on one page, without loading the whole world. */
 export function levelOnPage(user: AuthUser, pageId: string, role: MemberRole): Level {
   if (role === 'gm') return 'edit'
-  const row = db.prepare('SELECT id, folder_id, access, props, workspace_id FROM pages WHERE id = ?').get(pageId) as (PageAccessRow & { workspace_id: string }) | undefined
+  const row = db.prepare('SELECT id, folder_id, access, props, created_by, workspace_id FROM pages WHERE id = ?').get(pageId) as (PageAccessRow & { workspace_id: string }) | undefined
   if (!row) return 'none'
-  return pageLevel(row, foldersOf(row.workspace_id), user.id, role)
+  return pageLevel(row, foldersOf(row.workspace_id), user.id, role, sharedOnly(row.workspace_id))
+}
+
+/** Did this person make this page? (Their own notes and characters, which they may share, change and delete.) */
+export function madeBy(pageId: string, userId: string): boolean {
+  return (db.prepare('SELECT created_by FROM pages WHERE id = ?').get(pageId) as { created_by: string | null } | undefined)?.created_by === userId
 }
 
 /** What a GM is shown about where a page's rule comes from. */

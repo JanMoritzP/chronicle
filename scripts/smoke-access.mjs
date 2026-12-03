@@ -166,6 +166,48 @@ check('nor where its page is pinned', !(await call('GET', `/api/pages/${plot.id}
 check('a player who does not see it can not move it', (await call('PATCH', `/api/items/${marker.id}`, { geometry: [5, 5] }, alice.cookie)).status === 404)
 check('a rule on a marker can not give the right to change', (await call('PUT', `/api/items/${town.id}/access`, { rule: { everyone: 'edit' } }, gmCookie)).status === 200 && (await call('GET', `/api/maps/${map.id}`, null, gmCookie)).data.items.find((i) => i.id === town.id).access === null)
 
+// ---------- a player's own pages, characters and quick notes ----------
+const sees = async (c, id) => (await call('GET', `/api/workspaces/${ws}/bootstrap`, null, c)).data.pages.some((p) => p.id === id)
+const veraNote = await call('POST', `/api/workspaces/${ws}/pages`, { title: 'Vera notes', props: { players: [alice.id] } }, vera.cookie)
+check('a read-only player makes a page of their own', veraNote.status === 200)
+const vnote = veraNote.data.id
+check('it is theirs, private at first', (await sees(vera.cookie, vnote)) && !(await sees(alice.cookie, vnote)) && (await sees(gmCookie, vnote)))
+check('it is marked as theirs', (await call('GET', `/api/workspaces/${ws}/bootstrap`, null, vera.cookie)).data.pages.find((p) => p.id === vnote)?.mine === true)
+check('they can not say who plays a page', !JSON.stringify((await call('GET', `/api/pages/${vnote}`, null, gmCookie)).data.props ?? {}).includes(alice.id))
+check('they change it in full', (await call('PATCH', `/api/pages/${vnote}`, { title: 'Vera plans', tags: ['plans'] }, vera.cookie)).status === 200)
+check('but do not move it', (await call('PATCH', `/api/pages/${vnote}`, { folderId: null }, vera.cookie)).status === 403)
+const vchar = (await call('POST', `/api/workspaces/${ws}/pages`, { title: 'Vera the bold', props: { type: 'pc', players: [alice.id] } }, vera.cookie)).data
+check('their own character is played by them alone', JSON.stringify((await call('GET', `/api/pages/${vchar.id}`, null, gmCookie)).data.props.players) === JSON.stringify([vera.id]))
+check('nor can they change who plays it', (await call('PATCH', `/api/pages/${vchar.id}`, { propsPatch: { players: [alice.id] } }, vera.cookie)).status === 403)
+check('another player can not open it', (await call('GET', `/api/pages/${vchar.id}`, null, alice.cookie)).status === 404)
+check('they share their note', (await call('PUT', `/api/pages/${vnote}/access`, { rule: { everyone: 'view' } }, vera.cookie)).status === 200 && (await sees(alice.cookie, vnote)))
+check('a player who reads it can not change it', (await call('PATCH', `/api/pages/${vnote}`, { title: 'x' }, alice.cookie)).status === 403)
+check('nor set who sees it', (await call('PUT', `/api/pages/${vnote}/access`, { rule: null }, alice.cookie)).status === 403)
+check('a read-only player can not set who sees a page of the GM', (await call('PUT', `/api/pages/${plot.id}/access`, { rule: null }, vera.cookie)).status !== 200)
+check('nor delete it', (await call('DELETE', `/api/pages/${plot.id}`, null, vera.cookie)).status !== 200)
+check('they can not put a page in a folder they only read', (await call('POST', `/api/workspaces/${ws}/pages`, { title: 'x', folderId: (await call('POST', `/api/workspaces/${ws}/folders`, { name: 'GM stuff' }, gmCookie)).data.id }, vera.cookie)).status === 403)
+check('they delete their own page', (await call('DELETE', `/api/pages/${vnote}`, null, vera.cookie)).status === 200)
+check('and see it in the trash as theirs', (await call('GET', `/api/workspaces/${ws}/trash`, null, vera.cookie)).data.find((p) => p.id === vnote)?.mine === true)
+check('and bring it back', (await call('POST', `/api/pages/${vnote}/restore`, null, vera.cookie)).status === 200)
+const qn = await call('POST', `/api/workspaces/${ws}/zettels`, { body: 'Vera thinks', tags: [] }, vera.cookie)
+check('a read-only player keeps quick notes', qn.status === 200)
+const notesOf = async (c) => (await call('GET', `/api/workspaces/${ws}/bootstrap`, null, c)).data.zettels.map((z) => z.body)
+check('a quick note is for its writer alone', (await notesOf(vera.cookie)).includes('Vera thinks') && !(await notesOf(alice.cookie)).includes('Vera thinks') && !(await notesOf(gmCookie)).includes('Vera thinks'))
+const zid = qn.data.id
+check('nobody else changes or deletes it', (await call('PATCH', `/api/zettels/${zid}`, { processed: true }, alice.cookie)).status === 404 && (await call('DELETE', `/api/zettels/${zid}`, null, gmCookie)).status === 404)
+
+// ---------- players see only what is shared with them ----------
+const openLore = await page('Open lore', [para('Everyone knows.')])
+check('by default a player reads a page without a rule', await sees(alice.cookie, openLore.id))
+check('only a GM turns it on', (await call('PATCH', `/api/workspaces/${ws}`, { settings: { sharedOnly: true } }, alice.cookie)).status === 403)
+check('a GM turns it on', (await call('PATCH', `/api/workspaces/${ws}`, { settings: { sharedOnly: true } }, gmCookie)).status === 200)
+check('then a page without a rule is hidden from players', !(await sees(alice.cookie, openLore.id)) && (await call('GET', `/api/pages/${openLore.id}`, null, alice.cookie)).status === 404)
+check('a page shared with them still shows', (await sees(vera.cookie, vnote)) && (await sees(alice.cookie, vnote)))
+check('their own character still shows', await sees(vera.cookie, vchar.id))
+check('GMs still see everything', await sees(cora.cookie, openLore.id))
+await call('PATCH', `/api/workspaces/${ws}`, { settings: { sharedOnly: false } }, gmCookie)
+check('turned off, players read it again', await sees(alice.cookie, openLore.id))
+
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await sleep(100)
 console.log(failed ? `\n${failed} FAILED` : '\nall passed')

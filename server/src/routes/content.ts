@@ -1,10 +1,11 @@
-﻿import type { FastifyInstance } from 'fastify'
+﻿import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { accessOf, addMember, visibleWorldIds, worldRole } from '../access.js'
 import { hidesSecretFrom, mayHoldSecret, parseRule, readerView, revealToWriter, ruleInfo, visibleLinks, withoutSecrets, type LinkRow } from '../pageAccess.js'
 import { requireEditor, requireOwner, requireUser } from '../auth.js'
 import { db, now } from '../db.js'
 import { publishWorld } from '../live.js'
+import { revalidateCollab } from '../collab.js'
 import { emptyDoc, ensureHeadingIds, type DocNode } from '../doc.js'
 import { parseSheet, patchSheet } from '../sheet.js'
 import { templatesOf } from './templates.js'
@@ -21,6 +22,11 @@ function wsExists(id: string) {
 }
 
 /** True when the row with this id belongs to the given world, so ids sent by a client can never pull in another world's data. */
+/** A quick note is its writer's; one from before notes had a writer is the GMs'. */
+function ownsNote(req: FastifyRequest, z: { created_by: string | null; workspace_id: string }): boolean {
+  return z.created_by ? z.created_by === req.user!.id : accessOf(req, z.workspace_id).gm
+}
+
 function sameWorld(table: 'folders' | 'pages' | 'zettels', id: string, ws: string) {
   return !!db.prepare(`SELECT 1 FROM ${table} WHERE id = ? AND workspace_id = ?`).get(id, ws)
 }
@@ -50,11 +56,13 @@ const settingsSchema = z.object({
   look: z.string().regex(/^[a-z][a-z0-9-]{0,29}$/).nullable(),
   /** What the GM has set the mood to for the whole table, or null for none. */
   mood: z.enum(MOODS).nullable(),
+  /** Players see only what is shared with them (and what they play or made themselves): a page or folder without a rule is for GMs. */
+  sharedOnly: z.boolean(),
 }).partial()
 
 export const DEFAULT_WORLD_SETTINGS = {
   newPageTodo: 'Fill me', system: '5e' as '5e' | '5e-2024' | 'pf2e', invites: false, pack: null as string | null,
-  look: null as string | null, mood: null as Mood | null,
+  look: null as string | null, mood: null as Mood | null, sharedOnly: false,
 }
 
 export function worldSettings(raw: string | null | undefined) {
@@ -68,6 +76,7 @@ export function worldSettings(raw: string | null | undefined) {
     ...(saved.system === '5e' || saved.system === '5e-2024' || saved.system === 'pf2e' ? { system: saved.system as '5e' | '5e-2024' | 'pf2e' } : {}),
     ...(typeof saved.look === 'string' && saved.look ? { look: saved.look as string } : {}),
     ...((MOODS as readonly string[]).includes(saved.mood) ? { mood: saved.mood as Mood } : {}),
+    ...(saved.sharedOnly === true ? { sharedOnly: true } : {}),
   }
 }
 
@@ -133,6 +142,8 @@ export async function contentRoutes(app: FastifyInstance) {
     const look = b.data.settings && ('look' in b.data.settings || 'mood' in b.data.settings)
     // the world's look and the table's mood are for everyone, so only a GM sets them
     if (look && worldRole(req.user!, id) !== 'gm') return reply.code(403).send({ error: 'Only a GM can change how the world looks.' })
+    const sharing = b.data.settings?.sharedOnly !== undefined
+    if (sharing && worldRole(req.user!, id) !== 'gm') return reply.code(403).send({ error: 'Only a GM can change who sees what.' })
     if (b.data.name) db.prepare('UPDATE workspaces SET name = ? WHERE id = ?').run(b.data.name, id)
     if (b.data.settings) {
       const next: Record<string, unknown> = { ...worldSettings(row.settings), ...b.data.settings }
@@ -152,6 +163,8 @@ export async function contentRoutes(app: FastifyInstance) {
     }
     const settings = worldSettings((db.prepare('SELECT settings FROM workspaces WHERE id = ?').get(id) as { settings: string }).settings)
     if (look) publishWorld(id, { k: 'look', look: settings.look, mood: settings.mood })
+    // who sees what changed for everyone: their lists reload and live editors are checked again
+    if (sharing) { revalidateCollab(); publishWorld(id, { k: 'refresh', area: 'access' }) }
     return { ok: true, settings }
   })
 
@@ -182,10 +195,11 @@ export async function contentRoutes(app: FastifyInstance) {
     ).all(ws) as { id: string; parentId: string | null; name: string; sort: number; access: string | null }[])
       .filter((f) => a.seesFolder(f.id))
       .map(({ access, ...f }) => ({ ...f, ...(a.gm ? { access: parseRule(access) } : { level: a.folderLevel(f.id) }) }))
-    const zettels = db.prepare(
-      `SELECT id, body, tags, created_at AS createdAt, page_id AS pageId, processed_at AS processedAt
+    // quick notes are the writer's own; those from before they had a writer are the GMs'
+    const zettels = (db.prepare(
+      `SELECT id, body, tags, created_at AS createdAt, page_id AS pageId, processed_at AS processedAt, created_by AS createdBy
        FROM zettels WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY created_at DESC`,
-    ).all(ws) as any[]
+    ).all(ws) as any[]).filter((z) => (z.createdBy ? z.createdBy === user.id : a.gm)).map(({ createdBy: _, ...z }) => z)
     return {
       /** what this person is in the world: gm, editor or viewer */
       role: a.role,
@@ -206,6 +220,8 @@ export async function contentRoutes(app: FastifyInstance) {
           wordCount: v ? v.wordCount : p.word_count, createdAt: p.created_at, updatedAt: p.updated_at,
           todos: v ? openTodosIn(p.id, v.todos) : todoMap.get(p.id) ?? 0,
           ...(a.gm ? { access: parseRule(p.access) } : { level: a.level(p.id) }),
+          // made by this player: theirs to share and delete
+          ...(!a.gm && a.mine(p.id) ? { mine: true, access: parseRule(p.access) } : {}),
         }
       }),
     }
@@ -288,16 +304,30 @@ export async function contentRoutes(app: FastifyInstance) {
     if (b.data.folderId && !sameWorld('folders', b.data.folderId, ws)) return reply.code(400).send({ error: 'bad request' })
     if (b.data.sourceZettelId && !sameWorld('zettels', b.data.sourceZettelId, ws)) return reply.code(400).send({ error: 'bad request' })
     if (b.data.props && !validSheetProps(b.data.props)) return reply.code(400).send({ error: 'bad request' })
-    if (accessOf(req, ws).folderLevel(b.data.folderId ?? null) !== 'edit') return reply.code(403).send({ error: 'You can not add pages to this folder.' })
+    const acc = accessOf(req, ws)
+    // a player who only reads the world makes pages of their own at the top: notes and characters only they (and the GMs) see at first
+    const ownOnly = acc.role === 'viewer'
+    if (ownOnly ? !!b.data.folderId && acc.folderLevel(b.data.folderId) !== 'edit' : acc.folderLevel(b.data.folderId ?? null) !== 'edit') {
+      return reply.code(403).send({ error: 'You can not add pages to this folder.' })
+    }
+    if (b.data.sourceZettelId && !acc.gm && (db.prepare('SELECT created_by FROM zettels WHERE id = ?').get(b.data.sourceZettelId) as { created_by: string | null } | undefined)?.created_by !== req.user!.id) {
+      return reply.code(400).send({ error: 'bad request' })
+    }
+    // who plays a character is the GM's to say; a player's own character is played by them
+    if (b.data.props && !acc.gm) {
+      if (b.data.props.type === 'pc') b.data.props.players = [req.user!.id]
+      else delete b.data.props.players
+    }
+    const access = ownOnly ? JSON.stringify({ everyone: 'none' }) : null
     const id = uid()
     const doc = ensureHeadingIds(b.data.imported ? b.data.content ?? emptyDoc() : withStarterTodo(b.data.content ?? emptyDoc(), ws, !!b.data.content))
     if (!accessOf(req, ws).gm) revealToWriter(doc, req.user!.id)
     const t = now()
     db.transaction(() => {
       db.prepare(
-        `INSERT INTO pages(id,workspace_id,folder_id,title,content,props,source_zettel_id,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?)`,
-      ).run(id, ws, b.data.folderId ?? null, b.data.title, JSON.stringify(doc), JSON.stringify(b.data.props ?? {}), b.data.sourceZettelId ?? null, t, t)
+        `INSERT INTO pages(id,workspace_id,folder_id,title,content,props,source_zettel_id,created_at,updated_at,created_by,access)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+      ).run(id, ws, b.data.folderId ?? null, b.data.title, JSON.stringify(doc), JSON.stringify(b.data.props ?? {}), b.data.sourceZettelId ?? null, t, t, req.user!.id, access)
       const ex = reindexLinks(id, ws, doc)
       db.prepare('UPDATE pages SET text = ?, outline = ?, word_count = ?, has_stats = ? WHERE id = ?').run(ex.text, JSON.stringify(ex.outline), ex.wordCount, ex.hasStats ? 1 : 0, id)
       if (b.data.tags) setTags(id, b.data.tags)
@@ -359,8 +389,17 @@ export async function contentRoutes(app: FastifyInstance) {
     if (!p) return reply.code(404).send({ error: 'not found' })
     const d = b.data
     // someone who only reads the world changes the page of their own character: its title, text and sheet, nothing else
-    if (req.playerEdit && (d.icon !== undefined || d.folderId !== undefined || d.aliases || d.tags || d.props || d.propsPatch?.type !== undefined || d.propsPatch?.players || d.propsPatch?.library !== undefined || d.propsPatch?.rules !== undefined)) {
+    // a page they made themselves is theirs to change in full, except where it lies and who plays it
+    if (req.playerEdit && req.ownPage && (d.folderId !== undefined || d.propsPatch?.players)) {
+      return reply.code(403).send({ error: 'Only a GM can move this page or say who plays it.' })
+    }
+    if (req.playerEdit && !req.ownPage && (d.icon !== undefined || d.folderId !== undefined || d.aliases || d.tags || d.props || d.propsPatch?.type !== undefined || d.propsPatch?.players || d.propsPatch?.library !== undefined || d.propsPatch?.rules !== undefined)) {
       return reply.code(403).send({ error: 'Players can change the text and sheet of their own character only.' })
+    }
+    if (d.props && !accessOf(req, p.workspace_id).gm) {
+      // who plays a character stays as it was, whatever the whole props sent say
+      const before = playersOf(p.props)
+      if (before.length) d.props.players = before; else delete d.props.players
     }
     const a = accessOf(req, p.workspace_id)
     if (d.content && !a.gm && mayHoldSecret(p.content) && hidesSecretFrom(JSON.parse(p.content), req.user!.id, false)) {
@@ -446,7 +485,8 @@ export async function contentRoutes(app: FastifyInstance) {
     const { ws } = req.params as { ws: string }
     const a = accessOf(req, ws)
     const rows = db.prepare('SELECT * FROM pages WHERE workspace_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC').all(ws) as PageRow[]
-    return rows.filter((r) => a.sees(r.id)).map(pageSummary)
+    // a player's own pages are theirs to bring back or delete for good
+    return rows.filter((r) => a.sees(r.id)).map((r) => ({ ...pageSummary(r), ...(!a.gm && a.mine(r.id) ? { mine: true } : {}) }))
   })
 
   app.post('/api/pages/:id/restore', { preHandler: requireEditor }, async (req) => {
@@ -522,7 +562,7 @@ export async function contentRoutes(app: FastifyInstance) {
     if (!b.success) return reply.code(400).send({ error: 'body required' })
     if (!wsExists(ws)) return reply.code(404).send({ error: 'workspace not found' })
     const id = uid(), t = now()
-    db.prepare('INSERT INTO zettels(id,workspace_id,body,tags,created_at) VALUES(?,?,?,?,?)').run(id, ws, b.data.body, JSON.stringify(b.data.tags), t)
+    db.prepare('INSERT INTO zettels(id,workspace_id,body,tags,created_at,created_by) VALUES(?,?,?,?,?,?)').run(id, ws, b.data.body, JSON.stringify(b.data.tags), t, req.user!.id)
     return { id, body: b.data.body, tags: b.data.tags, createdAt: t, pageId: null, processedAt: null }
   })
 
@@ -531,15 +571,17 @@ export async function contentRoutes(app: FastifyInstance) {
     const b = z.object({ body: z.string().max(20000).optional(), tags: z.array(z.string()).optional(), processed: z.boolean().optional() }).safeParse(req.body)
     if (!b.success) return reply.code(400).send({ error: 'bad request' })
     const z0 = db.prepare('SELECT * FROM zettels WHERE id = ?').get(id) as any
-    if (!z0) return reply.code(404).send({ error: 'not found' })
+    if (!z0 || !ownsNote(req, z0)) return reply.code(404).send({ error: 'not found' })
     db.prepare('UPDATE zettels SET body = ?, tags = ?, processed_at = ? WHERE id = ?').run(
       b.data.body ?? z0.body, b.data.tags ? JSON.stringify(b.data.tags) : z0.tags,
       b.data.processed === undefined ? z0.processed_at : b.data.processed ? now() : null, id)
     return { ok: true }
   })
 
-  app.delete('/api/zettels/:id', { preHandler: requireEditor }, async (req) => {
+  app.delete('/api/zettels/:id', { preHandler: requireEditor }, async (req, reply) => {
     const { id } = req.params as { id: string }
+    const z0 = db.prepare('SELECT * FROM zettels WHERE id = ?').get(id) as any
+    if (!z0 || !ownsNote(req, z0)) return reply.code(404).send({ error: 'not found' })
     db.prepare('UPDATE zettels SET deleted_at = ? WHERE id = ?').run(now(), id)
     return { ok: true }
   })

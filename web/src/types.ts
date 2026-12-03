@@ -30,6 +30,8 @@ export interface PageMeta {
   access?: AccessRule | null
   /** everyone else: how far they reach on this page */
   level?: AccessLevel
+  /** a player made this page themselves: it is theirs to share and delete */
+  mine?: boolean
 }
 export type AccessLevel = 'none' | 'view' | 'edit'
 /** Who sees a page or a folder: a level for everyone in the world and levels for single people (user ids). */
@@ -64,6 +66,8 @@ export interface WorldSettings {
   look?: string | null
   /** the weather the GM laid over everyone's app */
   mood?: Mood | null
+  /** players see only what is shared with them, what they play and what they made */
+  sharedOnly?: boolean
 }
 export interface Invite { id: string; label: string; role: 'editor' | 'viewer'; createdAt: number; expiresAt: number | null; maxUses: number | null; uses: number; lastUsedAt: number | null; status: 'open' | 'revoked' | 'expired' | 'used up' }
 export interface Workspace { id: string; name: string; settings?: WorldSettings; /** what this account may do in the world; viewers get a read-only app */ role?: WorldRole }

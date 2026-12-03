@@ -453,6 +453,15 @@ areas:
       - id: access.roles
         name: "A GM changes what a member is in the world"
         files: [web/src/components/WorldPeople.tsx]
+      - id: access.shared-only
+        name: "A GM shows players only what is shared with them"
+        files: [web/src/components/Views.tsx, server/src/pageAccess.ts]
+      - id: access.own-character
+        name: "A player makes their own character, played by them and seen by them and the GMs"
+        files: [web/src/components/Sidebar.tsx, server/src/routes/content.ts]
+      - id: access.own-pages
+        name: "A player keeps notes and quick notes of their own and shares them as they like"
+        files: [web/src/components/AccessDialog.tsx, web/src/components/PageView.tsx, server/src/access.ts]
       - id: access.reveal
         name: "A GM names players who may read a secret"
         files: [web/src/editor/blocks.tsx]

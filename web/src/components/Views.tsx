@@ -1,4 +1,4 @@
-import { Check, Download, FilePlus2, RotateCcw, Search, Trash2, Upload, X, Zap } from 'lucide-react'
+import { Check, Download, FilePlus2, UserPlus, RotateCcw, Search, Trash2, Upload, X, Zap } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { BackupsSection } from './Backups'
@@ -68,13 +68,12 @@ export function HomeView() {
           <button type="button" className="link-btn" onClick={() => navigate({ type: 'zettels' })}>{unprocessed} unprocessed zettels</button>
           <button type="button" className="link-btn" onClick={() => navigate({ type: 'todos' })}>{openTodos} open {openTodos === 1 ? 'todo' : 'todos'}</button>
         </div>
-        {!readOnly && (
-          <div className="home-actions">
-            <button className="btn primary row" onClick={() => useStore.getState().createPage().catch((e) => alertDialog(e.message))}><FilePlus2 size={15} /> Write a page <kbd className="kbd">Alt N</kbd></button>
-            <button className="btn row" onClick={() => useStore.getState().setUi({ captureOpen: true })}><Zap size={15} /> Capture a thought <kbd className="kbd">Alt C</kbd></button>
-            <button className="btn row" onClick={() => useStore.getState().setUi({ searchOpen: true, searchInitial: '' })}><Search size={15} /> Find anything <kbd className="kbd">Ctrl K</kbd></button>
-          </div>
-        )}
+        <div className="home-actions">
+          <button className="btn primary row" onClick={() => useStore.getState().createPage().catch((e) => alertDialog(e.message))}><FilePlus2 size={15} /> {readOnly ? 'Write a note' : 'Write a page'} <kbd className="kbd">Alt N</kbd></button>
+          {readOnly && <button className="btn row" onClick={() => useStore.getState().createPage({ type: 'pc' }).catch((e) => alertDialog(e.message))}><UserPlus size={15} /> New character</button>}
+          <button className="btn row" onClick={() => useStore.getState().setUi({ captureOpen: true })}><Zap size={15} /> Capture a thought <kbd className="kbd">Alt C</kbd></button>
+          <button className="btn row" onClick={() => useStore.getState().setUi({ searchOpen: true, searchInitial: '' })}><Search size={15} /> Find anything <kbd className="kbd">Ctrl K</kbd></button>
+        </div>
       </header>
       {!data.pages.length && <p className="muted home-empty">Nothing here yet. Write your first page, or capture a quick thought and sort it out later.</p>}
       {recent.length > 0 && <><h3 className="home-h">Recently edited</h3><div className="grid home-grid">{recent.map((p, i) => <PageCard key={p.id} p={p} lead={i === 0} />)}</div></>}
@@ -107,10 +106,9 @@ export function TagView({ tag }: { tag: string }) {
 }
 
 export function ZettelView() {
-  const { data, user } = useStore()
+  const { data } = useStore()
   const [showDone, setShowDone] = useState(false)
   const [draft, setDraft] = useState('')
-  const readOnly = user?.role === 'viewer'
   const list = data.zettels.filter((z) => showDone || !z.processedAt)
 
   const promote = async (z: Zettel) => {
@@ -133,13 +131,12 @@ export function ZettelView() {
   return (
     <div className="view">
       <h1>Zettelkasten</h1>
-      {!readOnly && (
-        <div className="row" style={{ marginBottom: 16, alignItems: 'flex-start' }}>
-          <textarea className="input" rows={2} placeholder="Capture a thought… (Ctrl+Enter to save)" aria-label="Capture a thought" value={draft} onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && draft.trim()) { useStore.getState().addZettel(draft.trim(), []); setDraft('') } }} />
-          <button className="btn primary" disabled={!draft.trim()} onClick={() => { useStore.getState().addZettel(draft.trim(), []); setDraft('') }}>Add</button>
-        </div>
-      )}
+      {/* quick notes are each person's own, so a player who only reads the world keeps them too */}
+      <div className="row" style={{ marginBottom: 16, alignItems: 'flex-start' }}>
+        <textarea className="input" rows={2} placeholder="Capture a thought… (Ctrl+Enter to save)" aria-label="Capture a thought" value={draft} onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && draft.trim()) { useStore.getState().addZettel(draft.trim(), []); setDraft('') } }} />
+        <button className="btn primary" disabled={!draft.trim()} onClick={() => { useStore.getState().addZettel(draft.trim(), []); setDraft('') }}>Add</button>
+      </div>
       <label className="row muted" style={{ marginBottom: 12 }}><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Show processed zettels</label>
       <div style={{ display: 'grid', gap: 8 }}>
         {list.map((z) => {
@@ -152,9 +149,9 @@ export function ZettelView() {
                 {z.tags.map((t) => <span key={t} className="chip">#{t}</span>)}
                 {page && <a data-page-id={page.id} style={{ cursor: 'pointer' }} onClick={() => useStore.getState().navigate({ type: 'page', id: page.id })}>→ {page.title || 'Untitled'}</a>}
                 <span className="grow" />
-                {!readOnly && !z.pageId && <button className="btn sm" onClick={() => promote(z)}>Make page</button>}
-                {!readOnly && <button className="icon-btn" title={z.processedAt ? 'Mark unread' : 'Mark as read'} onClick={() => toggle(z)}>{z.processedAt ? <RotateCcw size={15} /> : <Check size={15} />}</button>}
-                {!readOnly && <button className="icon-btn" title="Delete" onClick={() => remove(z)}><X size={15} /></button>}
+                {!z.pageId && <button className="btn sm" onClick={() => promote(z)}>Make page</button>}
+                <button className="icon-btn" title={z.processedAt ? 'Mark unread' : 'Mark as read'} onClick={() => toggle(z)}>{z.processedAt ? <RotateCcw size={15} /> : <Check size={15} />}</button>
+                <button className="icon-btn" title="Delete" onClick={() => remove(z)}><X size={15} /></button>
               </div>
             </div>
           )
@@ -174,13 +171,14 @@ export function TrashView() {
   return (
     <div className="view">
       <h1>Trash</h1>
+      {readOnly && <p className="muted">Pages you made yourself can be brought back or deleted for good here.</p>}
       <table className="simple"><tbody>
         {items.map((p) => (
           <tr key={p.id}>
             <td>{p.title || 'Untitled'}</td>
             <td className="muted">deleted {ago(p.deletedAt)}</td>
             <td style={{ textAlign: 'right' }}>
-              {!readOnly && <>
+              {(!readOnly || p.mine) && <>
                 <button className="btn sm" onClick={async () => { await api.restorePage(p.id); await useStore.getState().refresh(); load() }}>Restore</button>{' '}
                 <button className="btn sm danger" onClick={async () => { if (await confirmDialog('This page is deleted forever.', { title: 'Delete forever?', okLabel: 'Delete', danger: true })) { await api.purgePage(p.id); load() } }} title="Delete forever" aria-label="Delete forever"><Trash2 size={13} /></button>
               </>}
@@ -353,6 +351,16 @@ function WorldOptions({ id }: { id: string }) {
         </Select>
       </label>
       <p className="muted" style={{ fontSize: 13, margin: '4px 0 0' }}>Decides how the tabletop rates a fight (XP thresholds and a multiplier in 5e 2014, an XP budget in 5e 2024, threat levels by creature level in Pathfinder 2e), how a roll against a difficulty class is read (success and failure, or four degrees), and which creature sheets and conditions are offered.</p>
+      {gm && (
+        <>
+          <label className="row" style={{ marginTop: 14, gap: 8 }}>
+            <input type="checkbox" checked={!!world.settings?.sharedOnly}
+              onChange={(e) => useStore.getState().setWorldSettings(id, { sharedOnly: e.target.checked }).catch((err) => alertDialog(err.message))} />
+            Players see only what is shared with them
+          </label>
+          <p className="muted" style={{ fontSize: 13, margin: '4px 0 0' }}>When on, a player sees a page or folder only if you opened it to them (Who can see this…), they play the character or they made it themselves. Leave it off and players read everything that is not hidden.</p>
+        </>
+      )}
       {gm && <WorldLookOptions id={id} />}
       <SystemPacks id={id} owner={owner} active={world.settings?.pack} />
       {owner && <div style={{ marginTop: 18 }}><InviteLinks id={id} name={world.name} on={!!world.settings?.invites} /></div>}

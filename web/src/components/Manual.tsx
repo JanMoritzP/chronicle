@@ -226,7 +226,7 @@ const SECTIONS: Section[] = [
     ),
   },
   {
-    id: 'share', title: 'Sharing and working together', text: 'share public link viewer editor gm player hidden access who can see import obsidian notion logseq live collaborate export backup',
+    id: 'share', title: 'Sharing and working together', text: 'share public link viewer editor gm player hidden access who can see own notes character shared only private import obsidian notion logseq live collaborate export backup',
     body: () => (
       <>
         <ul>
@@ -234,6 +234,8 @@ const SECTIONS: Section[] = [
           <li><b>Work together.</b> Several people can edit the same page at the same time and see each other’s cursors. An editor can change a world, a viewer can only read it. Whoever runs the server decides who may open which world.</li>
           <li><b>GMs and players.</b> Settings, People shows who is in the world. A GM sees and changes everything; a player writes or only reads.</li>
           <li><b>Hide a page.</b> A GM clicks the people icon at the top of a page, or right-clicks a folder, and chooses “Who can see this”: everyone, only some players, or GMs only. Pages in a folder follow the folder unless they have a setting of their own.</li>
+          <li><b>Show players only what you share.</b> In Settings, Worlds a GM can turn on “Players see only what is shared with them”. Then players see a page only if it was opened to them, they play the character or they made it.</li>
+          <li><b>Notes and characters of your own.</b> Every player can make notes (New note), a character they play (New character) and quick notes. A new note or character is seen only by its maker and the GMs; its maker can share it in its <b>…</b> menu, “Who can see this…”. Quick notes are always yours alone.</li>
           <li><b>Import.</b> “Import pages…” in the world menu brings in an Obsidian vault, a Notion, Logseq, LegendKeeper, World Anvil or Roam export, or Markdown, HTML and text files, with their links, folders, tags and pictures.</li>
           <li><b>Export and backup.</b> A GM can export a whole world as a zip in Settings. The server keeps daily backups.</li>
         </ul>

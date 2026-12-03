@@ -81,12 +81,14 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
   const accountReads = user.role === 'viewer'
   /** this page is for reading: a GM made it so, or it holds secrets kept from this person and came without them */
   const pageReads = page.level === 'view' || !!page.secretsHidden
+  const meta = useStore((s) => s.data.pages.find((p) => p.id === page.id))
+  /** a player made this page (their note or character): theirs to change, share and delete, though not to move or say who plays it */
+  const own = accountReads && !!meta?.mine
   /** no controls for the page's place in the world (tags, type, menus) */
-  const viewer = accountReads || pageReads
+  const viewer = (accountReads && !own) || pageReads
   const gm = useIsGm()
   const [showAccess, setShowAccess] = useState(false)
   const zen = useStore((s) => s.zen)
-  const meta = useStore((s) => s.data.pages.find((p) => p.id === page.id))
   const links = useStore((s) => s.data.links)
   const allPages = useStore((s) => s.data.pages)
   const folders = useStore((s) => s.data.folders)
@@ -102,7 +104,7 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
   const pending = useRef<Pending>({})
   const [props, setProps] = useState<Record<string, any>>(page.props ?? {})
   const players: string[] = Array.isArray(props.players) ? props.players : []
-  const readOnly = pageReads || (accountReads && page.level !== 'edit' && !players.includes(user.id))
+  const readOnly = pageReads || (accountReads && !own && page.level !== 'edit' && !players.includes(user.id))
   const setPlayers = (next: string[]) => { setProps({ ...props, players: next }); schedule({ propsPatch: { players: next } }, 100) }
   const types = useTypes()
   const pageType = typeOf(types, { type: props.type ?? null })
@@ -460,9 +462,9 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
               {others.length > 4 && <span className="avatar more">+{others.length - 4}</span>}
             </span>
           )}
-          {gm && (
+          {(gm || own) && (
             <button className={`icon-btn${hasRule(meta?.access) ? ' on' : ''}`} aria-label="Who can see this page"
-              title={`Who can see this page: ${hasRule(meta?.access) ? ruleSummary(meta?.access) : folderRule(folders, meta?.folderId ?? null).from ? 'follows its folder' : 'everyone by their role'}`}
+              title={`Who can see this page: ${hasRule(meta?.access) ? ruleSummary(meta?.access, [], own) : folderRule(folders, meta?.folderId ?? null).from ? 'follows its folder' : 'everyone by their role'}`}
               onClick={() => setShowAccess(true)}>{hasRule(meta?.access) ? <Lock size={16} /> : <Users size={16} />}</button>
           )}
           <span className="save-state" data-state={state}>{readOnly ? (conn === 'offline' ? 'Offline' : 'Read-only') : conn === 'offline' ? 'Offline, changes sync later' : !live ? 'Connecting…' : save === 'saved' ? 'Saved' : save === 'saving' ? 'Saving…' : save === 'error' ? 'Offline, retrying…' : 'Unsaved'}</span>
@@ -476,6 +478,10 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
             <button className="icon-btn" title="More actions" onClick={() => setShowMenu(!showMenu)}><MoreHorizontal size={16} /></button>
               {showMenu && (
                 <div className="menu" style={{ position: 'absolute', right: 0, top: 30 }} onMouseLeave={() => setShowMenu(false)}>
+                  {own ? <>
+                    <button onClick={() => { setShowMenu(false); setShowAccess(true) }}><Lock size={15} /> Who can see this…</button>
+                    <button onClick={async () => { await flush(); await useStore.getState().deletePage(page.id) }}><Trash2 size={15} /> Move to trash</button>
+                  </> : <>
                   <button onClick={async () => { setShowMenu(false); await flush(); useStore.getState().setUi({ copyPages: [page.id] }) }}><Copy size={15} /> Copy to another world…</button>
                   <button onClick={async () => {
                     setShowMenu(false)
@@ -502,6 +508,7 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
                   <button title="Copies the page into one of your libraries, so every world on this server can add it" onClick={async () => { setShowMenu(false); await flush(); setPushing(true) }}><BookUp size={15} /> {isHomebrewKey(meta?.library) ? 'Update in the library…' : 'Put in a library…'}</button>
                   <button onClick={() => { setShowMenu(false); setShowShare(true) }}><Globe size={15} /> Share publicly…</button>
                   <button onClick={async () => { await flush(); await useStore.getState().deletePage(page.id) }}><Trash2 size={15} /> Move to trash</button>
+                  </>}
                 </div>
               )}
             </div>
@@ -568,7 +575,7 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
           )}
         </div>
         </header>
-        {(pageType?.id === 'pc' || sheetOf(props)?.kind === 'character' || players.length > 0) && !zen && <PlayedBy players={players} readOnly={viewer} onChange={setPlayers} />}
+        {(pageType?.id === 'pc' || sheetOf(props)?.kind === 'character' || players.length > 0) && !zen && <PlayedBy players={players} readOnly={viewer || own} onChange={setPlayers} />}
         {pageType?.id === 'person' && sheetOf(props)?.kind === 'character' && !viewer && !zen && (
           <p className="cs-convert muted">This person has a character sheet. Player characters now have their own special page, without the details box.
             <button className="btn sm" onClick={makePlayerCharacter}>Make it a player character</button></p>
@@ -622,8 +629,8 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
                 {pageType && <><dt>Type</dt><dd>{pageType.name}</dd></>}
               </dl>
             </div>
-            <PageWorldSection pageId={page.id} readOnly={viewer} version={worldVersion} />
-            <PageRelationsSection pageId={page.id} readOnly={viewer} version={worldVersion} />
+            <PageWorldSection pageId={page.id} readOnly={viewer || own} version={worldVersion} />
+            <PageRelationsSection pageId={page.id} readOnly={viewer || own} version={worldVersion} />
             <div className="section">
               <h3>Linked from{backlinks.length > 0 && <span className="count">{backlinks.length}</span>}</h3>
               {backlinks.length ? backlinks.map((b) => {
@@ -674,7 +681,7 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
       {showAccess && <AccessDialog kind="page" id={page.id} onClose={() => setShowAccess(false)} />}
       {pushing && <PushDialog pageId={page.id} onClose={() => setPushing(false)} />}
       {building && <CharacterBuilder ruleset={system === '5e-2024' ? '5e-2024' : '5e'} name={title} onCreate={createBuilt} onClose={() => setBuilding(false)} />}
-      {showHistory && <History pageId={page.id} readOnly={viewer} onClose={() => setShowHistory(false)}
+      {showHistory && <History pageId={page.id} readOnly={viewer || own} onClose={() => setShowHistory(false)}
         onRestore={async (vid) => {
           await flush()
           const r = await api.restoreVersion(vid, page.id)

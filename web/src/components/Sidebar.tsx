@@ -1,7 +1,7 @@
 import { useUnreadComments } from './Comments'
 import {
   BookOpen, Swords, CalendarDays, Check, ChevronDown, ChevronRight, ChevronsUpDown, CircleHelp, FilePlus2, FolderPlus, Hash, Home, Inbox, LayoutTemplate, Library, ListTodo, Lock, Map as MapIcon, MessageSquare, Network, Plus, ScrollText, Search, Settings, Shapes, Trash2, Upload, Users, Zap,
-  HeartPulse,
+  HeartPulse, UserPlus,
 } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { api } from '../api'
@@ -186,7 +186,7 @@ export function Sidebar() {
     >
       <PageIcon page={p} />
       <span className="grow ellipsis">{p.title || 'Untitled'}</span>
-      {gm && hasRule(p.access) && <Lock size={12} className="muted" aria-label="Has its own access setting" />}
+      {(gm || p.mine) && hasRule(p.access) && <Lock size={12} className="muted" aria-label="Has its own access setting" />}
     </div>
   )
 
@@ -207,6 +207,14 @@ export function Sidebar() {
         <button className="search-trigger" onClick={() => useStore.getState().setUi({ searchOpen: true, searchInitial: '' })}>
           <Search size={15} /> <span className="grow">Search</span> <kbd className="kbd">Ctrl K</kbd>
         </button>
+        {readOnly && (
+          // a player who reads the world still keeps notes and characters of their own
+          <div className="side-actions">
+            <button className="btn primary new-page" onClick={() => useStore.getState().createPage().catch((e) => alertDialog(e.message))}><FilePlus2 size={15} /> New note</button>
+            <button className="btn square" title="New character" aria-label="New character" onClick={() => useStore.getState().createPage({ type: 'pc' }).catch((e) => alertDialog(e.message))}><UserPlus size={15} /></button>
+            <button className="btn square" title="Quick capture (Alt+C)" aria-label="Quick capture" onClick={() => useStore.getState().setUi({ captureOpen: true })}><Zap size={15} /></button>
+          </div>
+        )}
         {!readOnly && (
           <div className="side-actions">
             <button className="btn primary new-page" onClick={() => useStore.getState().createPage()}><FilePlus2 size={15} /> New page</button>

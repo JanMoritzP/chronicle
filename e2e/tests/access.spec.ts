@@ -1,5 +1,5 @@
 import { doc, expect, grantAccess, test } from '../fixtures'
-import { openPage, openSettings } from '../lib/ui'
+import { openPage, openSettings, openView } from '../lib/ui'
 
 const withSecret = (open: string, secret: string) => ({
   type: 'doc',
@@ -72,4 +72,73 @@ test('import Markdown files with links between them', { tag: '@feature:import' }
   await openPage(app, 'Old Tom')
   await expect(app.locator('.ProseMirror')).toContainText('The ferryman of Riverside')
   await expect(app.locator('.ProseMirror [data-wikilink], .ProseMirror .wikilink').first()).toBeVisible()
+})
+
+test('a GM shows players only what is shared with them', { tag: '@feature:access.shared-only' }, async ({ app, as, world, makePage }) => {
+  await makePage('Open lore', { content: doc('Everyone knows this.') })
+  await makePage('Handout', { content: doc('A letter for the party.') })
+  await grantAccess(world.id, 'viewer')
+  await app.reload()
+  await openSettings(app, 'Worlds')
+  const onlyShared = app.getByRole('checkbox', { name: 'Players see only what is shared with them' })
+  // the box follows the saved setting, so it ticks once the server has it
+  await onlyShared.click()
+  await expect(onlyShared).toBeChecked()
+  await openPage(app, 'Handout')
+  await app.getByRole('button', { name: 'Who can see this page' }).click()
+  const dialog = app.getByRole('dialog', { name: /Who can see/ })
+  await dialog.getByRole('combobox', { name: 'Everyone in the world' }).click()
+  await app.getByRole('option', { name: 'Can read' }).click()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toHaveCount(0)
+  const { page } = await as('viewer', world.id)
+  await page.goto('/')
+  await expect(page.locator('.side-item', { hasText: 'Handout' })).toBeVisible()
+  await expect(page.locator('.side-item', { hasText: 'Open lore' })).toHaveCount(0)
+})
+
+test('a player makes a character and notes of their own', { tag: ['@feature:access.own-character', '@feature:access.own-pages'] }, async ({ app, as, world }) => {
+  await grantAccess(world.id, 'viewer')
+  await grantAccess(world.id, 'editor')
+  const { page } = await as('viewer', world.id)
+  await page.goto('/')
+  // their character: they play it, only they and the GMs see it
+  await page.getByRole('button', { name: 'New character' }).first().click()
+  const title = page.getByRole('main').getByPlaceholder(/Untitled/i).first()
+  await title.fill('Mira the bold')
+  await expect(page.getByRole('main').getByText('No character sheet yet')).toBeVisible()
+  await expect(page.getByRole('main').getByText('Saved')).toBeVisible()
+  // a note of their own, which they share with the editor
+  await page.getByRole('button', { name: 'New note' }).click()
+  await page.getByRole('main').getByPlaceholder(/Untitled/i).first().fill('My secret plans')
+  await expect(page.getByRole('main').getByText('Saved')).toBeVisible()
+  // a quick note: theirs alone
+  await page.getByRole('button', { name: 'Quick capture' }).click()
+  await page.keyboard.type('Ask the smith about the sword')
+  await page.keyboard.press('Control+Enter')
+  await page.reload()
+  await expect(page.locator('.side-item', { hasText: 'Mira the bold' })).toBeVisible()
+  await expect(page.locator('.side-item', { hasText: 'My secret plans' })).toBeVisible()
+  // the GM sees both pages, nobody else does
+  await app.reload()
+  await expect(app.locator('.side-item', { hasText: 'Mira the bold' })).toBeVisible()
+  const other = (await as('editor', world.id)).page
+  await other.goto('/')
+  await expect(other.getByText(/unprocessed zettels/)).toBeVisible()
+  await expect(other.locator('.side-item', { hasText: 'Mira the bold' })).toHaveCount(0)
+  await expect(other.locator('.side-item', { hasText: 'My secret plans' })).toHaveCount(0)
+  await openView(other, 'Zettelkasten')
+  await expect(other.getByText('Ask the smith about the sword')).toHaveCount(0)
+  // the player shares the note
+  await openPage(page, 'My secret plans')
+  await page.getByRole('button', { name: 'Who can see this page' }).click()
+  const dialog = page.getByRole('dialog', { name: /Who can see/ })
+  await expect(dialog).toContainText('You made this page')
+  await dialog.getByRole('combobox', { name: 'Everyone in the world' }).click()
+  await page.getByRole('option', { name: 'Can read' }).click()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toHaveCount(0)
+  await other.reload()
+  await expect(other.locator('.side-item', { hasText: 'My secret plans' })).toBeVisible()
+  await expect(other.locator('.side-item', { hasText: 'Mira the bold' })).toHaveCount(0)
 })

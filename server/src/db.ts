@@ -688,6 +688,11 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
     created_at INTEGER NOT NULL
   );
   `,
+  // who made a page or a quick note: a player's own pages and notes are theirs (see pageAccess.ts)
+  `
+  ALTER TABLE pages ADD COLUMN created_by TEXT;
+  ALTER TABLE zettels ADD COLUMN created_by TEXT;
+  `,
 ]
 
 export const SCHEMA_VERSION = migrations.length

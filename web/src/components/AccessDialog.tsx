@@ -12,6 +12,7 @@ import { Select } from './Select'
  */
 export function AccessDialog({ kind, id, onClose }: { kind: 'page' | 'folder'; id: string; onClose: () => void }) {
   const wsId = useStore((s) => s.wsId)
+  const me = useStore((s) => s.user?.id)
   const page = useStore((s) => (kind === 'page' ? s.data.pages.find((p) => p.id === id) : undefined))
   const folder = useStore((s) => (kind === 'folder' ? s.data.folders.find((f) => f.id === id) : undefined))
   const folders = useStore((s) => s.data.folders)
@@ -26,7 +27,9 @@ export function AccessDialog({ kind, id, onClose }: { kind: 'page' | 'folder'; i
   useEffect(() => { if (wsId) api.members(wsId).then(setMembers).catch((e) => setErr(e.message)) }, [wsId])
 
   const name = kind === 'page' ? page?.title || 'Untitled' : folder?.name ?? ''
-  const others = (members ?? []).filter((m) => m.role !== 'owner' && m.role !== 'gm')
+  /** a player sharing a page they made: it is always theirs as well as the GMs' */
+  const mine = kind === 'page' && !!page?.mine
+  const others = (members ?? []).filter((m) => m.role !== 'owner' && m.role !== 'gm' && m.id !== me)
   const gms = (members ?? []).filter((m) => m.role === 'owner' || m.role === 'gm')
   const rule: AccessRule | null = everyone === 'role' && !Object.keys(people).length ? null : { ...(everyone !== 'role' ? { everyone } : {}), ...(Object.keys(people).length ? { people } : {}) }
 
@@ -51,6 +54,7 @@ export function AccessDialog({ kind, id, onClose }: { kind: 'page' | 'folder'; i
       <div className="dialog access-dialog" role="dialog" aria-label={`Who can see ${name}`} style={{ padding: 16, gap: 12 }} onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}>
         <b className="row"><Lock size={16} /> Who can see “{name}”</b>
         <div className="muted" style={{ fontSize: 13 }}>
+          {mine && 'You made this page, so you always see and change it. '}
           GMs always see and change everything{gms.length ? ` (${gms.map((g) => g.username).join(', ')})` : ''}.
           {kind === 'folder' ? ' Pages and folders inside follow this, unless they have a setting of their own.' : ''}
         </div>
@@ -62,7 +66,7 @@ export function AccessDialog({ kind, id, onClose }: { kind: 'page' | 'folder'; i
             <option value="role">By their role</option>
             <option value="edit">{LEVEL_LABEL.edit}</option>
             <option value="view">{LEVEL_LABEL.view}</option>
-            <option value="none">Hidden (only GMs)</option>
+            <option value="none">{mine ? 'Hidden (only you and the GMs)' : 'Hidden (only GMs)'}</option>
           </Select>
         </label>
         {members === null && !err && <div className="muted">Loading people…</div>}
@@ -84,7 +88,7 @@ export function AccessDialog({ kind, id, onClose }: { kind: 'page' | 'folder'; i
           </div>
         )}
         {members !== null && !others.length && <div className="muted" style={{ fontSize: 13 }}>Nobody but GMs is in this world yet.</div>}
-        <div className="muted" style={{ fontSize: 13 }}>{rule ? `This ${kind}: ${ruleSummary(rule, members ?? [])}.` : kind === 'page' && above.from ? 'This page follows its folder.' : 'Everyone sees this by their role.'}</div>
+        <div className="muted" style={{ fontSize: 13 }}>{rule ? `This ${kind}: ${ruleSummary(rule, members ?? [], mine)}.` : kind === 'page' && above.from ? 'This page follows its folder.' : 'Everyone sees this by their role.'}</div>
         {err && <div className="error">{err}</div>}
         <div className="row">
           {hasRule(own) && <button className="btn" disabled={busy} onClick={() => save(null)}>{kind === 'page' && above.from ? 'Follow the folder' : 'Clear'}</button>}
