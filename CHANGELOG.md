@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.109.0 (2026-12-03)
+
+### Features
+- the map editor's object menu is built round the asset packs: it opens on them, searches all of them at once, lists folders with a picture and a count, keeps the search at the top, shows bigger pictures in three sizes and remembers what was used lately
+
 ## 0.108.0 (2026-12-03)
 
 ### Features
