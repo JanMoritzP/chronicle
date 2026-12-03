@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.111.2 (2026-12-03)
+
+### Bug Fixes
+- the read-only role is called a player who keeps their own character and notes, in invite links, the join page, the invite email and People, instead of a spectator who can only read
+
 ## 0.111.1 (2026-12-03)
 
 ### Bug Fixes
