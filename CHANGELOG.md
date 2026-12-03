@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.107.0 (2026-12-03)
+
+### Features
+- enemies in generated dungeons: fights by room for the current party, of the kind of foe that fits the dungeon, each creature where it makes sense (the boss at the back, archers behind cover, sentries by the door, lurkers at the flanks), shown to the GM in the editor and made hidden tokens with the scene
+
 ## 0.106.0 (2026-12-03)
 
 ### Features
