@@ -2035,6 +2035,41 @@ test('the dungeon generator: rooms as asked, the same rooms bare or furnished, a
   await expect(editor).toContainText(`${floor} cells of floor`)
 })
 
+test('the dungeon generator: rooms a dungeon must have, found by searching, exactly that many, and 0 is never', { tag: '@feature:table.dungeon-rooms' }, async ({ app }) => {
+  await openTable(app)
+  await makeScene(app, 'Archive')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
+  await app.getByRole('button', { name: 'Open the map editor' }).click()
+  const editor = app.getByRole('dialog', { name: 'Map editor' })
+  await editor.getByRole('tab', { name: 'Dungeon' }).click()
+  await editor.getByLabel('Rooms to generate').fill('6')
+  // found by another word for it, and added
+  await editor.getByLabel('Find a kind of room').fill('books')
+  await editor.getByRole('option', { name: /Library/ }).click()
+  await editor.getByLabel('How many: Library').fill('2')
+  // Enter takes the first one found
+  await editor.getByLabel('Find a kind of room').fill('jail')
+  await app.keyboard.press('Enter')
+  await editor.getByLabel('How many: Cells').fill('0')
+  await expect(editor.getByRole('list', { name: 'Rooms it must have' }).locator('li')).toHaveCount(2)
+  await editor.getByRole('button', { name: 'Generate a dungeon' }).click()
+  const rooms = editor.locator('.me-result li')
+  await expect(rooms).toHaveCount(6)
+  await expect(rooms.filter({ hasText: /^Library$/ })).toHaveCount(2)
+  await expect(rooms.filter({ hasText: /^Cells$/ })).toHaveCount(0)
+  // asking for more than there are rooms makes more rooms
+  await editor.getByLabel('How many: Library').fill('6')
+  await expect(editor).toContainText('It gets 9 rooms to fit them.')
+  await editor.getByRole('button', { name: 'Same seed again' }).click()
+  await app.locator('.dialog-host button[type=submit]').click()
+  await expect(rooms).toHaveCount(9)
+  await expect(rooms.filter({ hasText: /^Library$/ })).toHaveCount(6)
+  await expect(editor.locator('.me-result')).toContainText('9 rooms instead of 6')
+  // taken out again: back to chance
+  await editor.getByRole('button', { name: 'Leave out: Library' }).click()
+  await expect(editor.getByRole('list', { name: 'Rooms it must have' }).locator('li')).toHaveCount(1)
+})
+
 test('the map editor: floor materials, terrain, a wide double door, objects to place, turn and copy', { tag: '@feature:table.map-editor-pro' }, async ({ app, api }) => {
   await openTable(app)
   await makeScene(app, 'Hall')

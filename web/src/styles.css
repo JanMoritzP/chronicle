@@ -1977,3 +1977,10 @@ div.ps-row.static { border: 1px solid var(--border); border-radius: 8px; backgro
 .me-result ol { margin: 0 0 6px; padding-left: 26px; font-size: 13px; columns: 2; column-gap: 14px; }
 .me-result li { break-inside: avoid; }
 .me-warn { color: var(--danger, #b04a3a); }
+.me-rooms, .me-required { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.me-rooms button { width: 100%; text-align: left; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; font-size: 13px; }
+.me-rooms button:hover, .me-rooms button:focus-visible { border-color: var(--border); background: var(--bg-hover); }
+.me-rooms .muted { font-size: 12px; }
+.me-required li { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.me-required input.tt-num { width: 56px; flex: none; }
+.me-required .grow { flex: 1; min-width: 0; }

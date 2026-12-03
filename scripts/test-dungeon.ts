@@ -1,7 +1,7 @@
 // The dungeon generator and the asset vocabulary it dresses rooms with.
 // Run: npx esbuild scripts/test-dungeon.ts --bundle --platform=node --format=esm --outfile=<temp>/test-dungeon.mjs && node <temp>/test-dungeon.mjs
 import { BUILT_IN_LIBRARY, classify, coverage, picturesLibrary, sizeIn, type AssetLibrary } from '../web/src/tabletop/assets'
-import { defaultOptions, DUNGEON_KINDS, generateDungeon, type DungeonKind, type DungeonOptions } from '../web/src/tabletop/dungeon'
+import { defaultOptions, DUNGEON_KINDS, generateDungeon, ROOM_TYPES, searchRooms, type DungeonKind, type DungeonOptions, type RoleId } from '../web/src/tabletop/dungeon'
 import { cleanDoc, floorWalls, objectBlocks, objectLight, type MapDoc } from '../web/src/tabletop/mapdoc'
 
 let failed = 0
@@ -141,6 +141,28 @@ check('a pack alone dresses the rooms with its pictures only', packOnly.doc.obje
 check('what the pack has not got is named', packOnly.missing.length > 0 && !packOnly.missing.includes('table'))
 const both = generateDungeon(40, 28, opts(8, { libraries: [BUILT_IN_LIBRARY, fake] }))
 check("with a pack and the drawings, the pack's pictures come first and the drawings fill the gaps", both.doc.objects.filter((o) => o.kind === 'image').length > both.doc.objects.length / 3 && both.doc.objects.some((o) => o.kind !== 'image') && both.missing.length < packOnly.missing.length)
+
+// ---- rooms it must have ----
+check('kinds of room are found by name, other words and what is in them', searchRooms('books').some((r) => r.id === 'library') && ['pool', 'cistern', 'well'].every((id) => searchRooms('water').some((r) => r.id === id)) && searchRooms('jail').some((r) => r.id === 'prison') && searchRooms('cages').some((r) => r.id === 'menagerie') && searchRooms('zzz').length === 0)
+check('every kind of room has words to find it by', ROOM_TYPES.every((r) => r.words.length > 3 && r.hint.length > 3))
+const req = (role: RoleId, count: number) => ({ role, count })
+const countOf = (rooms: { role: string }[], role: string) => rooms.filter((r) => r.role === role).length
+let exactly = true, kept = true
+for (const s2 of SEEDS) {
+  const r = generateDungeon(44, 32, opts(s2, { rooms: 8, required: [req('library', 2), req('forge', 1)] }))
+  if (countOf(r.rooms, 'library') !== 2 || countOf(r.rooms, 'forge') !== 1) exactly = false
+  if (r.rooms.length !== 8 || r.notes.length) kept = false
+}
+check('rooms it must have are there exactly that many times', exactly)
+check('they take the place of rooms by chance: still the rooms asked for', kept)
+check('any room in any kind of dungeon: a library in a cave', SEEDS.slice(0, 10).every((s2) => countOf(generateDungeon(44, 32, opts(s2, { kind: 'cave', required: [req('library', 1)] })).rooms, 'library') === 1))
+const more = generateDungeon(60, 44, opts(3, { rooms: 4, required: [req('guard', 3), req('library', 2)] }))
+check('when more are asked for than there are rooms, there are more rooms and it says so', more.rooms.length === 8 && countOf(more.rooms, 'guard') === 3 && countOf(more.rooms, 'library') === 2 && more.notes.some((n) => n.startsWith('8 rooms instead of 4')))
+check('0 is never', SEEDS.every((s2) => { const r = generateDungeon(44, 32, opts(s2, { rooms: 12, required: [req('torture', 0), req('prison', 0), req('treasury', 0)] })).rooms; return !r.some((x) => ['torture', 'prison', 'treasury'].includes(x.role)) }))
+check("the boss's room counts towards a throne room asked for", SEEDS.slice(0, 10).every((s2) => { const r = generateDungeon(44, 32, opts(s2, { required: [req('throne', 1)] })); return countOf(r.rooms, 'throne') === 1 && r.rooms.length === 8 && !r.notes.length }))
+const crowd = generateDungeon(16, 12, opts(2, { rooms: 3, required: [req('library', 6)] }))
+check('when they cannot all fit it says which are missing', crowd.notes.some((n) => n.includes('No room was left for: Library')))
+check('every kind of room is furnished from the built-in drawings', ROOM_TYPES.every((t) => generateDungeon(50, 40, opts(5, { rooms: 4, required: [req(t.id, 1)] })).missing.length === 0))
 
 // ---- every kind, and fast enough ----
 const kindsOk = (Object.keys(DUNGEON_KINDS) as DungeonKind[]).every((kind) => { const r = generateDungeon(40, 28, opts(11, { kind })); return r.rooms.length === 8 && r.missing.length === 0 })

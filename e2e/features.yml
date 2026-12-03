@@ -602,6 +602,9 @@ areas:
       - id: table.dungeon-generator
         name: "Dungeon generator: kinds of dungeon, exactly the rooms asked for, doors where corridors meet rooms, numbered rooms with roles, furnished from chosen libraries with a chosen amount and content"
         files: [web/src/tabletop/dungeon.ts, web/src/tabletop/dress.ts, web/src/tabletop/assets.ts, web/src/components/DungeonPanel.tsx]
+      - id: table.dungeon-rooms
+        name: "Dungeon generator: search kinds of room and say how many of each a dungeon must have (0 is never)"
+        files: [web/src/tabletop/dungeon.ts, web/src/components/DungeonPanel.tsx]
       - id: table.map-editor-pro
         name: "Map editor: floor materials, terrain, doors and windows of any width, a catalog of objects to place, select, move, turn and copy"
         files: [web/src/tabletop/mapdoc.ts, web/src/tabletop/mapObjects.ts, web/src/components/MapEditor.tsx, web/src/components/MapEditorPanels.tsx, web/src/tabletop/mapRender.ts, server/src/routes/mapdocs.ts]

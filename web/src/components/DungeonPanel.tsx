@@ -1,7 +1,7 @@
-import { Dice5, Wand2 } from 'lucide-react'
+import { Dice5, Plus, Wand2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { BUILT_IN_LIBRARY, CONTENT_GROUPS, picturesLibrary, type AssetLibrary, type ContentGroup } from '../tabletop/assets'
-import { DEFAULT_CONTENT, DUNGEON_KINDS, generateDungeon, INTENSITIES, type DungeonKind, type DungeonResult, type Intensity, type RoomNumbers } from '../tabletop/dungeon'
+import { DEFAULT_CONTENT, DUNGEON_KINDS, generateDungeon, INTENSITIES, ROOM_TYPES, searchRooms, type DungeonKind, type DungeonResult, type Intensity, type RoleId, type RoomNumbers } from '../tabletop/dungeon'
 import { THEMES, type ThemeId } from '../tabletop/mapdoc'
 import type { WorldPicture } from './MapEditorPanels'
 import { Select } from './Select'
@@ -12,14 +12,19 @@ import { Select } from './Select'
 interface Settings {
   kind: DungeonKind; rooms: number; loops: number; intensity: Intensity; content: Record<ContentGroup, boolean>
   libraries: string[]; numbers: RoomNumbers; matchLook: boolean
+  /** rooms it must have, exactly that many (0: never) */
+  required: { role: RoleId; count: number }[]
 }
 const KEY = 'chronicle.dungeonGenerator'
-const DEFAULTS: Settings = { kind: 'classic', rooms: 8, loops: 0.3, intensity: 'normal', content: { ...DEFAULT_CONTENT }, libraries: ['chronicle'], numbers: 'gm', matchLook: true }
+const DEFAULTS: Settings = { kind: 'classic', rooms: 8, loops: 0.3, intensity: 'normal', content: { ...DEFAULT_CONTENT }, libraries: ['chronicle'], numbers: 'gm', matchLook: true, required: [] }
 
 function load(): Settings {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>
-    return { ...DEFAULTS, ...s, content: { ...DEFAULTS.content, ...s.content }, kind: s.kind && s.kind in DUNGEON_KINDS ? s.kind : DEFAULTS.kind }
+    return {
+      ...DEFAULTS, ...s, content: { ...DEFAULTS.content, ...s.content }, kind: s.kind && s.kind in DUNGEON_KINDS ? s.kind : DEFAULTS.kind,
+      required: (s.required ?? []).filter((r) => ROOM_TYPES.some((t) => t.id === r.role)),
+    }
   } catch { return DEFAULTS }
 }
 
@@ -32,17 +37,23 @@ export function DungeonPanel({ cols, rows, theme, pictures, packs = [], onGenera
   const [s, setS] = useState(load)
   const [seed, setSeed] = useState('')
   const [last, setLast] = useState<DungeonResult | null>(null)
+  const [q, setQ] = useState('')
+  const found = useMemo(() => (q.trim() ? searchRooms(q).filter((r) => !s.required.some((x) => x.role === r.id)).slice(0, 8) : []), [q, s.required])
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(s)) } catch { /* private window */ } }, [s])
   const set = (p: Partial<Settings>) => setS((o) => ({ ...o, ...p }))
 
   const libraries = useMemo(() => [BUILT_IN_LIBRARY, ...packs, picturesLibrary(pictures ?? [])], [pictures, packs])
   const chosen = libraries.filter((l) => s.libraries.includes(l.id) && l.assets.length)
   const kind = DUNGEON_KINDS[s.kind]
+  // the entrance, the boss's room and the vault are always made; rooms asked for beyond those may need more rooms
+  const fixed = [kind.entrance, kind.boss, kind.vault] as RoleId[]
+  const needed = 3 + s.required.reduce((n, r) => n + Math.max(0, r.count - fixed.filter((f) => f === r.role).length), 0)
+  const setCount = (role: RoleId, count: number) => set({ required: s.required.map((r) => (r.role === role ? { ...r, count } : r)) })
 
   const run = async (newSeed: boolean) => {
     const n = !newSeed && seed ? Number(seed) : Math.floor(Math.random() * 1e9)
     const r = generateDungeon(cols, rows, {
-      seed: n, rooms: s.rooms, kind: s.kind, intensity: s.intensity, content: s.content, libraries: chosen, numbers: s.numbers, loops: s.loops,
+      seed: n, rooms: s.rooms, kind: s.kind, intensity: s.intensity, content: s.content, libraries: chosen, numbers: s.numbers, loops: s.loops, required: s.required,
       theme: s.matchLook ? kind.theme : theme,
     })
     if (!(await onGenerate(r))) return
@@ -65,6 +76,40 @@ export function DungeonPanel({ cols, rows, theme, pictures, packs = [], onGenera
           <option value="0">One way to each room (no loops)</option><option value="0.3">Some loops</option><option value="0.7">Many loops</option>
         </Select>
       </label>
+      <b>Rooms it must have</b>
+      <input className="input" type="search" aria-label="Find a kind of room" placeholder="Find a kind of room: library, crypt, cells…" value={q} onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && found[0]) { set({ required: [...s.required, { role: found[0].id, count: 1 }] }); setQ('') } }} />
+      {q.trim() && (
+        <ul className="me-rooms" role="listbox" aria-label="Kinds of room">
+          {found.map((r) => (
+            <li key={r.id}>
+              <button role="option" aria-selected={false} onClick={() => { set({ required: [...s.required, { role: r.id, count: 1 }] }); setQ('') }}>
+                <Plus size={12} /> <b>{r.name}</b> <span className="muted">{r.hint}</span>
+              </button>
+            </li>
+          ))}
+          {!found.length && <li className="muted tt-hint">No kind of room by that name. Try "books", "water" or "prison".</li>}
+        </ul>
+      )}
+      {s.required.length > 0 && (
+        <ul className="me-required" aria-label="Rooms it must have">
+          {s.required.map((r) => {
+            const t = ROOM_TYPES.find((x) => x.id === r.role)!
+            return (
+              <li key={r.role}>
+                <span className="grow" title={t.hint}>{t.name}</span>
+                <input className="input tt-num" type="number" min={0} max={20} aria-label={`How many: ${t.name}`} title="Exactly this many; 0 is never" value={r.count}
+                  onChange={(e) => setCount(r.role, Math.min(20, Math.max(0, Math.round(Number(e.target.value) || 0))))} />
+                <button className="btn ghost sm" aria-label={`Leave out: ${t.name}`} title="Back to chance" onClick={() => set({ required: s.required.filter((x) => x.role !== r.role) })}><X size={13} /></button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <p className="muted tt-hint">
+        {s.required.length ? 'Exactly that many of each; 0 is never. ' : 'Any kind of room can be added to any dungeon. '}The entrance and the boss's room are always there.
+        {needed > s.rooms && ` It gets ${Math.min(40, needed)} rooms to fit them.`}
+      </p>
       <label className="tt-check"><input type="checkbox" checked={s.matchLook} onChange={(e) => set({ matchLook: e.target.checked })} />Use the look that fits ({THEMES[kind.theme].name})</label>
 
       <b>Furnishing</b>

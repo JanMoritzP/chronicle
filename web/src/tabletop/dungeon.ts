@@ -64,10 +64,62 @@ const ROLES = {
   sleeping: { name: 'Sleeping room', steps: [{ fn: 'bedroll', place: 'wall', n: [3, 6], need: true, alt: 'bed' }, { fn: 'storage', place: 'cluster', n: [1, 2] }, { fn: 'chest', place: 'wall', n: [0, 1] }, { fn: 'light-stand', place: 'free', n: [0, 1] }] },
   loot: { name: 'Loot room', dark: true, steps: [{ fn: 'chest', place: 'wall', n: [1, 3], need: true }, { fn: 'hoard', place: 'free', n: [1, 3] }, { fn: 'storage', place: 'cluster', n: [2, 5] }] },
   smuggler: { name: "Smugglers' den", steps: [{ fn: 'storage', place: 'cluster', n: [3, 6], need: true }, { fn: 'table', place: 'centre', n: [1, 1] }, { fn: 'seat', place: 'around', n: [2, 3] }, { fn: 'chest', place: 'wall', n: [0, 1] }, { fn: 'light-stand', place: 'free', n: [1, 1] }] },
+  well: { name: 'Well room', steps: [{ fn: 'water-feature', place: 'centre', n: [1, 1], need: true }, { fn: 'storage', place: 'cluster', n: [1, 3] }, { fn: 'light-wall', place: 'wall', n: [1, 1] }, { fn: 'puddle', place: 'free', n: [0, 2] }] },
+  study: { name: 'Study', floor: 'c', steps: [{ fn: 'desk', place: 'focus', n: [1, 1], need: true, alt: 'table' }, { fn: 'seat', place: 'around', n: [1, 1] }, { fn: 'bookcase', place: 'wall', n: [1, 3] }, { fn: 'chest', place: 'wall', n: [0, 1] }, { fn: 'rug', place: 'under', n: [0, 1] }, { fn: 'candles', place: 'free', n: [1, 1], alt: 'light-stand' }] },
+  workshop: { name: 'Workshop', steps: [{ fn: 'workstation', place: 'wall', n: [1, 3], need: true }, { fn: 'shelf', place: 'wall', n: [1, 2] }, { fn: 'storage', place: 'cluster', n: [2, 4] }, { fn: 'table', place: 'centre', n: [0, 1] }, { fn: 'light-wall', place: 'wall', n: [1, 2] }] },
+  menagerie: { name: 'Menagerie', dark: true, floor: 'd', steps: [{ fn: 'cage', place: 'wall', n: [2, 4], need: true, alt: 'restraint' }, { fn: 'remains', place: 'free', n: [1, 3] }, { fn: 'storage', place: 'cluster', n: [0, 2] }, { fn: 'gore', place: 'free', n: [0, 1] }, { fn: 'drain', place: 'free', n: [0, 1] }] },
   empty: { name: 'Empty room', dark: true, steps: [{ fn: 'debris', place: 'free', n: [0, 2] }, { fn: 'web', place: 'corner', n: [0, 2] }, { fn: 'remains', place: 'free', n: [0, 1] }] },
 } satisfies Record<string, Role>
 export type RoleId = keyof typeof ROLES
 export const roleName = (r: RoleId) => ROLES[r].name
+
+/** Other words a GM might search for a kind of room by, and what is in it. */
+const ROOM_WORDS: Record<RoleId, [string, string]> = {
+  entrance: ['entry, stairs, way in, gate', 'stairs or a ladder down, a torch'],
+  guard: ['guards, guard post, watch, sentry', 'a table with seats, weapons'],
+  barracks: ['soldiers, dormitory, bunks, sleeping', 'rows of beds, wardrobes, a table'],
+  armory: ['armoury, arsenal, weapons', 'weapon racks, shelves, crates'],
+  storeroom: ['storage, pantry, cellar, supplies, larder', 'barrels, crates and shelves'],
+  kitchen: ['cook, food, scullery, galley', 'a hearth, a table, shelves'],
+  hall: ['feast, banquet, dining, mess hall, great hall', 'long tables with seats, banners, a hearth'],
+  shrine: ['chapel, altar, prayer, holy', 'an altar with candles, pews, a statue'],
+  temple: ['nave, church, cathedral, worship, god', 'an altar, pillars, pews in rows'],
+  tomb: ['crypt, burial, grave, sarcophagus, mausoleum', 'tombs in rows, bones, cobwebs'],
+  ossuary: ['bones, skulls, charnel, catacomb', 'piles of bones and skulls'],
+  library: ['books, archive, scriptorium, records', 'bookcases along the walls, a reading table'],
+  laboratory: ['lab, alchemy, alchemist, potions', 'cauldrons, workbenches, shelves, crystals'],
+  summoning: ['ritual, magic circle, cult, arcane, conjuring', 'a magic circle in a ring of candles'],
+  prison: ['cells, jail, captives, dungeon, gaol', 'cages and chains'],
+  torture: ['interrogation, torment, rack', 'a torture device, chains, blood'],
+  treasury: ['vault, treasure, hoard, riches, gold', 'chests and piles of coins'],
+  throne: ['king, queen, court, audience, ruler, boss', 'a throne, pillars, a runner, banners'],
+  forge: ['smithy, blacksmith, anvil, foundry', 'a forge and anvil, a workbench'],
+  quarters: ['bedroom, chamber, leader, captain, private', 'a bed, a wardrobe, a desk'],
+  den: ['lair, nest, beast, monster', 'bones, blood, a hoard'],
+  cavern: ['cave, grotto, natural', 'rocks, mushrooms, puddles'],
+  grove: ['fungus, mushrooms, underdark, garden', 'mushrooms everywhere'],
+  pool: ['water, lake, spring, underground pool', 'a pool of water, rocks'],
+  cistern: ['water, reservoir, sewer, tank', 'water with a walkway round it'],
+  collapsed: ['ruin, rubble, cave-in, broken', 'rubble underfoot, cobwebs'],
+  common: ['tavern, inn, gathering, hideout, bar', 'tables and seats, a counter, a fire'],
+  sleeping: ['bedrolls, camp, dorm, rest', 'bedrolls along the walls'],
+  loot: ['stash, plunder, spoils, smuggled', 'chests, coins and crates'],
+  smuggler: ['smugglers, contraband, hideout', 'crates, a table with seats'],
+  well: ['water, fountain, cistern', 'a well in the middle, buckets'],
+  study: ['office, scholar, wizard, writing', 'a desk, bookcases, candles'],
+  workshop: ['craft, tools, carpenter, artisan, engineer', 'workbenches, shelves, crates'],
+  menagerie: ['zoo, kennel, beasts, animals, pens', 'cages, bones'],
+  empty: ['abandoned, nothing, bare', 'little or nothing'],
+}
+
+/** Every kind of room, for choosing the rooms a dungeon must have. */
+export const ROOM_TYPES = (Object.keys(ROLES) as RoleId[]).map((id) => ({ id, name: ROLES[id].name, words: ROOM_WORDS[id][0], hint: ROOM_WORDS[id][1] }))
+
+/** The kinds of room whose name, other words or contents match what was typed. */
+export function searchRooms(q: string) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  return ROOM_TYPES.filter((r) => words.every((w) => `${r.name} ${r.words} ${r.hint}`.toLowerCase().includes(w)))
+}
 
 interface Kind {
   name: string
@@ -104,6 +156,8 @@ export interface DungeonOptions {
   /** how many extra corridors make loops: 0 none (a tree), 1 many */
   loops: number
   theme: ThemeId
+  /** rooms the dungeon must have, each exactly that many times (any kind of dungeon can have any room); 0 is never, except the entrance and the boss's room */
+  required?: { role: RoleId; count: number }[]
 }
 
 export const DEFAULT_CONTENT: Record<ContentGroup, boolean> = { furniture: true, lights: true, treasure: true, faith: true, grim: true, decay: true, traps: true, floors: true }
@@ -219,7 +273,14 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
   const kind: Kind = DUNGEON_KINDS[opts.kind] ?? DUNGEON_KINDS.classic
   const theme = THEMES[opts.theme]?.outdoor || !THEMES[opts.theme] ? kind.theme : opts.theme
   const N = cols * rows, notes: string[] = []
-  const want = Math.max(1, Math.min(40, Math.round(opts.rooms)))
+  // rooms asked for by kind: the entrance, the boss's room and the vault count towards them
+  const required = new Map<RoleId, number>()
+  for (const r of opts.required ?? []) if (r.role in ROLES && r.count >= 0) required.set(r.role, Math.min(20, (required.get(r.role) ?? 0) + Math.round(r.count)))
+  const fixedRoles = [kind.entrance, kind.boss, kind.vault]
+  const extra = [...required].reduce((s, [r, c]) => s + Math.max(0, c - fixedRoles.filter((f) => f === r).length), 0)
+  const asked = Math.max(1, Math.min(40, Math.round(opts.rooms)))
+  const want = Math.min(40, extra ? Math.max(asked, 3 + extra) : asked)
+  if (want > asked) notes.push(`${want} rooms instead of ${asked}, to fit the rooms it must have.`)
   const cave = kind.shape === 'cave' || THEMES[theme].rough
 
   const at = (x: number, y: number) => (x < 0 || y < 0 || x >= cols || y >= rows ? -1 : y * cols + x)
@@ -404,18 +465,32 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
   const bossPick = ids.filter((i) => i !== entrance).sort((a, b) => bossScore(b) - bossScore(a))[0]
   if (bossPick !== undefined) role.set(bossPick, kind.boss)
   const rest = ids.filter((i) => !role.has(i))
-  if (rest.length) {
+  if (rest.length && required.get(kind.vault) !== 0) {
     const fromBoss = bossPick !== undefined ? bfs(bossPick) : fromEntrance
     const deadEnds = rest.filter((i) => adj.get(i)!.size === 1 && !adj.get(i)!.has(entrance))
     const vault = (deadEnds.length ? deadEnds : rest).sort((a, b) => (fromBoss.get(a) ?? 99) - (fromBoss.get(b) ?? 99))[0]
     role.set(vault, kind.vault)
   }
-  const weights = { ...kind.pool }
+  // the rooms it must have: each where it fits best (the smallest room big enough, else the biggest left)
+  const left = new Map(required)
+  for (const r of role.values()) if (left.has(r)) left.set(r, left.get(r)! - 1)
+  const todo = [...left].flatMap(([r, c]) => Array<RoleId>(Math.max(0, c)).fill(r)).sort((a, b) => ((ROLES[b] as Role).minArea ?? 0) - ((ROLES[a] as Role).minArea ?? 0))
+  const unplaced: RoleId[] = []
+  for (const r of todo) {
+    const free = ids.filter((i) => !role.has(i)).sort((a, b) => rooms[a].cells.length - rooms[b].cells.length)
+    if (!free.length) { unplaced.push(r); continue }
+    const fits = free.find((i) => rooms[i].cells.length >= ((ROLES[r] as Role).minArea ?? 0)) ?? free[free.length - 1]
+    role.set(fits, r)
+  }
+  if (unplaced.length) notes.push(`No room was left for: ${[...new Set(unplaced)].map((r) => `${ROLES[r].name} (${unplaced.filter((u) => u === r).length})`).join(', ')}.`)
+  // the rest by chance from the kind's rooms, but no more of those asked for by number
+  const weights: Partial<Record<RoleId, number>> = Object.fromEntries(Object.entries(kind.pool).filter(([r]) => !required.has(r as RoleId)))
+  const filler = (['empty', 'storeroom', 'cavern', 'collapsed', ...Object.keys(ROLES)] as RoleId[]).find((r) => !required.has(r)) ?? 'empty'
   for (const i of shuffle(ids.filter((i) => !role.has(i)), rnd)) {
     const area = rooms[i].cells.length
     const options = (Object.entries(weights) as [RoleId, number][]).filter(([r]) => area >= ((ROLES[r] as Role).minArea ?? 0))
     const total = options.reduce((s, [, w]) => s + w, 0)
-    let pick: RoleId = 'empty', t = rnd() * total
+    let pick: RoleId = filler, t = rnd() * total
     for (const [r, w] of options) { t -= w; if (t <= 0) { pick = r; break } }
     role.set(i, pick)
     weights[pick] = (weights[pick] ?? 1) * 0.45
@@ -578,7 +653,9 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
     if (opts.content.traps) {
       const TRAPS = ['Trap: pit (DC 13 Perception to spot)', 'Trap: poison darts', 'Trap: falling block', 'Trap: tripwire and bell', 'Trap: scything blade', 'Trap: glyph of warding']
       const k = Math.max(1, Math.round((links.length / 4) * mult))
-      for (const c of shuffle(cells.filter((c) => !used.has(c)), C).slice(0, k)) labels.push({ id: newId(), x: (c % cols) + 0.5, y: Math.floor(c / cols) + 0.5, text: TRAPS[Math.floor(C() * TRAPS.length)], size: 0.32, gm: true })
+      // not over a room's label
+      const clear = (c: number) => labels.every((l) => Math.abs(l.x - ((c % cols) + 0.5)) > 3.5 || Math.abs(l.y - (Math.floor(c / cols) + 0.5)) > 1.2)
+      for (const c of shuffle(cells.filter((c) => !used.has(c) && clear(c)), C).slice(0, k)) labels.push({ id: newId(), x: (c % cols) + 0.5, y: Math.floor(c / cols) + 0.5, text: TRAPS[Math.floor(C() * TRAPS.length)], size: 0.32, gm: true })
       // the vault's chest
       const vault = summary.find((s) => s.role === kind.vault)
       if (vault) labels.push({ id: newId(), x: vault.x + vault.w / 2, y: vault.y + vault.h - 0.6, text: 'Trap: on the best chest', size: 0.32, gm: true })
