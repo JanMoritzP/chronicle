@@ -44,4 +44,4 @@ export function ruleSummary(rule: AccessRule | null | undefined, members: { id: 
   return [base, plus.length ? `and ${plus.join(', ')}` : '', minus.length ? `, hidden from ${minus.join(', ')}` : ''].filter(Boolean).join(' ').replace(' ,', ',')
 }
 
-export const roleLabel = (m: Pick<Member, 'role'>) => (m.role === 'owner' ? 'Owner' : m.role === 'gm' ? 'GM' : m.role === 'editor' ? 'Player who writes' : 'Player who reads')
+export const roleLabel = (m: Pick<Member, 'role'>) => (m.role === 'owner' ? 'Owner' : m.role === 'gm' ? 'GM' : m.role === 'editor' ? 'Player who writes' : 'Player with own character and notes')

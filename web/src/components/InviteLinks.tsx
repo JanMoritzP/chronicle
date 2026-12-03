@@ -45,7 +45,7 @@ export function InviteLinks({ id, name, on }: { id: string; name: string; on: bo
         <>
           <div className="invites-new">
             <label className="field"><span>They join as</span>
-              <Select className="input" value={role} onChange={(v) => setRole(v as 'editor' | 'viewer')}><option value="editor">A player, who can write</option><option value="viewer">A spectator, who can only read</option></Select>
+              <Select className="input" value={role} onChange={(v) => setRole(v as 'editor' | 'viewer')}><option value="editor">A player, who can write</option><option value="viewer">A player who keeps their own character and notes</option></Select>
             </label>
             <label className="field"><span>The link works for</span>
               <Select className="input" value={days} onChange={setDays}><option value="1">1 day</option><option value="7">7 days</option><option value="30">30 days</option><option value="never">No end</option></Select>

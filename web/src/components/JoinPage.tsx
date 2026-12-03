@@ -43,7 +43,7 @@ export function JoinPage({ token }: { token: string }) {
         <h1>Chronicle</h1>
         {problem ? <p role="alert">{problem}</p> : !info ? <p className="muted">Opening the invitation…</p> : (
           <>
-            <p className="join-lead">You are invited to <b>{info.world}</b> as {info.role === 'editor' ? 'a player' : 'a spectator'}.</p>
+            <p className="join-lead">You are invited to <b>{info.world}</b> as a player.</p>
             <div className="seg" role="group" aria-label="Account">
               <button className={mode === 'new' ? 'on' : ''} type="button" onClick={() => setMode('new')}>Make an account</button>
               <button className={mode === 'existing' ? 'on' : ''} type="button" onClick={() => setMode('existing')}>I have an account</button>

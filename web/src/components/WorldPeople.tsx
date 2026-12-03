@@ -40,7 +40,7 @@ export function WorldPeople() {
                 <Select value={m.role} onChange={(v) => change(m, v as WorldRole)} title={`What ${m.username} is in this world`}>
                   {!m.readOnlyAccount && <option value="gm">GM</option>}
                   {!m.readOnlyAccount && <option value="editor">Player who writes</option>}
-                  <option value="viewer">Player who reads</option>
+                  <option value="viewer">Player with own character and notes</option>
                 </Select>
               ) : <span className="muted">{m.role === 'owner' ? 'Owner, GM of every world' : roleLabel(m)}{m.readOnlyAccount ? ' (read-only account)' : ''}</span>}
             </td>

@@ -9,7 +9,7 @@ import { uid } from '../pages.js'
 import { worldSettings } from './content.js'
 
 // Invite links: the owner makes a link for a world, anyone who opens it can make an account (or sign in with theirs) and is let into
-// that one world as a player or a spectator. Only a hash of the token is stored, so the link is shown once, when it is made.
+// that one world as a player who writes or one who keeps their own character and notes. Only a hash of the token is stored, so the link is shown once, when it is made.
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
 
