@@ -2163,7 +2163,8 @@ test('the map editor: floor materials, terrain, a wide double door, objects to p
   await app.getByRole('option', { name: 'Double door' }).click()
   await dragOn(app, at(4.5, 2.05), at(6.5, 2.1))
   await expect(editor).toContainText('1 opening ')
-  // a barrel, found by name, placed, turned and copied
+  // a barrel, found by name among the built-in drawings (asset packs come first when there are any), placed, turned and copied
+  await editor.getByRole('button', { name: 'Drawings' }).click()
   await editor.getByLabel('Find an object').fill('barrel')
   await editor.getByRole('option', { name: 'Barrel' }).click()
   const spot = at(3.5, 3.5)
@@ -2324,14 +2325,19 @@ test('asset packs: a folder on this computer read as a pack, its folders correct
     // the pictures of the pack in the map editor, at their own size, one of their variants each time
     await app.getByRole('button', { name: 'Open the map editor' }).click()
     const editor = app.getByRole('dialog', { name: 'Map editor' })
+    // the packs come first; with other packs about, this one is picked from the list of packs
     await editor.getByRole('button', { name: 'Asset packs' }).click()
-    await editor.getByTitle('Asset pack', { exact: true }).click()
-    await app.getByRole('option', { name }).click()
+    const packList = editor.getByRole('group', { name: 'Packs' })
+    await expect(packList.or(editor.getByRole('navigation', { name: 'Folder' }))).toBeVisible()
+    if (await packList.isVisible()) await packList.getByRole('button', { name: new RegExp(name) }).click()
+    await expect(editor.getByRole('navigation', { name: 'Folder' })).toContainText(name)
     const grid = editor.getByRole('listbox', { name: 'Pictures of the pack' })
     await editor.getByRole('group', { name: 'Folders in it' }).getByRole('button', { name: 'Furniture' }).click()
     await editor.getByLabel('Find an object').fill('throne')
     await grid.getByRole('option', { name: /Throne Red/ }).click()
     await expect(editor).toContainText('1 × 2 cells, one of 2 variants each time')
+    // a search in a pack can be widened to every pack
+    await expect(editor.getByRole('button', { name: 'Look in all packs instead' })).toBeVisible()
     const at = await mapCells(editor)
     const c = at(5, 5)
     await app.mouse.click(c.x, c.y)

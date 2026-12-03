@@ -1230,20 +1230,51 @@ button.cs-roll:disabled { cursor: default; }
 .me-help table { border-collapse: collapse; margin: 8px 0; }
 .me-help td { padding: 3px 10px 3px 0; vertical-align: top; }
 .me-help kbd { font-family: inherit; font-size: 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; white-space: nowrap; }
-.me-side { width: 290px; flex-shrink: 0; border-left: 1px solid var(--border); background: var(--panel); overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+.me-side { width: 360px; flex-shrink: 0; border-left: 1px solid var(--border); background: var(--panel); overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
 .me-tabs { align-self: flex-start; }
 .me-inspector { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
 .me-inspector .btn.danger { align-self: flex-start; }
-.me-palette { display: flex; flex-direction: column; gap: 8px; }
-.me-sub { font-size: 12px; }
-.me-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-.me-chips button { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer; }
+.me-palette { display: flex; flex-direction: column; gap: 10px; }
+/* the search and where things come from stay at the top while the things scroll */
+.me-pal-head { position: sticky; top: -10px; z-index: 2; margin: 0 -10px; padding: 0 10px 10px; background: var(--panel); border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+.me-search { position: relative; }
+.me-search .input { width: 100%; height: 40px; padding: 0 34px 0 36px; font-size: 14px; border-radius: 10px; }
+.me-search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.me-search-clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+.me-search-clear:hover { background: var(--bg-hover); color: var(--text); }
+.me-search .input::-webkit-search-cancel-button { display: none; }
+.me-sources { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); }
+.me-sources button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 4px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.me-sources button:hover { color: var(--text); }
+.me-sources button.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15); }
+.me-sub { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.me-count { margin: 0; font-size: 12px; }
+.me-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; margin: 0 -10px -4px; padding-left: 10px; padding-right: 10px; }
+.me-chips button { flex-shrink: 0; font-size: 12px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer; white-space: nowrap; }
+.me-chips button:hover { background: var(--bg-hover); }
 .me-chips button.on { background: var(--accent); color: var(--accent-fg, #fff); border-color: var(--accent); }
-.me-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 4px; }
-.me-grid button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; font-size: 11px; line-height: 1.15; text-align: center; }
-.me-grid button img { background: #3a3631; border-radius: 4px; }
-.me-grid button:hover { border-color: var(--border); }
-.me-grid button.on { border-color: var(--accent); background: var(--accent-soft); }
+.me-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tile, 98px), 1fr)); gap: 8px; }
+.me-grid button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); cursor: pointer; font-size: 12px; line-height: 1.2; text-align: center; min-width: 0; transition: border-color 0.1s, transform 0.1s; }
+.me-grid button span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.me-grid button small { font-size: 10.5px; }
+.me-grid button img { width: var(--thumb, 60px); height: var(--thumb, 60px); object-fit: contain; background: #3a3631; border-radius: 6px; }
+.me-tiles-s { gap: 6px; }
+.me-tiles-s button { padding: 6px 3px 4px; font-size: 11px; border-radius: 8px; }
+.me-tiles-s button small { display: none; }
+.me-bar { display: flex; align-items: center; gap: 8px; }
+.me-tilesize { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.me-tilesize button { width: 26px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; cursor: pointer; }
+.me-tilesize button span { display: block; border: 1.5px solid var(--muted); border-radius: 2px; }
+.me-tilesize button.on { background: var(--panel); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15); }
+.me-tilesize button.on span { border-color: var(--accent); }
+.me-found { display: flex; flex-direction: column; gap: 8px; }
+.me-packs button { padding: 10px 12px; }
+.me-packs button > span.grow { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.me-packs button small { font-size: 12px; }
+.me-packs button:disabled { opacity: 0.6; cursor: default; }
+.me-widen { align-self: flex-start; }
+.me-grid button:hover { border-color: var(--accent); transform: translateY(-1px); }
+.me-grid button.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent) inset; }
 .me-layers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .me-layers li { display: flex; align-items: center; gap: 4px; font-size: 13px; }
 @media (max-width: 900px) {
@@ -2006,10 +2037,20 @@ div.ps-row.static { border: 1px solid var(--border); border-radius: 8px; backgro
 .ap-name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ap-sel { width: 170px; flex: none; }
 .ap-side { width: 170px; flex: none; }
-.me-crumbs { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; font-size: 11px; }
-.me-crumbs button { border: none; background: transparent; color: var(--accent); cursor: pointer; padding: 0 2px; font-size: 11px; }
-.me-folders { display: flex; flex-wrap: wrap; gap: 4px; }
-.me-folders button { font-size: 11px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer; }
+.me-crumbs { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.me-crumbs .me-up { flex-shrink: 0; width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); cursor: pointer; }
+.me-crumbs .me-up:disabled { opacity: 0.4; cursor: default; }
+.me-crumb-path { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; min-width: 0; }
+.me-crumb-path span { display: inline-flex; align-items: center; }
+.me-crumb-path button { border: none; background: transparent; color: var(--accent); cursor: pointer; padding: 2px 3px; font-size: 13px; border-radius: 4px; }
+.me-crumb-path button:hover { background: var(--bg-hover); }
+.me-crumb-path button.here { color: var(--text); font-weight: 600; }
+.me-folders { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--bg); }
+.me-folders button { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer; font-size: 13px; text-align: left; }
+.me-folders button:first-child { border-top: 0; }
+.me-folders button:hover { background: var(--bg-hover); }
+.me-folders button img { width: 28px; height: 28px; object-fit: contain; background: #3a3631; border-radius: 5px; flex-shrink: 0; }
+.me-folder-icon { width: 28px; flex-shrink: 0; color: var(--accent); }
 .ap-looks .ap-strip { width: 96px; height: 24px; object-fit: cover; flex: none; }
 .tt-gen { padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
 .tt-gen-result ul { list-style: none; margin: 0 0 4px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
