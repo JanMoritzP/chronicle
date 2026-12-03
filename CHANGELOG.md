@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.112.0 (2026-12-03)
+
+### Features
+- a permissions page where a GM sets, for each player, what they may make (pages, characters, folders, quick notes, timeline events, the calendar, maps, markers, relations, session logs, templates and more) and which folders they see; players may make pages but not timeline events by default, and a player who can not write at the top of the world gets a page of their own there
+
 ## 0.111.2 (2026-12-03)
 
 ### Bug Fixes
