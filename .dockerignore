@@ -1,9 +1,12 @@
+# Send Docker only what the image is built from. Everything else in the folder (asset packs, backups, zips, .git, data)
+# stays out, so it is never copied into the build however big it is.
+*
+!package.json
+!package-lock.json
+!server
+!web
+!plugins
 **/node_modules
 **/dist
-data
-electron
-e2e
-docs
-scripts
-*.log
-.env
+**/*.log
+**/.env
