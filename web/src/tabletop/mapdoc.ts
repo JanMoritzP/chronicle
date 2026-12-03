@@ -92,6 +92,14 @@ export interface DocLight { id: string; x: number; y: number; /** cells of brigh
 /** Text on the map. A GM label is only seen by the GM: it is not in the picture, it becomes a GM-only note on the table. */
 export interface DocLabel { id: string; x: number; y: number; text: string; size: number; gm: boolean }
 
+/** Floors and walls drawn from pictures (an asset pack's textures and wall strips) instead of Chronicle's own: a picture for any material,
+ * covering `cells` cells and repeated; a wall strip `cells` long and `thick` high, repeated along each wall with the wall in its middle. */
+export interface MapLook {
+  name?: string
+  floors: Partial<Record<MaterialId, { image: string; cells: number }>>
+  wall?: { image: string; cells: number; thick: number }
+}
+
 export interface MapDoc {
   v: 2
   cols: number; rows: number
@@ -105,6 +113,8 @@ export interface MapDoc {
   lights: DocLight[]
   labels: DocLabel[]
   theme: ThemeId
+  /** floors and walls from pictures; without one the theme's own are drawn */
+  look?: MapLook
 }
 
 export const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
@@ -574,6 +584,21 @@ function upgradeV1(d: any): MapDoc | null {
   }
 }
 
+/** A look that came from somewhere else, cleaned; undefined when it has nothing to draw. */
+export function cleanLook(raw: unknown): MapLook | undefined {
+  const l = raw as any
+  if (!l || typeof l !== 'object') return undefined
+  const pic = (v: unknown) => typeof v === 'string' && v.length <= 600 && PICTURE_URL.test(v)
+  const floors: MapLook['floors'] = {}
+  for (const m of MATERIALS) {
+    const f = l.floors?.[m.id]
+    if (f && pic(f.image)) floors[m.id] = { image: f.image, cells: num(f.cells, 0.25, 40, 4) }
+  }
+  const wall = l.wall && pic(l.wall.image) ? { image: l.wall.image as string, cells: num(l.wall.cells, 0.25, 40, 4), thick: num(l.wall.thick, 0.1, 4, 1) } : undefined
+  if (!Object.keys(floors).length && !wall) return undefined
+  return { ...(typeof l.name === 'string' && l.name.trim() ? { name: l.name.slice(0, 80) } : {}), floors, ...(wall ? { wall } : {}) }
+}
+
 /** Checks a document that came from somewhere else (storage, a file, an older version) and returns it cleaned, or null when it cannot be used. */
 export function cleanDoc(raw: unknown): MapDoc | null {
   let d = raw as any
@@ -612,7 +637,8 @@ export function cleanDoc(raw: unknown): MapDoc | null {
     .map((l: any) => ({ id: id(l.id), x: l.x, y: l.y, radius: num(l.radius, 1, 30, 4), color: colour(l.color, '#ffd9a0') })).slice(0, LIMITS.lights)
   const labels: DocLabel[] = list(d.labels).filter((l: any) => pt(l.x, l.y) && typeof l.text === 'string' && l.text.trim())
     .map((l: any) => ({ id: id(l.id), x: l.x, y: l.y, text: String(l.text).slice(0, 80), size: num(l.size, 0.2, 6, 0.8), gm: l.gm === true })).slice(0, LIMITS.labels)
-  return { v: 2, cols, rows, floor: d.floor, terrain, openings, walls, objects, lights, labels, theme }
+  const look = cleanLook(d.look)
+  return { v: 2, cols, rows, floor: d.floor, terrain, openings, walls, objects, lights, labels, theme, ...(look ? { look } : {}) }
 }
 
 /** A catalog object placed at a point, at the catalog's size. */

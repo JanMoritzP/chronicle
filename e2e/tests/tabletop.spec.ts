@@ -2213,7 +2213,9 @@ test('asset packs: a folder on this computer read as a pack, its folders correct
   // a small pack laid out like Forgotten Adventures: sizes in the names, variants, deep folders, small things for tables
   const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path')
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chronicle-pack-'))
-  const pack = path.join(root, 'Test_Pack_v1.0')
+  // a name of its own, so that it is told apart from packs other tests add at the same time
+  const tag = Array.from({ length: 5 }, () => 'abcdefghijklmnop'[Math.floor(Math.random() * 16)]).join('')
+  const pack = path.join(root, `Test_Pack_${tag}_v1.0`), name = `Test Pack ${tag}`
   const put = (rel: string, w: number, h: number) => { const f = path.join(pack, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, makePng(w * 50, h * 50)) }
   put('Assets/Furniture/Seating/Thrones/Throne_Red_A1_1x2.png', 1, 2)
   put('Assets/Furniture/Seating/Thrones/Throne_Red_A2_1x2.png', 1, 2)
@@ -2232,13 +2234,14 @@ test('asset packs: a folder on this computer read as a pack, its folders correct
     await lib.getByLabel('Folder of the pack').fill(pack)
     await lib.getByRole('button', { name: 'Add the pack' }).click()
     const packs = lib.getByRole('list', { name: 'Asset packs' })
-    await expect(packs).toContainText('Test Pack')
-    await expect(packs).toContainText('7 pictures, 5 things, 5 for furnishing dungeons')
+    // other tests may add packs of their own at the same time: this one is found by its name
+    const mine = packs.getByRole('listitem').filter({ hasText: name })
+    await expect(mine).toContainText('7 pictures, 5 things, 5 for furnishing dungeons')
     // the scale is read from the pictures: 50 pixels a cell
-    await expect(lib.getByLabel('Pixels per cell of Test Pack')).toHaveValue('50')
+    await expect(lib.getByLabel(`Pixels per cell of ${name}`)).toHaveValue('50')
 
     // the review: what each folder was read as; the small things for tables are left out until a folder says otherwise
-    await lib.getByRole('button', { name: 'Review' }).click()
+    await mine.getByRole('button', { name: 'Review' }).click()
     const folders = lib.getByRole('list', { name: 'Folders' })
     await expect(folders).toContainText('Seating2 things, 2 for furnishing: seat 1, throne 1')
     await lib.getByLabel('Find a folder').fill('kitchenware')
@@ -2247,7 +2250,7 @@ test('asset packs: a folder on this computer read as a pack, its folders correct
     await lib.getByTitle('What the things in Kitchenware are').click()
     await app.getByRole('option', { name: 'barrel, crate or sack' }).click()
     await expect(folders).toContainText('1 for furnishing: barrel, crate or sack 1')
-    await expect(packs).toContainText('6 for furnishing dungeons')
+    await expect(mine).toContainText('6 for furnishing dungeons')
     // torches and sconces are drawn with the wall on the right; it can be told otherwise
     await lib.getByLabel('Find a folder').fill('sconces')
     await expect(lib.getByTitle('Which side of the pictures in Torches and Sconces is the back (against a wall)')).toContainText('as read (right)')
@@ -2257,6 +2260,8 @@ test('asset packs: a folder on this computer read as a pack, its folders correct
     await app.getByRole('button', { name: 'Open the map editor' }).click()
     const editor = app.getByRole('dialog', { name: 'Map editor' })
     await editor.getByRole('button', { name: 'Asset packs' }).click()
+    await editor.getByTitle('Asset pack', { exact: true }).click()
+    await app.getByRole('option', { name }).click()
     const grid = editor.getByRole('listbox', { name: 'Pictures of the pack' })
     await editor.getByRole('group', { name: 'Folders in it' }).getByRole('button', { name: 'Furniture' }).click()
     await editor.getByLabel('Find an object').fill('throne')
@@ -2274,7 +2279,7 @@ test('asset packs: a folder on this computer read as a pack, its folders correct
 
     // the dungeon generator furnishes from the pack alone
     await editor.getByRole('tab', { name: 'Dungeon' }).click()
-    await editor.getByLabel(/Test Pack/).check()
+    await editor.getByLabel(new RegExp(name)).check()
     await editor.getByLabel(/Chronicle drawings/).uncheck()
     await editor.getByRole('button', { name: 'Generate a dungeon' }).click()
     const confirm = app.locator('.dialog-host button[type=submit]')
@@ -2282,6 +2287,84 @@ test('asset packs: a folder on this computer read as a pack, its folders correct
     await expect(editor).toContainText(/[1-9]\d* objects/)
     await expect(editor.locator('.me-result')).toContainText('Not in the chosen libraries')
   } finally {
+    const packs = await (await app.request.get('/api/asset-packs')).json() as { id: string; name: string }[]
+    for (const p of packs.filter((x) => x.name === name)) await app.request.delete(`/api/asset-packs/${p.id}`)
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('floors and walls from asset packs: proposed for each kind of dungeon, chosen otherwise, and drawn into generated maps', { tag: '@feature:table.pack-looks' }, async ({ app }) => {
+  // a pack with floor textures (square, several cells) and wall strips (long, named as paths), not sorted by setting
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chronicle-looks-'))
+  const tag = Array.from({ length: 5 }, () => 'abcdefghijklmnop'[Math.floor(Math.random() * 16)]).join('')
+  const pack = path.join(root, `Stone_Pack_${tag}`), name = `Stone Pack ${tag}`
+  const put = (rel: string, w: number, h: number) => { const f = path.join(pack, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, makePng(w, h)) }
+  put('Assets/Furniture/Tables/Table_Wood_A_2x2.png', 100, 100)
+  put('Assets/Furniture/Altars/Altar_Stone_A_2x1.png', 100, 50)
+  put('Assets/Textures/Stone_Floors/Flat_Stone_Floor_A.png', 150, 150)
+  put('Assets/Textures/Marble/Marble_Tiles_A_White.png', 250, 250)
+  put('Assets/Textures/Marble/Marble_Tiles_A_Black.png', 250, 250)
+  put('Assets/Walls_and_Curbs/Wall_Stone_L/Wall_Path_Stone_Slate_Straight_Path_L1.png', 200, 50)
+  put('Assets/Walls_and_Curbs/Wall_Stone_L/Wall_Path_Stone_Sandstone_Straight_Path_L1.png', 200, 50)
+  try {
+    await openTable(app)
+    await makeScene(app, 'Vault')
+    await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
+    await app.getByRole('button', { name: 'Asset library' }).click()
+    const lib = app.getByRole('dialog', { name: 'Asset library' })
+    await lib.getByRole('button', { name: 'Asset packs' }).click()
+    await lib.getByLabel('Folder of the pack').fill(pack)
+    await lib.getByRole('button', { name: 'Add the pack' }).click()
+    await expect(lib.getByRole('list', { name: 'Asset packs' }).getByRole('listitem').filter({ hasText: name })).toContainText('7 pictures')
+
+    // the proposal for each kind of dungeon: a plain slate wall for a classic dungeon, sandstone and white marble for a temple
+    await lib.getByRole('button', { name: 'Floors and walls', exact: true }).click()
+    const rows = lib.getByRole('list', { name: 'Wall and floors' })
+    await expect(rows).toContainText('WallsWall Stone Slate')
+    await expect(rows).toContainText('FlagstonesFlat Stone Floor A')
+    await lib.getByTitle('Kind of dungeon whose floors and walls are shown').click()
+    await app.getByRole('option', { name: 'Temple', exact: true }).click()
+    await expect(rows).toContainText('WallsWall Stone Sandstone')
+    await expect(rows).toContainText('MarbleMarble Tiles A White')
+    // the GM chooses otherwise; the choice is kept and marked
+    await lib.getByTitle('Floor: Marble').click()
+    await app.getByRole('option', { name: 'Marble Tiles A Black' }).click()
+    await expect(rows).toContainText('MarbleMarble Tiles A Black')
+    await expect(lib.getByTitle('Kind of dungeon whose floors and walls are shown')).toContainText('Temple (chosen)')
+    await lib.getByRole('button', { name: 'Close the asset library' }).click()
+
+    // a generated temple is drawn with them
+    await app.getByRole('button', { name: 'Open the map editor' }).click()
+    const editor = app.getByRole('dialog', { name: 'Map editor' })
+    await editor.getByRole('tab', { name: 'Dungeon' }).click()
+    await editor.getByTitle('Kind of dungeon', { exact: true }).click()
+    await app.getByRole('option', { name: 'Temple', exact: true }).click()
+    await expect(editor.getByLabel('Floors and walls from the asset packs')).toBeChecked()
+    const saved = app.waitForRequest((r) => r.url().includes('/map-doc') && r.method() === 'PUT' && (r.postData() ?? '').includes('"look"'))
+    await editor.getByRole('button', { name: 'Generate a dungeon' }).click()
+    const confirm = app.locator('.dialog-host button[type=submit]')
+    if (await confirm.isVisible().catch(() => false)) await confirm.click()
+    const look = JSON.parse((await saved).postData()!).doc.look
+    expect(look.name).toBe('Temple')
+    expect(look.wall.image).toContain('Wall_Path_Stone_Sandstone')
+    expect(look.wall.cells).toBe(4)
+    expect(look.floors.marble.image).toContain('Marble_Tiles_A_Black')
+    expect((await app.request.get(look.wall.image)).headers()['content-type']).toBe('image/png')
+
+    // the Map tab shows them, and can go back to Chronicle's own
+    await editor.getByRole('tab', { name: 'Map' }).click()
+    const pick = editor.getByTitle('Floors and walls of the map')
+    await expect(pick).toContainText('From the packs: Temple')
+    const plain = app.waitForRequest((r) => r.url().includes('/map-doc') && r.method() === 'PUT')
+    await pick.click()
+    await app.getByRole('option', { name: 'Drawn by Chronicle' }).click()
+    expect(JSON.parse((await plain).postData()!).doc.look).toBeUndefined()
+  } finally {
+    // the packs and choices are the whole server's: leave them as they were for other tests
+    await app.request.put('/api/asset-packs/looks/temple', { data: {} })
+    const packs = await (await app.request.get('/api/asset-packs')).json() as { id: string; name: string }[]
+    for (const p of packs.filter((x) => x.name === name)) await app.request.delete(`/api/asset-packs/${p.id}`)
     fs.rmSync(root, { recursive: true, force: true })
   }
 })

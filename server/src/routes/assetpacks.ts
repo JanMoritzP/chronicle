@@ -7,6 +7,7 @@ import sharp from 'sharp'
 import { z } from 'zod'
 import { FUNCTIONS, type DressFn } from '../../../web/src/tabletop/assets.js'
 import { groupPack, readPath, type FolderFix, type PackFile, type PackGroup, type PackSettings } from '../../../web/src/tabletop/packs.js'
+import { packLooks, type LookChoice, type PackFloor, type PackWall } from '../../../web/src/tabletop/packLooks.js'
 import { requireOwner, requireUser } from '../auth.js'
 import { config } from '../config.js'
 import { db, now } from '../db.js'
@@ -21,7 +22,7 @@ const MIME: Record<string, string> = { png: 'image/png', webp: 'image/webp', jpg
 const dir = () => path.join(config.dataDir, 'asset-packs')
 
 interface PackRow { id: string; name: string; root: string; ppc: number; settings: string; status: string; done: number; total: number; error: string | null; created_at: number; scanned_at: number | null }
-interface Loaded { files: PackFile[]; groups: PackGroup[]; byKey: Map<string, PackGroup>; library?: Buffer; libraryGz?: Buffer }
+interface Loaded { files: PackFile[]; groups: PackGroup[]; byKey: Map<string, PackGroup>; library?: Buffer; libraryGz?: Buffer; looks?: { floors: PackFloor[]; walls: PackWall[] } }
 
 const loaded = new Map<string, Loaded>()
 const scanning = new Map<string, { done: number }>()
@@ -33,6 +34,9 @@ const settingsOf = (r: PackRow): PackSettings => {
   return { ppc: r.ppc, folders }
 }
 const indexFile = (id: string) => path.join(dir(), `${id}.json`)
+/** What the GM chose for the floors and walls of each kind of dungeon, across all packs (keys start with a pack's id). */
+const looksFile = () => path.join(dir(), 'looks.json')
+const readChoices = (): Record<string, LookChoice> => { try { return JSON.parse(fs.readFileSync(looksFile(), 'utf8')) } catch { return {} } }
 const thumbDir = (id: string) => path.join(dir(), `${id}-thumbs`)
 
 /** The pack's index, grouped with its corrections; read from disk once and kept until something changes. */
@@ -203,6 +207,33 @@ export async function assetPackRoutes(app: FastifyInstance) {
     loaded.delete(id)
     fs.rmSync(indexFile(id), { force: true })
     fs.rmSync(thumbDir(id), { recursive: true, force: true })
+    return { ok: true }
+  })
+
+  // the floors and walls of every pack that is ready, and what the GM chose for each kind of dungeon. The browser proposes the rest.
+  app.get('/api/asset-packs/looks', { preHandler: requireUser }, async () => {
+    const floors: PackFloor[] = [], walls: PackWall[] = []
+    for (const r of db.prepare("SELECT * FROM asset_packs WHERE status = 'ready' ORDER BY created_at").all() as PackRow[]) {
+      const l = load(r)
+      if (!l) continue
+      l.looks ??= packLooks(r.id, l.files, r.ppc)
+      floors.push(...l.looks.floors); walls.push(...l.looks.walls)
+    }
+    return { floors, walls, chosen: readChoices() }
+  })
+
+  // what the GM chose for one kind of dungeon; an empty choice forgets it and the rules propose again
+  const key = z.string().max(700)
+  app.put('/api/asset-packs/looks/:kind', { preHandler: requireOwner }, async (req, reply) => {
+    const { kind } = req.params as { kind: string }
+    if (!/^[a-z-]{1,30}$/.test(kind)) return reply.code(400).send({ error: 'bad request' })
+    const b = z.object({ floors: z.record(z.string().regex(/^[a-z]{2,12}$/), key).optional(), wall: key.optional() }).strict().safeParse(req.body ?? {})
+    if (!b.success) return reply.code(400).send({ error: 'bad request' })
+    const all = readChoices()
+    if (!Object.keys(b.data.floors ?? {}).length && b.data.wall === undefined) delete all[kind]
+    else all[kind] = b.data as LookChoice
+    fs.mkdirSync(dir(), { recursive: true })
+    fs.writeFileSync(looksFile(), JSON.stringify(all))
     return { ok: true }
   })
 

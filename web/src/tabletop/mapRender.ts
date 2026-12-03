@@ -1,5 +1,5 @@
 import { catalogItem } from './mapObjects'
-import { floorWalls, materialAt, objectLight, openingFits, openingLine, TERRAIN_BY_CH, THEMES, type DocObject, type DocOpening, type MapDoc, type MaterialId } from './mapdoc'
+import { floorWalls, isFloor, materialAt, objectLight, openingFits, openingLine, TERRAIN_BY_CH, THEMES, type DocObject, type DocOpening, type MapDoc, type MaterialId } from './mapdoc'
 
 // Draws a map document: the picture the scene will use, and in the editor the parts only the GM sees (secret doors marked, GM labels, lights).
 // Canvas 2D. Textures are worked out from the cell's position, so a map looks the same every time it is drawn.
@@ -158,7 +158,12 @@ function pictureFor(url: string, onLoad?: () => void): HTMLImageElement | null {
 }
 /** How tall a picture is for its width, once it has loaded (1 until then). */
 export const pictureAspect = (url: string) => { const p = pictures.get(url); return p && typeof p !== 'string' ? p.naturalHeight / (p.naturalWidth || 1) : 1 }
-export const loadPictures = (d: MapDoc) => Promise.all([...new Set(d.objects.filter((o) => o.kind === 'image' && o.image).map((o) => o.image!))].map((u) => new Promise<void>((resolve) => {
+/** Every picture a map is drawn with: its objects' and its look's floors and wall. */
+const docPictures = (d: MapDoc) => [
+  ...d.objects.filter((o) => o.kind === 'image' && o.image).map((o) => o.image!),
+  ...Object.values(d.look?.floors ?? {}).map((f) => f!.image), ...(d.look?.wall ? [d.look.wall.image] : []),
+]
+export const loadPictures = (d: MapDoc) => Promise.all([...new Set(docPictures(d))].map((u) => new Promise<void>((resolve) => {
   if (pictureFor(u, resolve)) resolve(); else if (pictures.get(u) === 'failed') resolve()
   else setTimeout(resolve, 8000)
 })))
@@ -349,6 +354,41 @@ function wallPath(ctx: CanvasRenderingContext2D, d: MapDoc, px: number, rough: b
   for (const w of d.walls) if (w.kind === 'wall') { ctx.moveTo(w.x1 * px, w.y1 * px); ctx.lineTo(w.x2 * px, w.y2 * px) }
 }
 
+/** A floor picture as a fill: `cells` cells wide for cells `px` wide; null until it has loaded. */
+function lookPattern(ctx: CanvasRenderingContext2D, f: { image: string; cells: number } | undefined, px: number, onLoad?: () => void): CanvasPattern | null {
+  const img = f ? pictureFor(f.image, onLoad) : null
+  if (!img || !img.naturalWidth) return null
+  const pat = ctx.createPattern(img, 'repeat')
+  pat?.setTransform(new DOMMatrix().scale((f!.cells * px) / img.naturalWidth))
+  return pat
+}
+
+/** Walls drawn with a strip picture: along each wall, repeated, the middle of the strip on the wall's line. A strip has a top side (a cliff's
+ * high ground); along the edge of a floor it is turned so that side is away from the floor. Each piece runs on a little past its ends so
+ * that corners close. */
+function drawStrips(ctx: CanvasRenderingContext2D, d: MapDoc, px: number, img: HTMLImageElement, w: { cells: number; thick: number }) {
+  const pat = ctx.createPattern(img, 'repeat-x')
+  if (!pat || !img.naturalWidth) return
+  const scale = (w.cells * px) / img.naturalWidth, h = img.naturalHeight * scale, ext = Math.min(h * 0.18, px * 0.2)
+  const piece = (x1: number, y1: number, x2: number, y2: number, flip: boolean) => {
+    const len = Math.hypot(x2 - x1, y2 - y1) * px
+    ctx.save()
+    ctx.translate(x1 * px, y1 * px)
+    ctx.rotate(Math.atan2(y2 - y1, x2 - x1))
+    if (flip) ctx.scale(1, -1)
+    pat.setTransform(new DOMMatrix().translate(-ext, -h / 2).scale(scale))
+    ctx.fillStyle = pat
+    ctx.fillRect(-ext, -h / 2, len + ext * 2, h)
+    ctx.restore()
+  }
+  for (const s of floorWalls(d)) {
+    // which side of this wall the floor is on: below a wall that runs across, left of one that runs down
+    const floorAfter = s.y1 === s.y2 ? isFloor(d, Math.floor(s.x1), s.y1) : isFloor(d, s.x1 - 1, Math.floor(s.y1))
+    piece(s.x1, s.y1, s.x2, s.y2, !floorAfter)
+  }
+  for (const l of d.walls) if (l.kind === 'wall') piece(l.x1, l.y1, l.x2, l.y2, false)
+}
+
 function drawOpening(ctx: CanvasRenderingContext2D, d: MapDoc, o: DocOpening, px: number, editor: boolean) {
   const t = THEMES[d.theme], l = openingLine(o)
   const x1 = l.x1 * px, y1 = l.y1 * px, x2 = l.x2 * px, y2 = l.y2 * px, len = Math.hypot(x2 - x1, y2 - y1), th = Math.max(3, px * 0.18)
@@ -397,10 +437,24 @@ export function drawMap(ctx: CanvasRenderingContext2D, d: MapDoc, px: number, op
   ctx.fillRect(cx0 * px, cy0 * px, (cx1 - cx0) * px, (cy1 - cy0) * px)
 
   if (!hide.has('floor')) {
+    // a material the look has a picture for is filled with it, repeated from the map's top left so it runs on from cell to cell; the
+    // others (and all of them until the pictures have loaded) are drawn as Chronicle draws them
+    const fills = new Map<MaterialId, CanvasPattern | null>()
+    const fillOf = (m: MaterialId) => {
+      if (!fills.has(m)) fills.set(m, lookPattern(ctx, d.look?.floors[m], px, opts.onLoad))
+      return fills.get(m)!
+    }
+    const areas = new Map<CanvasPattern, Path2D>()
     for (let y = cy0; y < cy1; y++) for (let x = cx0; x < cx1; x++) {
       const m = materialAt(d, x, y)
-      if (m) materialCell(ctx, m, x, y, x * px, y * px, px)
+      if (!m) continue
+      const f = fillOf(m)
+      if (!f) { materialCell(ctx, m, x, y, x * px, y * px, px); continue }
+      let a = areas.get(f)
+      if (!a) areas.set(f, (a = new Path2D()))
+      a.rect(x * px, y * px, px, px)
     }
+    for (const [f, a] of areas) { ctx.fillStyle = f; ctx.fill(a) }
     if (opts.grid !== false) {
       ctx.strokeStyle = 'rgba(0,0,0,0.16)'; ctx.lineWidth = 1; ctx.beginPath()
       for (let y = cy0; y < cy1; y++) for (let x = cx0; x < cx1; x++) if (materialAt(d, x, y)) ctx.rect(x * px + 0.5, y * px + 0.5, px, px)
@@ -421,10 +475,17 @@ export function drawMap(ctx: CanvasRenderingContext2D, d: MapDoc, px: number, op
     const wallW = Math.max(3, px * 0.18)
     ctx.lineCap = 'round'; ctx.lineJoin = 'round'
     // a soft shadow cast onto the floor, then the wall, then a lighter top edge
-    wallPath(ctx, d, px, t.rough)
-    ctx.save(); ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = wallW * 2.6; ctx.stroke(); ctx.restore()
-    ctx.strokeStyle = t.wall; ctx.lineWidth = wallW; ctx.stroke()
-    ctx.strokeStyle = t.edge; ctx.lineWidth = Math.max(1, wallW * 0.25); ctx.stroke()
+    const strip = d.look?.wall ? pictureFor(d.look.wall.image, opts.onLoad) : null
+    if (strip && d.look?.wall) {
+      // the look's wall: its strip repeated along each wall, with a soft shadow on the floor under it
+      ctx.save(); wallPath(ctx, d, px, false); ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = wallW * 2.2; ctx.stroke(); ctx.restore()
+      drawStrips(ctx, d, px, strip, d.look.wall)
+    } else {
+      wallPath(ctx, d, px, t.rough)
+      ctx.save(); ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = wallW * 2.6; ctx.stroke(); ctx.restore()
+      ctx.strokeStyle = t.wall; ctx.lineWidth = wallW; ctx.stroke()
+      ctx.strokeStyle = t.edge; ctx.lineWidth = Math.max(1, wallW * 0.25); ctx.stroke()
+    }
     for (const w of d.walls) {
       if (w.kind === 'wall') continue
       ctx.beginPath(); ctx.moveTo(w.x1 * px, w.y1 * px); ctx.lineTo(w.x2 * px, w.y2 * px)

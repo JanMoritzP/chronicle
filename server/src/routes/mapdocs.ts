@@ -20,6 +20,7 @@ const v1 = z.object({
 const MAX = 150
 const itemId = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/)
 const at = z.number().finite().min(0).max(MAX)
+const picture = z.string().max(600).regex(/^(?!.*\.\.)\/api\/(uploads\/[A-Za-z0-9-]+|asset-packs\/[A-Za-z0-9_-]+\/[A-Za-z0-9_\-/.!'()*~%]+\.(png|webp|jpg|jpeg))$/i)
 const v2 = z.object({
   v: z.literal(2),
   cols: z.number().int().min(5).max(MAX), rows: z.number().int().min(5).max(MAX),
@@ -30,11 +31,17 @@ const v2 = z.object({
   objects: z.array(z.object({
     id: itemId, kind: z.string().regex(/^[a-z-]{1,30}$/), x: at, y: at, w: z.number().min(0.1).max(40), h: z.number().min(0.1).max(40), rot: z.number().min(0).max(360),
     flip: z.boolean().optional(), layer: z.enum(['floor', 'object', 'top']).optional(), blocks: z.boolean().optional(), lit: z.boolean().optional(),
-    image: z.string().regex(/^(?!.*\.\.)\/api\/(uploads\/[A-Za-z0-9-]+|asset-packs\/[A-Za-z0-9_-]+\/[A-Za-z0-9_\-/.!'()*~%]+\.(png|webp|jpg|jpeg))$/i).optional(),
+    image: picture.optional(),
   })).max(2000),
   lights: z.array(z.object({ id: itemId, x: at, y: at, radius: z.number().min(1).max(30), color: z.string().regex(/^#[0-9a-fA-F]{6}$/) })).max(300),
   labels: z.array(z.object({ id: itemId, x: at, y: at, text: z.string().min(1).max(80), size: z.number().min(0.2).max(6), gm: z.boolean() })).max(300),
   theme: z.enum(['stone', 'castle', 'crypt', 'temple', 'sewer', 'wood', 'cave', 'ice', 'forest', 'desert', 'town']),
+  // floors and walls from pictures (see MapLook in web/src/tabletop/mapdoc.ts)
+  look: z.object({
+    name: z.string().max(80).optional(),
+    floors: z.record(z.string().regex(/^[a-z]{2,12}$/), z.object({ image: picture, cells: z.number().min(0.25).max(40) })),
+    wall: z.object({ image: picture, cells: z.number().min(0.25).max(40), thick: z.number().min(0.1).max(4) }).optional(),
+  }).optional(),
 }).refine((d) => d.floor.length === d.rows && d.terrain.length === d.rows && d.floor.every((r) => r.length === d.cols) && d.terrain.every((r) => r.length === d.cols), 'the floor does not match the size')
 
 const doc = z.union([v1, v2])

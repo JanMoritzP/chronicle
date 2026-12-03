@@ -1,10 +1,10 @@
 import { Armchair, Brush, CircleDashed, DoorOpen, Hexagon, HelpCircle, Lamp, Maximize, MousePointer2, PaintBucket, Redo2, Route, Ruler, Square, Trees, Type, Undo2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
-import { packsApi, type PackSummary } from '../lib/assetPacks'
+import { packLookFor, packsApi, type PackLooks, type PackSummary } from '../lib/assetPacks'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import type { AssetLibrary } from '../tabletop/assets'
-import type { DungeonResult } from '../tabletop/dungeon'
+import { DUNGEON_KINDS, type DungeonKind, type DungeonResult } from '../tabletop/dungeon'
 import {
   cellsBetween, cleanDoc, CLEAR, copyItems, deleteItems, docStats, emptyDoc, floodFill, hasRef, inObject, itemAt, itemOf, itemsIn, LIMITS, MATERIALS, moveItems, newId, newObject,
   openingFromDrag, openingLine, paintBrush, paintCorridor, paintEllipse, paintPolygon, paintRect, pasteItems, patchItem, placeOpening, resizeDoc, rotateItems, scaleItems,
@@ -101,6 +101,7 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
   const [pictures, setPictures] = useState<WorldPicture[] | null>(null)
   const [packs, setPacks] = useState<PackSummary[]>([])
   const [packLibs, setPackLibs] = useState<AssetLibrary[]>([])
+  const [looks, setLooks] = useState<PackLooks | null>(null)
   const [saved, setSaved] = useState<'saved' | 'saving' | 'unsaved' | 'failed'>('saved')
   const [busy, setBusy] = useState(false)
   const [redraw, setRedraw] = useState(0)
@@ -109,6 +110,13 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
     if (panel !== 'dungeon' || !packs.length) return
     let live = true
     Promise.all(packs.map((p) => packsApi.library(p).catch(() => null))).then((l) => { if (live) setPackLibs(l.filter((x): x is AssetLibrary => !!x)) })
+    return () => { live = false }
+  }, [panel, packs])
+  // and the packs' floors and walls, for the Dungeon and Map tabs
+  useEffect(() => {
+    if ((panel !== 'dungeon' && panel !== 'map') || !packs.length) return
+    let live = true
+    packsApi.looks().then((l) => { if (live) setLooks(l) }).catch(() => undefined)
     return () => { live = false }
   }, [panel, packs])
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -673,13 +681,28 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
               <p className="muted tt-hint">Hidden layers are still part of the map and its picture. Locked layers cannot be selected, so you can work on what lies under them.</p>
             </>
           )}
-          {panel === 'dungeon' && <DungeonPanel cols={doc.cols} rows={doc.rows} theme={doc.theme} pictures={pictures} packs={packLibs} onGenerate={generate} />}
+          {panel === 'dungeon' && <DungeonPanel cols={doc.cols} rows={doc.rows} theme={doc.theme} pictures={pictures} packs={packLibs} looks={looks} onGenerate={generate} />}
           {panel === 'map' && (
             <div className="tt-form">
               <label className="sv-mini">Look
                 <Select className="input" value={doc.theme} onChange={(v) => commit({ ...doc, theme: v as ThemeId })} title="Look of the map">{Object.entries(THEMES).map(([k, t]) => <option key={k} value={k}>{t.name}</option>)}</Select>
               </label>
               <p className="muted tt-hint">{THEMES[doc.theme].outdoor ? 'Outdoors the ground is everywhere and only the walls you draw are walls. Paint floor for roads, paths and clearings.' : 'Indoors the walls are where the floor ends.'}</p>
+              {(doc.look || (looks && (looks.floors.length > 0 || looks.walls.length > 0))) && (
+                <label className="sv-mini">Floors and walls
+                  <Select className="input" title="Floors and walls of the map" value={doc.look ? (Object.entries(DUNGEON_KINDS).find(([, k]) => k.name === doc.look!.name)?.[0] ?? 'own-look') : ''}
+                    onChange={(v) => {
+                      if (!v) { const { look: _, ...rest } = doc; commit(rest); return }
+                      if (v === 'own-look' || !looks) return
+                      const look = packLookFor(looks, v, DUNGEON_KINDS[v as DungeonKind].name)
+                      if (look) commit({ ...doc, look })
+                    }}>
+                    <option value="">Drawn by Chronicle</option>
+                    {doc.look && !Object.values(DUNGEON_KINDS).some((k) => k.name === doc.look!.name) && <option value="own-look">{doc.look.name ?? 'From asset packs'}</option>}
+                    {looks && Object.entries(DUNGEON_KINDS).map(([k, d]) => <option key={k} value={k}>From the packs: {d.name}</option>)}
+                  </Select>
+                </label>
+              )}
               <b>Size</b>
               <div className="tt-row">
                 <label className="sv-mini">Cells wide<input className="input tt-num" type="number" min={5} max={150} aria-label="Cells wide" value={size.cols} onChange={(e) => setSize({ ...size, cols: e.target.value })} /></label>

@@ -1,9 +1,11 @@
 import { ChevronDown, ChevronRight, FolderOpen, RefreshCw, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
-import { packsApi, thumbUrl, type PackFolder, type PackSummary } from '../lib/assetPacks'
+import { packsApi, thumbUrl, type PackFolder, type PackLooks, type PackSummary } from '../lib/assetPacks'
 import { FUNCTIONS, type DressFn } from '../tabletop/assets'
-import { ROOM_NEEDS } from '../tabletop/dungeon'
+import { DUNGEON_KINDS, ROOM_NEEDS, type DungeonKind } from '../tabletop/dungeon'
+import { MATERIALS, type MaterialId } from '../tabletop/mapdoc'
+import { lookFor, type LookChoice } from '../tabletop/packLooks'
 import { packUrl, type FolderFix } from '../tabletop/packs'
 import { Select } from './Select'
 
@@ -20,6 +22,7 @@ export function AssetPacks() {
   const [root, setRoot] = useState('')
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
+  const [looksOpen, setLooksOpen] = useState(false)
   const load = () => packsApi.list().then(setPacks).catch(() => setPacks([]))
   useEffect(() => { void load() }, [])
   // while a pack is being read, its count goes up
@@ -86,6 +89,13 @@ export function AssetPacks() {
           </li>
         ))}
       </ul>
+      {packs?.some((p) => p.status === 'ready') && (
+        <div className="tt-row">
+          <span className="grow muted tt-hint">Floors and walls for maps and dungeons are taken from the packs too, chosen for each kind of dungeon.</span>
+          <button className="btn sm" aria-expanded={looksOpen} onClick={() => setLooksOpen(!looksOpen)}>{looksOpen ? 'Close' : 'Floors and walls'}</button>
+        </div>
+      )}
+      {looksOpen && <LooksReview key={(packs ?? []).map((p) => `${p.id}${p.ppc}`).join()} />}
       {shown && <PackReview key={shown.id} pack={shown} onChanged={load} />}
     </div>
   )
@@ -194,6 +204,57 @@ function PackReview({ pack, onChanged }: { pack: PackSummary; onChanged: () => v
       </ul>
       {!rows.length && <p className="muted">No folder by that name.</p>}
       <p className="muted tt-hint">A correction applies to the folder and everything in it, unless a folder further in says otherwise. "Leave out" hides the folder from the map editor too.</p>
+    </section>
+  )
+}
+
+/** Which floors and wall each kind of dungeon gets from the packs: proposed by the rules, any of it chosen otherwise here. */
+function LooksReview() {
+  const [l, setL] = useState<PackLooks | null>(null)
+  const [kind, setKind] = useState<DungeonKind>('classic')
+  const load = () => packsApi.looks().then(setL).catch(() => setL({ floors: [], walls: [], chosen: {} }))
+  useEffect(() => { void load() }, [])
+  if (!l) return <p className="muted">Reading the floors and walls…</p>
+  if (!l.floors.length && !l.walls.length) return <p className="muted">The packs have no floor textures or wall strips that Chronicle can read.</p>
+  const chosen = l.chosen[kind] ?? {}
+  const look = lookFor(kind, l.floors, l.walls, chosen)
+  const save = async (c: LookChoice) => { await packsApi.chooseLook(kind, c); await load() }
+  const wall = l.walls.find((w) => w.key === look.wall)
+  const materials = MATERIALS.filter((m) => l.floors.some((f) => f.material === m.id))
+  const pic = (pack: string, path: string) => thumbUrl(packUrl(pack, path))
+  return (
+    <section className="ap-review ap-looks" aria-label="Floors and walls from the packs">
+      <div className="tt-row">
+        <label className="sv-mini grow">Kind of dungeon
+          <Select className="input" value={kind} onChange={(v) => setKind(v as DungeonKind)} title="Kind of dungeon whose floors and walls are shown">
+            {Object.entries(DUNGEON_KINDS).map(([k, d]) => <option key={k} value={k}>{d.name}{l.chosen[k] ? ' (chosen)' : ''}</option>)}
+          </Select>
+        </label>
+        <button className="btn ghost sm" disabled={!l.chosen[kind]} title="Forget what was chosen here; the rules propose again" onClick={() => void save({})}>Back to the proposal</button>
+      </div>
+      <ul className="ap-folders" aria-label="Wall and floors">
+        <li className={chosen.wall !== undefined ? 'fixed' : ''}>
+          {wall ? <img className="ap-strip" src={pic(wall.pack, wall.path)} alt="" loading="lazy" /> : <span className="ap-noimg" />}
+          <span className="grow ap-name"><span>Walls</span><small className="muted">{wall ? [wall.name, wall.setting].filter(Boolean).join(', ') : 'drawn by Chronicle'}</small></span>
+          <Select className="input ap-sel" style={{ width: 260, flex: 'none' }} value={look.wall ?? ''} title="Walls" onChange={(v) => void save({ ...chosen, wall: v })}>
+            <option value="">Drawn by Chronicle</option>
+            {l.walls.map((w) => <option key={w.key} value={w.key}>{w.name}{w.setting ? ` (${w.setting})` : ''}{w.rough ? ', rough' : ''}</option>)}
+          </Select>
+        </li>
+        {materials.map((m) => {
+          const key = look.floors?.[m.id as MaterialId], f = l.floors.find((x) => x.key === key)
+          return (
+            <li key={m.id} className={chosen.floors?.[m.id as MaterialId] ? 'fixed' : ''}>
+              {f ? <img src={pic(f.pack, f.path)} alt="" width={32} height={32} loading="lazy" /> : <span className="ap-noimg" />}
+              <span className="grow ap-name"><span>{m.name}</span><small className="muted">{f ? [f.name, f.setting].filter(Boolean).join(', ') : 'drawn by Chronicle'}</small></span>
+              <Select className="input ap-sel" style={{ width: 260, flex: 'none' }} value={key ?? ''} title={`Floor: ${m.name}`} onChange={(v) => void save({ ...chosen, floors: { ...chosen.floors, [m.id]: v } })}>
+                {l.floors.filter((x) => x.material === m.id).map((x) => <option key={x.key} value={x.key}>{x.name}{x.setting ? ` (${x.setting})` : ''}</option>)}
+              </Select>
+            </li>
+          )
+        })}
+      </ul>
+      <p className="muted tt-hint">Rooms are floored by what they are (a library with planks, a shrine with marble); each material is drawn with the texture chosen here. A map's floors and walls can also be changed on the Map tab of the map editor.</p>
     </section>
   )
 }

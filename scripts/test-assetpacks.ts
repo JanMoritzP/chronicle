@@ -1,9 +1,10 @@
 // Imported asset packs: reading what a picture is for from its folders and name, grouping variants, sizes, facing, folder corrections, and
-// furnishing a dungeon from a pack.
+// furnishing a dungeon from a pack; the floors and walls of a pack (packLooks.ts) and the look a map is drawn with.
 // Run: npx esbuild scripts/test-assetpacks.ts --bundle --platform=node --format=esm --outfile=<temp>/test-assetpacks.mjs && node <temp>/test-assetpacks.mjs
 import { generateDungeon, defaultOptions } from '../web/src/tabletop/dungeon'
 import { fixFor, groupPack, packAssets, packUrl, readPath, type PackFile, type PackSettings } from '../web/src/tabletop/packs'
-import { PICTURE_URL } from '../web/src/tabletop/mapdoc'
+import { cleanDoc, cleanLook, PICTURE_URL } from '../web/src/tabletop/mapdoc'
+import { lookFor, packLooks, proposeLook, resolveLook } from '../web/src/tabletop/packLooks'
 
 let failed = 0
 const check = (name: string, ok: boolean, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${extra}`); if (!ok) failed++ }
@@ -130,6 +131,75 @@ for (const seed of [3, 17, 99, 1234, 777]) {
 check('a dungeon can be furnished from a pack alone', fromPack > 20 && fromPack === objects, `${fromPack} of ${objects}`)
 check('wall lights of the pack are turned by their facing: their backs are against walls', turned > 10 && wrong === 0, `${turned} right, ${wrong} wrong`)
 check('variants are used', [...variantsUsed].some((u) => u.includes('_A2_')) || variantsUsed.size > 5)
+
+// ---- floors and walls -------------------------------------------------------------------------------------------------------------------
+// floor textures (square, several cells, in folders of textures) and wall strips (long, in folders of walls, named as paths), sorted by setting
+const LOOK_FILES: PackFile[] = [
+  ['FA_Assets/!Core_Settlements/Textures/Stone_Floors/Flat_Stone_Floor_A.jpg', 600, 600],
+  ['FA_Assets/!Core_Settlements/Textures/Stone_Floors/Cobblestone_A_01.jpg', 600, 600],
+  ['FA_Assets/!Core_Settlements/Textures/Stone_Floors/Cobblestone_A_02.jpg', 600, 600],
+  ['FA_Assets/!Core_Settlements/Textures/Stone_Floors/Herringbone_Overlay_A_05.png', 600, 600],
+  ['FA_Assets/!Core_Settlements/Textures/Stone_Square_Tiles/Stone_Square_Tiles_01_A.jpg', 1000, 1000],
+  ['FA_Assets/!Core_Settlements/Textures/Stone_Hexagonal_Tiles/Stone_Hexagonal_Tiles_01_C.jpg', 900, 900],
+  ['FA_Assets/!Core_Settlements/Textures/Marble/Marble_Tiles_A_White.jpg', 1000, 1000],
+  ['FA_Assets/!Core_Settlements/Textures/Marble/Marble_Tiles_A_Black.jpg', 1000, 1000],
+  ['FA_Assets/!Core_Settlements/Textures/Marble/Pillar_Marble_Black_A1_1x1.png', 200, 200],
+  ['FA_Assets/!Core_Settlements/Textures/Wooden_Floors/Wooden_Flooring_A_Ashen.jpg', 1000, 1000],
+  ['FA_Assets/!Core_Settlements/Textures/Roof/Roof_Texture_Tile_Red_B1.png', 800, 800],
+  ['FA_Assets/!Core_Settlements/Textures/Grates/Grate_Metal_A_03.png', 800, 800],
+  ['FA_Assets/!Core_Settlements/Structures/Building/Walls_and_Curbs/Wall_Stone_L/Wall_Path_Stone_Slate_Straight_Path_L1.png', 800, 200],
+  ['FA_Assets/!Core_Settlements/Structures/Building/Walls_and_Curbs/Wall_Stone_L/Wall_Path_Stone_Slate_Straight_Path_L2.png', 800, 200],
+  ['FA_Assets/!Core_Settlements/Structures/Building/Walls_and_Curbs/Wall_Stone_L/Wall_Path_Stone_Slate_Metal_Gray_Chains_Straight_Path_L1.png', 800, 200],
+  ['FA_Assets/!Core_Settlements/Structures/Building/Walls_and_Curbs/Wall_Stone_L/Wall_Path_Stone_Sandstone_Straight_Path_L1.png', 800, 200],
+  ['FA_Assets/!Core_Settlements/Structures/Building/Walls_and_Curbs/Wall_Stone_L/Wall_Corner_Stone_Slate_L1_1x1.png', 200, 200],
+  ['FA_Assets/!Core_Settlements/Structures/Building/Walls_and_Curbs/Curbs/Curb_Stone_Path_A.png', 800, 200],
+  ['FA_Assets/!Core_Settlements/Structures/Building/Walls_and_Curbs/Basins/Basin_Wall_Fancy_Marble_Black_Path.png', 1600, 200],
+  ['FA_Assets/!Core_Settlements/Decor/Wall_Hangings/Curtains/Window_Curtains/Paths/Curtain_Black_A_Path.png', 600, 200],
+  ['FA_Assets/Mountain/Mountain_Dwarf_Settlement/Structures/Building/Walls_and_Curbs/Dwarven_Wall_A/Dwarven_Wall_Stone_Earthy_Path_A1.png', 1600, 200],
+  ['FA_Assets/Mountain/Mountain_Dwarf_Settlement/Textures/Stone_Tiles/Dwarven_Stone_B.jpg', 1000, 1000],
+  ['FA_Assets/Underdark/!Wilderness/Textures/Rock/Underdark_Rock_Texture_A.jpg', 1000, 1000],
+  ['FA_Assets/Mountain/!Wilderness/Textures/Rock/Cave_Floor_01_A.jpg', 1000, 1000],
+  ['FA_Assets/Underdark/!Wilderness/Elevation/Cliff_Paths/Cliff_Stone_Purple_Path_I1.png', 800, 200],
+  ['FA_Assets/Mountain/!Wilderness/Elevation/Cliff_Paths/Cliff_Top_Stone_Slate_Path_A1.png', 800, 200],
+  ['FA_Assets/Woodlands/Base_Woodlands_Settlement/Structures/Building/Walls_and_Curbs/Shack_Wall_Wood_A/Shack_Wall_Wood_Ashen_Path_A1.png', 1000, 200],
+  ['FA_Assets/Woodlands/Base_Woodlands_Settlement/Textures/Shack_Floors/Shack_Floor_Wood_Ashen_A1.jpg', 1000, 1000],
+].map(([p, pw, ph]) => ({ p: p as string, pw: pw as number, ph: ph as number }))
+const looks = packLooks('fa', LOOK_FILES, 200)
+const floor = (name: string) => looks.floors.find((f) => f.name.startsWith(name))
+const wall = (name: string) => looks.walls.find((w) => w.name === name)
+check('floor textures are read with their material', floor('Flat Stone Floor')?.material === 'flagstone' && floor('Cobblestone')?.material === 'cobbles' && floor('Marble Tiles A White')?.material === 'marble'
+  && floor('Stone Square Tiles')?.material === 'tiles' && floor('Wooden Flooring')?.material === 'planks' && floor('Underdark Rock')?.material === 'rock' && floor('Cave Floor')?.material === 'rock',
+  looks.floors.map((f) => `${f.name}:${f.material}`).join(', '))
+check('numbered pictures of one texture are one floor', looks.floors.filter((f) => f.name.startsWith('Cobblestone')).length === 1)
+check('roofs, grates, overlays and things with a size are no floors', !floor('Roof') && !floor('Grate') && !floor('Herringbone') && !floor('Pillar'))
+check('a floor covers as many cells as its picture at the pack\'s scale', floor('Flat Stone Floor')?.cells === 3 && floor('Marble Tiles A White')?.cells === 5)
+check('wall strips are read, the same wall in two pictures once', !!wall('Wall Stone Slate') && looks.walls.filter((w) => w.name === 'Wall Stone Slate').length === 1 && wall('Wall Stone Slate')?.thick === 1 && wall('Wall Stone Slate')?.cells === 4,
+  looks.walls.map((w) => w.name).join(', '))
+check('curbs, basins, curtains and corner pieces are no walls', !looks.walls.some((w) => /Curb|Basin|Curtain|Corner/.test(w.name)))
+check('cliffs are rough edges, the top of a cliff is not a wall', wall('Cliff Stone Purple')?.rough === true && !looks.walls.some((w) => /Top/.test(w.name)))
+check('settings are read from the folders', floor('Flat Stone Floor')?.setting === 'Core' && floor('Dwarven Stone')?.setting === 'Mountain, dwarf' && floor('Underdark Rock')?.setting === 'Underdark' && wall('Shack Wall Wood Ashen')?.setting === 'Woodlands',
+  [floor('Dwarven Stone')?.setting, wall('Shack Wall Wood Ashen')?.setting].join(' / '))
+check('a pack not sorted by setting has none', packLooks('x', [{ p: 'Textures/Marble/Marble_A.jpg', pw: 400, ph: 400 }], 100).floors[0]?.setting === '')
+const named = (kind: string) => { const c = proposeLook(kind, looks.floors, looks.walls); return { wall: looks.walls.find((w) => w.key === c.wall)?.name ?? '', floors: Object.fromEntries(Object.entries(c.floors!).map(([m, k]) => [m, looks.floors.find((f) => f.key === k)!.name])) } }
+check('a classic dungeon gets a plain stone wall, not one with chains', named('classic').wall === 'Wall Stone Slate', named('classic').wall)
+check('a temple gets sandstone walls and white marble', named('temple').wall === 'Wall Stone Sandstone' && named('temple').floors.marble === 'Marble Tiles A White', JSON.stringify(named('temple')))
+check('a fortress gets dwarven walls and floors', named('fortress').wall === 'Dwarven Wall Stone Earthy' && named('fortress').floors.tiles === 'Dwarven Stone B', JSON.stringify(named('fortress')))
+check('a cave gets the Underdark cliff and rock', named('cave').wall === 'Cliff Stone Purple' && named('cave').floors.rock === 'Underdark Rock Texture A', JSON.stringify(named('cave')))
+check('a bandit hideout gets shack walls and floors', named('bandit').wall === 'Shack Wall Wood Ashen' && named('bandit').floors.planks.startsWith('Shack Floor'), JSON.stringify(named('bandit')))
+check('square tiles before hexagonal ones', named('classic').floors.tiles === 'Stone Square Tiles 01 A')
+const black = floor('Marble Tiles A Black')!.key
+const chosen = lookFor('temple', looks.floors, looks.walls, { floors: { marble: black }, wall: '' })
+check('what the GM chose wins over the proposal, the rest is proposed', chosen.floors!.marble === black && chosen.wall === '' && chosen.floors!.tiles === proposeLook('temple', looks.floors, looks.walls).floors!.tiles)
+check('a choice of a floor that is gone falls back to the proposal', lookFor('temple', looks.floors, looks.walls, { floors: { marble: 'fa:gone' } }).floors!.marble === proposeLook('temple', looks.floors, looks.walls).floors!.marble)
+const look = resolveLook('Temple', looks.floors, looks.walls, proposeLook('temple', looks.floors, looks.walls))
+check('a look has pictures a map may use', Object.values(look.floors).every((f) => PICTURE_URL.test(f!.image)) && !!look.wall && PICTURE_URL.test(look.wall.image) && look.wall.cells === 4, look.wall?.image)
+const lookDoc = generateDungeon(30, 20, { ...defaultOptions(3), look })
+check('a generated dungeon carries its look', lookDoc.doc.look === look)
+const kept = cleanDoc(JSON.parse(JSON.stringify(lookDoc.doc)))?.look
+check('a map keeps its look when stored', !!kept && kept.name === 'Temple' && JSON.stringify(kept.wall) === JSON.stringify(look.wall)
+  && Object.keys(kept.floors).length === Object.keys(look.floors).length && kept.floors.marble?.image === look.floors.marble?.image)
+check('a look with pictures from elsewhere is cleaned away', cleanLook({ floors: { marble: { image: 'https://evil.example/x.png', cells: 3 } }, wall: { image: '/api/asset-packs/fa/../../x.png', cells: 4, thick: 1 } }) === undefined)
+check('a look with odd sizes is kept within bounds', cleanLook({ floors: { marble: { image: look.floors.marble!.image, cells: 9999 } } })?.floors.marble?.cells === 40)
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1) }
 console.log('\nall passed')

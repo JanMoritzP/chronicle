@@ -1,6 +1,6 @@
 import { BUILT_IN_LIBRARY, FUNCTIONS, type AssetLibrary, type ContentGroup, type DressFn, type MapAsset } from './assets'
 import { asPicture, DX, DY, Furnisher, shuffle, type Dir, type Step } from './dress'
-import { newId, objectLight, THEMES, type DocLabel, type DocLight, type DocObject, type DocOpening, type MapDoc, type OpeningKind, type ThemeId } from './mapdoc'
+import { newId, objectLight, THEMES, type DocLabel, type DocLight, type DocObject, type DocOpening, type MapDoc, type MapLook, type OpeningKind, type ThemeId } from './mapdoc'
 
 // A dungeon made by itself, the way a person would draw one:
 // - Rooms: exactly as many as asked for (smaller when the map is crowded; it says so when they cannot fit).
@@ -164,6 +164,8 @@ export interface DungeonOptions {
   theme: ThemeId
   /** rooms the dungeon must have, each exactly that many times (any kind of dungeon can have any room); 0 is never, except the entrance and the boss's room */
   required?: { role: RoleId; count: number }[]
+  /** floors and walls from an asset pack, matched to the kind of dungeon (see packLooks.ts); without one the theme's own are drawn */
+  look?: MapLook
 }
 
 export const DEFAULT_CONTENT: Record<ContentGroup, boolean> = { furniture: true, lights: true, treasure: true, faith: true, grim: true, decay: true, traps: true, floors: true }
@@ -672,7 +674,7 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
   if (summary.length < want) notes.push(`Only ${summary.length} of ${want} rooms fit on a map of ${cols} by ${rows} cells. Make the map bigger or ask for fewer rooms.`)
   const doc: MapDoc = {
     v: 2, cols, rows, theme, floor: floor.map((r) => r.join('')), terrain: terrain.map((r) => r.join('')),
-    openings, walls: [], objects: objects.slice(0, 2000), lights, labels: labels.slice(0, 300),
+    openings, walls: [], objects: objects.slice(0, 2000), lights, labels: labels.slice(0, 300), ...(opts.look ? { look: opts.look } : {}),
   }
   return { doc, rooms: summary.sort((a, b) => a.n - b.n), missing: [...missing].sort(), notes }
 }

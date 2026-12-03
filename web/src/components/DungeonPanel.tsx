@@ -2,6 +2,7 @@ import { Dice5, Plus, Wand2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { BUILT_IN_LIBRARY, CONTENT_GROUPS, picturesLibrary, type AssetLibrary, type ContentGroup } from '../tabletop/assets'
 import { DEFAULT_CONTENT, DUNGEON_KINDS, generateDungeon, INTENSITIES, ROOM_TYPES, searchRooms, type DungeonKind, type DungeonResult, type Intensity, type RoleId, type RoomNumbers } from '../tabletop/dungeon'
+import { packLookFor, type PackLooks } from '../lib/assetPacks'
 import { THEMES, type ThemeId } from '../tabletop/mapdoc'
 import type { WorldPicture } from './MapEditorPanels'
 import { Select } from './Select'
@@ -12,11 +13,13 @@ import { Select } from './Select'
 interface Settings {
   kind: DungeonKind; rooms: number; loops: number; intensity: Intensity; content: Record<ContentGroup, boolean>
   libraries: string[]; numbers: RoomNumbers; matchLook: boolean
+  /** floors and walls from the asset packs, when there are any */
+  packLook: boolean
   /** rooms it must have, exactly that many (0: never) */
   required: { role: RoleId; count: number }[]
 }
 const KEY = 'chronicle.dungeonGenerator'
-const DEFAULTS: Settings = { kind: 'classic', rooms: 8, loops: 0.3, intensity: 'normal', content: { ...DEFAULT_CONTENT }, libraries: ['chronicle'], numbers: 'gm', matchLook: true, required: [] }
+const DEFAULTS: Settings = { kind: 'classic', rooms: 8, loops: 0.3, intensity: 'normal', content: { ...DEFAULT_CONTENT }, libraries: ['chronicle'], numbers: 'gm', matchLook: true, packLook: true, required: [] }
 
 function load(): Settings {
   try {
@@ -28,10 +31,12 @@ function load(): Settings {
   } catch { return DEFAULTS }
 }
 
-export function DungeonPanel({ cols, rows, theme, pictures, packs = [], onGenerate }: {
+export function DungeonPanel({ cols, rows, theme, pictures, packs = [], looks = null, onGenerate }: {
   cols: number; rows: number; theme: ThemeId; pictures: WorldPicture[] | null
   /** imported asset packs, when there are any */
   packs?: AssetLibrary[]
+  /** the floors and walls of the imported packs */
+  looks?: PackLooks | null
   onGenerate: (r: DungeonResult) => Promise<boolean>
 }) {
   const [s, setS] = useState(load)
@@ -45,6 +50,7 @@ export function DungeonPanel({ cols, rows, theme, pictures, packs = [], onGenera
   const libraries = useMemo(() => [BUILT_IN_LIBRARY, ...packs, picturesLibrary(pictures ?? [])], [pictures, packs])
   const chosen = libraries.filter((l) => s.libraries.includes(l.id) && l.assets.length)
   const kind = DUNGEON_KINDS[s.kind]
+  const hasLooks = !!looks && (looks.floors.length > 0 || looks.walls.length > 0)
   // the entrance, the boss's room and the vault are always made; rooms asked for beyond those may need more rooms
   const fixed = [kind.entrance, kind.boss, kind.vault] as RoleId[]
   const needed = 3 + s.required.reduce((n, r) => n + Math.max(0, r.count - fixed.filter((f) => f === r.role).length), 0)
@@ -55,6 +61,7 @@ export function DungeonPanel({ cols, rows, theme, pictures, packs = [], onGenera
     const r = generateDungeon(cols, rows, {
       seed: n, rooms: s.rooms, kind: s.kind, intensity: s.intensity, content: s.content, libraries: chosen, numbers: s.numbers, loops: s.loops, required: s.required,
       theme: s.matchLook ? kind.theme : theme,
+      look: s.packLook && looks ? packLookFor(looks, s.kind, kind.name) : undefined,
     })
     if (!(await onGenerate(r))) return
     setSeed(String(n)); setLast(r)
@@ -111,6 +118,11 @@ export function DungeonPanel({ cols, rows, theme, pictures, packs = [], onGenera
         {needed > s.rooms && ` It gets ${Math.min(40, needed)} rooms to fit them.`}
       </p>
       <label className="tt-check"><input type="checkbox" checked={s.matchLook} onChange={(e) => set({ matchLook: e.target.checked })} />Use the look that fits ({THEMES[kind.theme].name})</label>
+      {hasLooks && (
+        <label className="tt-check" title="Floor textures and wall strips of the imported packs, chosen for this kind of dungeon. Which ones is set on the review screen of the asset packs.">
+          <input type="checkbox" checked={s.packLook} onChange={(e) => set({ packLook: e.target.checked })} />Floors and walls from the asset packs
+        </label>
+      )}
 
       <b>Furnishing</b>
       <label className="sv-mini">How much is in the rooms

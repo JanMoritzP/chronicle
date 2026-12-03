@@ -608,6 +608,9 @@ areas:
       - id: table.asset-packs
         name: "Asset packs: a folder of map pictures on the server read in place (Forgotten Adventures and the like), each picture read as what it is for with its size, variants and back side, folders corrected on a review screen, pictures placed from the map editor and used by the dungeon generator"
         files: [web/src/tabletop/packs.ts, server/src/routes/assetpacks.ts, web/src/components/AssetPacks.tsx, web/src/lib/assetPacks.ts, web/src/components/MapEditorPanels.tsx]
+      - id: table.pack-looks
+        name: "Floors and walls from asset packs: floor textures and wall strips read from the packs, a look proposed for each kind of dungeon (a crypt in slate, a cave in Underdark rock), chosen otherwise on a review screen, used by the dungeon generator and the map editor"
+        files: [web/src/tabletop/packLooks.ts, web/src/tabletop/mapRender.ts, web/src/tabletop/mapdoc.ts, server/src/routes/assetpacks.ts, server/src/routes/mapdocs.ts, web/src/components/AssetPacks.tsx, web/src/components/DungeonPanel.tsx, web/src/components/MapEditor.tsx]
       - id: table.map-editor-pro
         name: "Map editor: floor materials, terrain, doors and windows of any width, a catalog of objects to place, select, move, turn and copy"
         files: [web/src/tabletop/mapdoc.ts, web/src/tabletop/mapObjects.ts, web/src/components/MapEditor.tsx, web/src/components/MapEditorPanels.tsx, web/src/tabletop/mapRender.ts, server/src/routes/mapdocs.ts]
