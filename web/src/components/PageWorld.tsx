@@ -1,4 +1,5 @@
 import { CalendarDays, Map as MapIcon, Trash2 } from 'lucide-react'
+import { useCan } from '../lib/access'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { formatRange } from '../lib/calendar'
@@ -86,6 +87,7 @@ export function PageWorldSection({ pageId, readOnly, version }: { pageId: string
   const allEvents = useWorld((s) => s.events)
   const [pins, setPins] = useState<{ id: string; mapId: string; mapName: string; kind: string }[]>([])
   const events = allEvents.filter((e) => e.pageId === pageId)
+  const canEvents = useCan('events')
   useEffect(() => { api.pagePins(pageId).then(setPins).catch(() => {}) }, [pageId, version])
   if (!ready || (!events.length && !pins.length)) return null
   const nav = useStore.getState().navigate
@@ -102,7 +104,7 @@ export function PageWorldSection({ pageId, readOnly, version }: { pageId: string
           <CalendarDays size={13} className="muted" />
           <span className="grow"><b>{e.title}</b> <span className="muted">· {formatRange(cal, e.tStart, e.tEnd)}</span></span>
           <a className="muted" style={{ cursor: 'pointer', fontSize: 12 }} onClick={() => nav({ type: 'timeline' })}>timeline</a>
-          {!readOnly && <button className="icon-btn" title="Remove from timeline" onClick={async () => { await api.deleteEvent(e.id); useWorld.getState().reloadEvents() }}><Trash2 size={13} /></button>}
+          {!readOnly && canEvents && <button className="icon-btn" title="Remove from timeline" onClick={async () => { await api.deleteEvent(e.id); useWorld.getState().reloadEvents() }}><Trash2 size={13} /></button>}
         </div>
       ))}
     </div>

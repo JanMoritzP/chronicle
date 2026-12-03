@@ -462,6 +462,9 @@ areas:
       - id: access.own-pages
         name: "A player keeps notes and quick notes of their own and shares them as they like"
         files: [web/src/components/AccessDialog.tsx, web/src/components/PageView.tsx, server/src/access.ts]
+      - id: access.permissions
+        name: "A GM sets on one page what each player may make (timeline events, maps, pages, folders…) and what they see"
+        files: [web/src/components/Permissions.tsx, server/src/permissions.ts]
       - id: access.reveal
         name: "A GM names players who may read a secret"
         files: [web/src/editor/blocks.tsx]

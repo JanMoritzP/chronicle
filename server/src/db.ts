@@ -693,6 +693,15 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
   ALTER TABLE pages ADD COLUMN created_by TEXT;
   ALTER TABLE zettels ADD COLUMN created_by TEXT;
   `,
+  // what players may make in a world: defaults per role ('editor', 'viewer') and settings per person (a user id); see permissions.ts
+  `
+  CREATE TABLE world_permissions (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    subject TEXT NOT NULL,
+    perms TEXT NOT NULL,
+    PRIMARY KEY (workspace_id, subject)
+  );
+  `,
 ]
 
 export const SCHEMA_VERSION = migrations.length

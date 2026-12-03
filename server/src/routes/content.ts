@@ -6,6 +6,7 @@ import { requireEditor, requireOwner, requireUser } from '../auth.js'
 import { db, now } from '../db.js'
 import { publishWorld } from '../live.js'
 import { revalidateCollab } from '../collab.js'
+import { may, permissionLabel, permissionsOf } from '../permissions.js'
 import { emptyDoc, ensureHeadingIds, type DocNode } from '../doc.js'
 import { parseSheet, patchSheet } from '../sheet.js'
 import { templatesOf } from './templates.js'
@@ -203,6 +204,8 @@ export async function contentRoutes(app: FastifyInstance) {
     return {
       /** what this person is in the world: gm, editor or viewer */
       role: a.role,
+      /** what they may make here, permission by permission (permissions.ts) */
+      permissions: permissionsOf(ws, user.id, a.role),
       folders,
       links,
       templates: templatesOf(ws),
@@ -305,11 +308,15 @@ export async function contentRoutes(app: FastifyInstance) {
     if (b.data.sourceZettelId && !sameWorld('zettels', b.data.sourceZettelId, ws)) return reply.code(400).send({ error: 'bad request' })
     if (b.data.props && !validSheetProps(b.data.props)) return reply.code(400).send({ error: 'bad request' })
     const acc = accessOf(req, ws)
-    // a player who only reads the world makes pages of their own at the top: notes and characters only they (and the GMs) see at first
-    const ownOnly = acc.role === 'viewer'
-    if (ownOnly ? !!b.data.folderId && acc.folderLevel(b.data.folderId) !== 'edit' : acc.folderLevel(b.data.folderId ?? null) !== 'edit') {
-      return reply.code(403).send({ error: 'You can not add pages to this folder.' })
+    const character = b.data.props?.type === 'pc'
+    if (!may(ws, req.user!.id, acc.role, character ? 'characters' : 'pages')) {
+      return reply.code(403).send({ error: `A GM has not allowed you to do this here (${permissionLabel(character ? 'characters' : 'pages').toLowerCase()}).` })
     }
+    // a page goes where its maker may write. A player who only reads the world, or one who can not write at the top (where players
+    // see only what is shared with them), makes a page of their own: only they and the GMs see it at first
+    const target = b.data.folderId ?? null
+    if (target && acc.folderLevel(target) !== 'edit') return reply.code(403).send({ error: 'You can not add pages to this folder.' })
+    const ownOnly = !acc.gm && (acc.role === 'viewer' || acc.folderLevel(target) !== 'edit')
     if (b.data.sourceZettelId && !acc.gm && (db.prepare('SELECT created_by FROM zettels WHERE id = ?').get(b.data.sourceZettelId) as { created_by: string | null } | undefined)?.created_by !== req.user!.id) {
       return reply.code(400).send({ error: 'bad request' })
     }

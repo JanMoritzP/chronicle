@@ -1,4 +1,5 @@
 import { EditorContent, useEditor } from '@tiptap/react'
+import { useCan } from '../lib/access'
 import { FilePlus2, LayoutTemplate, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
@@ -13,7 +14,7 @@ const BLANK = { type: 'doc', content: [{ type: 'paragraph' }] }
 export function TemplatesView() {
   const templates = useStore((s) => s.data.templates) ?? []
   const wsId = useStore((s) => s.wsId)!
-  const readOnly = useStore((s) => s.user?.role === 'viewer')
+  const readOnly = !useCan('templates')
   const navigate = useStore((s) => s.navigate)
   const [error, setError] = useState('')
 
@@ -92,7 +93,7 @@ export function TemplateEditor({ id }: { id: string }) {
 }
 
 function TemplateBody({ template }: { template: Template }) {
-  const readOnly = useStore((s) => s.user?.role === 'viewer')
+  const readOnly = !useCan('templates')
   const navigate = useStore((s) => s.navigate)
   const [name, setName] = useState(template.name)
   const [description, setDescription] = useState(template.description)

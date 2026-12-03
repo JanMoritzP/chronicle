@@ -1,11 +1,11 @@
 import { useUnreadComments } from './Comments'
 import {
   BookOpen, Swords, CalendarDays, Check, ChevronDown, ChevronRight, ChevronsUpDown, CircleHelp, FilePlus2, FolderPlus, Hash, Home, Inbox, LayoutTemplate, Library, ListTodo, Lock, Map as MapIcon, MessageSquare, Network, Plus, ScrollText, Search, Settings, Shapes, Trash2, Upload, Users, Zap,
-  HeartPulse, UserPlus,
+  HeartPulse, ShieldCheck, UserPlus,
 } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { api } from '../api'
-import { hasRule, useIsGm } from '../lib/access'
+import { hasRule, useIsGm, useCan } from '../lib/access'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { buildTagTree, type TagNode } from '../lib/data'
 import { currentView, useStore, type View } from '../store'
@@ -60,6 +60,7 @@ export function Sidebar() {
   const [menu, setMenu] = useState<{ x: number; y: number; folderId: string } | null>(null)
   const [typeMenu, setTypeMenu] = useState<{ x: number; y: number; folderId: string | null } | null>(null)
   const gm = useIsGm()
+  const canPages = useCan('pages'), canCharacters = useCan('characters'), canFolders = useCan('folders'), canNotes = useCan('quicknotes')
   const [accessFor, setAccessFor] = useState<string | null>(null)
   const tab = tabs.find((t) => t.id === activeTab) ?? tabs[0]
   const view = currentView(tab)
@@ -207,20 +208,14 @@ export function Sidebar() {
         <button className="search-trigger" onClick={() => useStore.getState().setUi({ searchOpen: true, searchInitial: '' })}>
           <Search size={15} /> <span className="grow">Search</span> <kbd className="kbd">Ctrl K</kbd>
         </button>
-        {readOnly && (
-          // a player who reads the world still keeps notes and characters of their own
+        {(canPages || canCharacters || canFolders || canNotes) && (
+          // what a GM lets this person make (permissions.ts); a player who reads the world gets notes and characters of their own
           <div className="side-actions">
-            <button className="btn primary new-page" onClick={() => useStore.getState().createPage().catch((e) => alertDialog(e.message))}><FilePlus2 size={15} /> New note</button>
-            <button className="btn square" title="New character" aria-label="New character" onClick={() => useStore.getState().createPage({ type: 'pc' }).catch((e) => alertDialog(e.message))}><UserPlus size={15} /></button>
-            <button className="btn square" title="Quick capture (Alt+C)" aria-label="Quick capture" onClick={() => useStore.getState().setUi({ captureOpen: true })}><Zap size={15} /></button>
-          </div>
-        )}
-        {!readOnly && (
-          <div className="side-actions">
-            <button className="btn primary new-page" onClick={() => useStore.getState().createPage()}><FilePlus2 size={15} /> New page</button>
-            <button className="btn square" title="New special page (person, monster, location…)" aria-label="New special page" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTypeMenu({ x: r.left, y: r.bottom + 4, folderId: null }) }}><Shapes size={15} /></button>
-            <button className="btn square" title="New folder" aria-label="New folder" onClick={() => newFolder(null)}><FolderPlus size={15} /></button>
-            <button className="btn square" title="Quick capture (Alt+C)" aria-label="Quick capture" onClick={() => useStore.getState().setUi({ captureOpen: true })}><Zap size={15} /></button>
+            {canPages && <button className="btn primary new-page" onClick={() => useStore.getState().createPage().catch((e) => alertDialog(e.message))}><FilePlus2 size={15} /> {readOnly ? 'New note' : 'New page'}</button>}
+            {canCharacters && (readOnly || !canPages) && <button className="btn square" title="New character" aria-label="New character" onClick={() => useStore.getState().createPage({ type: 'pc' }).catch((e) => alertDialog(e.message))}><UserPlus size={15} /></button>}
+            {canPages && !readOnly && <button className="btn square" title="New special page (person, monster, location…)" aria-label="New special page" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTypeMenu({ x: r.left, y: r.bottom + 4, folderId: null }) }}><Shapes size={15} /></button>}
+            {canFolders && <button className="btn square" title="New folder" aria-label="New folder" onClick={() => newFolder(null)}><FolderPlus size={15} /></button>}
+            {canNotes && <button className="btn square" title="Quick capture (Alt+C)" aria-label="Quick capture" onClick={() => useStore.getState().setUi({ captureOpen: true })}><Zap size={15} /></button>}
           </div>
         )}
       </div>
@@ -230,6 +225,7 @@ export function Sidebar() {
           <NavItem icon={<Swords size={15} />} label="Tabletop" to={{ type: 'tabletop' }} />
           <NavItem icon={<BookOpen size={15} />} label="Sessions" to={{ type: 'sessions' }} />
           {worldGm && <NavItem icon={<HeartPulse size={15} />} label="Party" to={{ type: 'party' }} />}
+          {worldGm && <NavItem icon={<ShieldCheck size={15} />} label="Permissions" to={{ type: 'permissions' }} />}
           <NavItem icon={<ListTodo size={15} />} label="Todos" badge={openTodos} to={{ type: 'todos' }} />
           <NavItem icon={<MessageSquare size={15} />} label="Comments" badge={unreadComments} badgeTitle="Open comments for you" to={{ type: 'comments' }} />
         </nav>
@@ -305,7 +301,7 @@ export function Sidebar() {
           <div className="menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
             {!readOnly && <>
               <button onClick={() => { const id = menu.folderId; setTypeMenu({ x: menu.x, y: menu.y, folderId: id }); setMenu(null) }}>New special page here…</button>
-              <button onClick={() => { newFolder(menu.folderId); setMenu(null) }}>New subfolder</button>
+              {canFolders && <button onClick={() => { newFolder(menu.folderId); setMenu(null) }}>New subfolder</button>}
               <button onClick={() => {
                 const inside = new Set([menu.folderId])
                 for (let grew = true; grew;) { grew = false; for (const f of data.folders) if (f.parentId && inside.has(f.parentId) && !inside.has(f.id)) { inside.add(f.id); grew = true } }
@@ -318,12 +314,12 @@ export function Sidebar() {
                 setMenu(null)
                 const n = await askText('Rename folder', { label: 'Folder name', initial: data.folders.find((f) => f.id === id)?.name ?? '', okLabel: 'Rename' })
                 if (n?.trim()) { await api.patchFolder(id, { name: n.trim() }); await useStore.getState().refresh() }
-              }}>Rename</button>
+              }} hidden={!canFolders}>Rename</button>
               <button onClick={async () => {
                 const id = menu.folderId
                 setMenu(null)
                 if (await confirmDialog('Its pages and subfolders move up one level.', { title: 'Delete folder?', okLabel: 'Delete', danger: true })) { await api.deleteFolder(id); await useStore.getState().refresh() }
-              }}>Delete</button>
+              }} hidden={!canFolders}>Delete</button>
             </>}
             {gm && <button onClick={() => { setAccessFor(menu.folderId); setMenu(null) }}><Lock size={14} /> Who can see this…</button>}
           </div>

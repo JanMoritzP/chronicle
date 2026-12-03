@@ -8,7 +8,7 @@ import { EventDialog, PageWorldSection, PinDialog } from './PageWorld'
 import { PageRelationsSection, RelationDialog } from './Relations'
 import { ShareDialog } from './ShareDialog'
 import { AccessDialog } from './AccessDialog'
-import { folderRule, hasRule, ruleSummary, useIsGm } from '../lib/access'
+import { canNow, folderRule, hasRule, ruleSummary, useIsGm } from '../lib/access'
 import { liveBus } from '../lib/bus'
 import { CollabProvider, colorFor, type CollabStatus } from '../lib/collab'
 import { ago, backlinksOf } from '../lib/data'
@@ -216,9 +216,11 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
       fileInput.current?.click()
     }
     embedPicker.pick = (ed, range) => { if (ed === editor) setEmbedFor({ range }) }
-    worldPicker.pin = (ed) => { if (ed === editor) setWorldDialog('pin') }
-    worldPicker.event = (ed) => { if (ed === editor) setWorldDialog('event') }
-    worldPicker.relation = (ed) => { if (ed === editor) setWorldDialog('relation') }
+    // what a GM has not allowed (permissions.ts) says so instead of opening a dialog that can not save
+    const allowed = (id: string, what: string) => canNow(id) || (alertDialog(`A GM has not allowed you to ${what} in this world.`, 'Not allowed'), false)
+    worldPicker.pin = (ed) => { if (ed === editor && allowed('markers', 'place map markers')) setWorldDialog('pin') }
+    worldPicker.event = (ed) => { if (ed === editor && allowed('events', 'add timeline events')) setWorldDialog('event') }
+    worldPicker.relation = (ed) => { if (ed === editor && allowed('relations', 'add relations')) setWorldDialog('relation') }
     return () => { imagePicker.pick = null; embedPicker.pick = null; worldPicker.pin = null; worldPicker.event = null; worldPicker.relation = null }
   }, [editor])
 

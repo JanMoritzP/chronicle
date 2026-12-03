@@ -110,7 +110,10 @@ test('a player makes a character and notes of their own', { tag: ['@feature:acce
   await expect(page.getByRole('main').getByText('Saved')).toBeVisible()
   // a note of their own, which they share with the editor
   await page.getByRole('button', { name: 'New note' }).click()
-  await page.getByRole('main').getByPlaceholder(/Untitled/i).first().fill('My secret plans')
+  // the new, empty page has opened (not the character, still on screen for a moment)
+  const noteTitle = page.getByRole('main').getByPlaceholder(/Untitled/i).first()
+  await expect(noteTitle).toHaveValue('')
+  await noteTitle.fill('My secret plans')
   await expect(page.getByRole('main').getByText('Saved')).toBeVisible()
   // a quick note: theirs alone
   await page.getByRole('button', { name: 'Quick capture' }).click()
@@ -141,4 +144,33 @@ test('a player makes a character and notes of their own', { tag: ['@feature:acce
   await other.reload()
   await expect(other.locator('.side-item', { hasText: 'My secret plans' })).toBeVisible()
   await expect(other.locator('.side-item', { hasText: 'Mira the bold' })).toHaveCount(0)
+})
+
+test('a GM sets what each player may make', { tag: '@feature:access.permissions' }, async ({ app, as, world }) => {
+  await grantAccess(world.id, 'viewer')
+  await grantAccess(world.id, 'editor')
+  // players do not add timeline events unless a GM lets them
+  const { page: writer } = await as('editor', world.id)
+  await writer.goto('/')
+  await openView(writer, 'Timeline')
+  await expect(writer.getByRole('heading', { name: 'Timeline' })).toBeVisible()
+  await expect(writer.getByRole('button', { name: 'Event', exact: true })).toHaveCount(0)
+  await expect(writer.getByRole('button', { name: 'New page' })).toBeVisible()
+  // the GM lets one read-only player add them
+  await app.reload()
+  await openView(app, 'Permissions')
+  const cell = app.getByRole('button', { name: /^e2e-viewer: Add and change timeline events/ })
+  await expect(cell).toHaveAccessibleName(/like their role \(not allowed\)/)
+  await cell.click()
+  await expect(cell).toHaveAccessibleName(/: allowed$/)
+  const { page: reader } = await as('viewer', world.id)
+  await reader.goto('/')
+  await openView(reader, 'Timeline')
+  await expect(reader.getByRole('button', { name: 'Event', exact: true })).toBeVisible()
+  // and turns quick notes off for everyone who writes
+  await app.getByRole('button', { name: /^Players who write: Keep quick notes: allowed/ }).click()
+  await expect(app.getByRole('button', { name: /^Players who write: Keep quick notes: not allowed/ })).toBeVisible()
+  await writer.reload()
+  await expect(writer.getByRole('button', { name: 'New page' })).toBeVisible()
+  await expect(writer.getByRole('button', { name: 'Quick capture' })).toHaveCount(0)
 })

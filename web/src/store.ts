@@ -21,6 +21,7 @@ export type View =
   | { type: 'relations' }
   | { type: 'sessions' }
   | { type: 'party' }
+  | { type: 'permissions' }
   | { type: 'todos' }
   | { type: 'comments' }
   | { type: 'library'; key?: string }

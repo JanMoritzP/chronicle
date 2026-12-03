@@ -1,4 +1,5 @@
 import L from 'leaflet'
+import { useCan } from '../lib/access'
 import 'leaflet/dist/leaflet.css'
 import {
   ChevronRight, Hexagon, Layers as LayersIcon, MapPin, MousePointer2, Plus, Route, Ruler, Settings2, Trash2, Eye, EyeOff, Clock,
@@ -56,7 +57,9 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
   const pages = useStore((s) => s.data.pages)
   const nav = useStore.getState().navigate
   const { maps, calendar: cal, events } = useWorld()
-  const canEdit = user.role !== 'viewer'
+  // markers, paths and areas; the map itself (its layers, settings and scale) is a permission of its own
+  const canEdit = useCan('markers')
+  const canMap = useCan('maps')
   const maxZoom = full.maxZoom ?? 0
 
   const el = useRef<HTMLDivElement>(null)
@@ -482,7 +485,7 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
         {toolBtn('measure', <Ruler size={15} />, 'Measure', false)}
         <button className={`btn sm tool ${showLayers ? 'on' : ''}`} onClick={() => setShowLayers(!showLayers)}><LayersIcon size={15} /><span>Layers</span></button>
         <button className={`btn sm tool ${timeOn ? 'on' : ''}`} title="Show the time bar" onClick={() => setTimeOn(!timeOn)}><Clock size={15} /><span>Time</span></button>
-        {canEdit && <button className="icon-btn" title="Map settings" onClick={() => setShowSettings(!showSettings)}><Settings2 size={16} /></button>}
+        {canMap && <button className="icon-btn" title="Map settings" onClick={() => setShowSettings(!showSettings)}><Settings2 size={16} /></button>}
       </div>
 
       <div className="map-main">
@@ -497,14 +500,14 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
         {measuring && (
           <div className="map-hint">
             <b>{draft.length ? formatDistance(measureLen, scale) : 'Click to start measuring'}</b>
-            {draft.length > 1 && !scale && canEdit && <button className="btn sm" onClick={calibrate}>Use as scale…</button>}
+            {draft.length > 1 && !scale && canMap && <button className="btn sm" onClick={calibrate}>Use as scale…</button>}
             {draft.length > 0 && <button className="btn sm" onClick={() => setDraft([])}>Clear</button>}
             {!scale && <span className="muted"> · no scale set yet</span>}
           </div>
         )}
         <div className="map-scale">
           {bar ? <div><div className="bar" style={{ width: bar.px }} /><span>{bar.label}</span></div>
-            : canEdit ? <button className="btn sm" onClick={() => setTool('measure')}>Set scale: measure a known distance</button> : null}
+            : canMap ? <button className="btn sm" onClick={() => setTool('measure')}>Set scale: measure a known distance</button> : null}
         </div>
 
         {showLayers && (
@@ -516,7 +519,7 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
                   {l.visible ? <Eye size={15} /> : <EyeOff size={15} />}
                 </button>
                 <span className={`grow ellipsis ${activeLayer === l.id ? 'active-layer' : ''}`} onClick={() => setActiveLayer(l.id)} title="New items go to the highlighted layer">{l.name}</span>
-                {canEdit && (
+                {canMap && (
                   <>
                     <button className="icon-btn" title="Rename" onClick={async () => { const n = await askText('Rename layer', { label: 'Layer name', initial: l.name, okLabel: 'Rename' }); if (n?.trim()) { await api.patchLayer(l.id, { name: n.trim() }); reload() } }}><Settings2 size={13} /></button>
                     <button className="icon-btn" title="Delete layer (its items stay, unassigned)" onClick={async () => { if (await confirmDialog(`Its items stay on the map.`, { title: `Delete layer “${l.name}”?`, okLabel: 'Delete', danger: true })) { await api.deleteLayer(l.id); if (activeLayer === l.id) setActiveLayer(null); reload() } }}><Trash2 size={13} /></button>
@@ -524,13 +527,13 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
                 )}
               </div>
             ))}
-            {canEdit && <button className="btn sm" onClick={async () => { const n = await askText('New layer', { label: 'Layer name', okLabel: 'Add' }); if (n?.trim()) { const l = await api.createLayer(full.id, n.trim()); setActiveLayer(l.id); reload() } }}><Plus size={13} /> Add layer</button>}
+            {canMap && <button className="btn sm" onClick={async () => { const n = await askText('New layer', { label: 'Layer name', okLabel: 'Add' }); if (n?.trim()) { const l = await api.createLayer(full.id, n.trim()); setActiveLayer(l.id); reload() } }}><Plus size={13} /> Add layer</button>}
             {children.length > 0 && <><b style={{ marginTop: 8 }}>Maps inside this one</b>{children.map((m) => <a key={m.id} onClick={() => nav({ type: 'map', id: m.id })}>{m.name}</a>)}</>}
-            {canEdit && <button className="btn sm" onClick={() => startMapUpload(full.id)}><Plus size={13} /> Add a map inside this one</button>}
+            {canMap && <button className="btn sm" onClick={() => startMapUpload(full.id)}><Plus size={13} /> Add a map inside this one</button>}
           </div>
         )}
 
-        {showSettings && canEdit && (
+        {showSettings && canMap && (
           <div className="map-panel settings">
             <b>Map settings</b>
             <label className="field"><span>Name</span>

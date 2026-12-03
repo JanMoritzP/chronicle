@@ -6,6 +6,7 @@ import { revalidateCollab } from '../collab.js'
 import { db, now } from '../db.js'
 import { publishWorld, revalidateLive } from '../live.js'
 import { ruleSchema, storedRule, type AccessRule } from '../pageAccess.js'
+import { isPermission, PERMISSIONS, personOverrides, roleDefaults, savePermissions } from '../permissions.js'
 import { memberIds } from '../players.js'
 import { revalidateTable } from '../table.js'
 
@@ -87,6 +88,35 @@ export async function accessRuleRoutes(app: FastifyInstance) {
   app.get('/api/workspaces/:ws/members', { preHandler: requireUser }, async (req) => {
     const { ws } = req.params as { ws: string }
     return membersOf(ws)
+  })
+
+  // ---------- what players may make: the GM's permissions page ----------
+  app.get('/api/workspaces/:ws/permissions', { preHandler: requireUser }, async (req, reply) => {
+    if (!onlyGm(req, reply)) return
+    const { ws } = req.params as { ws: string }
+    return {
+      list: PERMISSIONS.map(({ id, group, label, hint, defaults }) => ({ id, group, label, hint, defaults })),
+      roles: { editor: roleDefaults(ws, 'editor'), viewer: roleDefaults(ws, 'viewer') },
+      people: membersOf(ws).filter((m) => m.role === 'editor' || m.role === 'viewer')
+        .map((m) => ({ id: m.id, username: m.username, role: m.role, readOnlyAccount: m.readOnlyAccount, set: personOverrides(ws, m.id) })),
+    }
+  })
+
+  // one change at a time: a role's default (subject 'editor' or 'viewer') or one person's setting; null puts it back to the default
+  app.put('/api/workspaces/:ws/permissions', { preHandler: requireUser }, async (req, reply) => {
+    if (!onlyGm(req, reply)) return
+    const { ws } = req.params as { ws: string }
+    const b = z.object({ subject: z.string().min(1).max(100), set: z.record(z.string(), z.boolean().nullable()) }).safeParse(req.body)
+    if (!b.success) return reply.code(400).send({ error: 'bad request' })
+    const { subject, set } = b.data
+    if (Object.keys(set).some((k) => !isPermission(k))) return reply.code(400).send({ error: 'There is no such permission.' })
+    const person = subject !== 'editor' && subject !== 'viewer'
+    if (person && !membersOf(ws).some((m) => m.id === subject && (m.role === 'editor' || m.role === 'viewer'))) {
+      return reply.code(404).send({ error: 'That person is not a player in this world. GMs may do everything.' })
+    }
+    savePermissions(ws, subject, set)
+    publishWorld(ws, { k: 'refresh', area: 'access' })
+    return { ok: true, roles: { editor: roleDefaults(ws, 'editor'), viewer: roleDefaults(ws, 'viewer') }, set: person ? personOverrides(ws, subject) : undefined }
   })
 
   // Adding and removing people stays with the admin dashboard and invite links; a GM decides what each member is in the world.

@@ -1,4 +1,5 @@
 import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, type SimulationNodeDatum } from 'd3-force'
+import { useCan } from '../lib/access'
 import { Maximize2, Trash2, Users } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api'
@@ -90,6 +91,7 @@ export function PageRelationsSection({ pageId, readOnly, version }: { pageId: st
   const pages = useStore((s) => s.data.pages)
   void version
   const mine = all.filter((r) => r.sourceId === pageId || r.targetId === pageId)
+  const canRelate = useCan('relations')
   if (!ready || !mine.length) return null
   const nav = useStore.getState().navigate
   const title = (id: string) => pages.find((p) => p.id === id)?.title || 'Untitled'
@@ -102,7 +104,7 @@ export function PageRelationsSection({ pageId, readOnly, version }: { pageId: st
           <div key={r.id} className="row" style={{ padding: '2px 0' }}>
             <Users size={13} className="muted" />
             <span className="grow"><span className="muted">{d.text}</span> <a className="backlink" data-page-id={d.otherId} onClick={() => nav({ type: 'page', id: d.otherId })}>{title(d.otherId)}</a></span>
-            {!readOnly && <button className="icon-btn" title="Remove relation" onClick={async () => { await api.deleteRelation(r.id); useWorld.getState().reloadRelations() }}><Trash2 size={13} /></button>}
+            {!readOnly && canRelate && <button className="icon-btn" title="Remove relation" onClick={async () => { await api.deleteRelation(r.id); useWorld.getState().reloadRelations() }}><Trash2 size={13} /></button>}
           </div>
         )
       })}

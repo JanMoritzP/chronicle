@@ -3,7 +3,7 @@ import { userFromRequest, type AuthUser } from './auth.js'
 import { db } from './db.js'
 import { publishWorld } from './live.js'
 import { levelOnPage, madeBy, worldAccess, type MemberRole, type WorldAccess } from './pageAccess.js'
-import { playsInWorld } from './players.js'
+import { may, permissionOfRoute } from './permissions.js'
 
 export type WorldRole = MemberRole
 
@@ -45,9 +45,6 @@ export function accessOf(req: FastifyRequest, ws: string = req.worldId ?? ''): W
   cache.set(req, a)
   return a
 }
-
-/** Has this person made a page of their own in this world (so may upload pictures for it)? */
-const makesInWorld = (ws: string, userId: string) => !!db.prepare('SELECT 1 FROM pages WHERE workspace_id = ? AND created_by = ? AND deleted_at IS NULL').get(ws, userId)
 
 export function visibleWorldIds(user: AuthUser): string[] {
   const rows = user.role === 'owner'
@@ -108,12 +105,10 @@ function pageOfPath(path: string): string | undefined {
 
 const WRITES = new Set(['POST', 'PATCH', 'PUT', 'DELETE'])
 const PLAYER_PAGE = /^\/api\/pages\/([^/]+)$/
-const PLAYER_UPLOAD = /^\/api\/workspaces\/[^/]+\/uploads$/
-// what a read-only player may do with what is their own: make pages (notes and characters) and quick notes, and share, delete and
-// bring back their own pages; the routes check the rest (a new page only at the top, a quick note only their own)
+// what a read-only player may do with their own pages: change, share, delete and bring them back. Making a page is checked in the
+// route (a character or not, and where it goes); everything else they make by the permissions a GM gives (permissions.ts)
 const OWN_PAGE_WRITE = /^\/api\/pages\/[^/]+(?:\/access|\/restore|\/purge)?$/
 const NEW_PAGE = /^\/api\/workspaces\/[^/]+\/pages$/
-const QUICK_NOTE = /^\/api\/(?:workspaces\/[^/]+\/zettels|zettels\/[^/]+)$/
 const AREA = /^\/api\/(?:workspaces\/[^/]+\/)?([a-z-]+)/
 
 export function accessRoutes(app: FastifyInstance) {
@@ -137,17 +132,20 @@ export function accessRoutes(app: FastifyInstance) {
 
     const own = !!pageId && madeBy(pageId, user.id)
     if (own) req.ownPage = true
+    // what a GM lets players make: timeline events, maps, folders and the rest (permissions.ts)
+    const permission = write && role !== 'gm' ? permissionOfRoute(req.method, path) : undefined
+    if (permission && !may(ws, user.id, role, permission.id)) {
+      return reply.code(403).send({ error: `A GM has not allowed you to do this here (${permission.label.toLowerCase()}).` })
+    }
+    if (write && level === 'view') return reply.code(403).send({ error: 'You can read this page but not change it.' })
     if (role === 'viewer' && write) {
-      // a reader may change a page given to them (the character they play, or one opened to them), and upload a picture for it;
-      // and keep pages and quick notes of their own
+      // a reader may change a page given to them (the character they play, or one opened to them), keep pages of their own,
+      // and make what a GM allows them to
       const page = req.method === 'PATCH' ? PLAYER_PAGE.exec(path)?.[1] : undefined
-      const upload = req.method === 'POST' && PLAYER_UPLOAD.test(path)
       const ownWrite = own && OWN_PAGE_WRITE.test(path)
-      const making = (req.method === 'POST' && NEW_PAGE.test(path)) || QUICK_NOTE.test(path)
-      if (!(page && level === 'edit') && !(upload && (playsInWorld(ws, user.id) || makesInWorld(ws, user.id))) && !ownWrite && !making) return reply.code(403).send({ error: 'read-only account' })
+      const making = req.method === 'POST' && NEW_PAGE.test(path)
+      if (!permission && !(page && level === 'edit') && !ownWrite && !making) return reply.code(403).send({ error: 'read-only account' })
       req.playerEdit = true
-    } else if (write && level === 'view') {
-      return reply.code(403).send({ error: 'You can read this page but not change it.' })
     }
     req.user = user
     req.worldId = ws

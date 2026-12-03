@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp, Copy, Plus, ScrollText, Trash2, X } from 'lucide-react'
+import { useCan } from '../lib/access'
 import { useMemo, useState } from 'react'
 import { api } from '../api'
 import { StatBlockBody } from '../editor/StatBlock'
@@ -208,7 +209,7 @@ function LookEditor({ look, onChange, readOnly }: { look: Look; onChange: (l: Lo
 
 export function StatTemplatesView() {
   const custom = useStore((s) => s.data.statTemplates)
-  const readOnly = useStore((s) => s.user?.role === 'viewer')
+  const readOnly = !useCan('statforms')
   const navigate = useStore((s) => s.navigate)
   const [error, setError] = useState('')
   const list = useMemo(() => resolveTemplates(custom), [custom])
@@ -258,7 +259,7 @@ export function StatTemplateEditor({ id }: { id: string }) {
 }
 
 function TemplateBody({ template }: { template: StatTemplate }) {
-  const readOnly = useStore((s) => s.user?.role === 'viewer') || !!template.builtin
+  const readOnly = !useCan('statforms') || !!template.builtin
   const editorRole = useStore((s) => s.user?.role !== 'viewer')
   const navigate = useStore((s) => s.navigate)
   const wsId = useStore((s) => s.wsId)!

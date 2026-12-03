@@ -6,7 +6,7 @@ import {
 } from '../lib/calendar'
 import { startMapUpload } from '../lib/mapUpload'
 import { useWorld } from '../lib/world'
-import { useIsGm } from '../lib/access'
+import { useIsGm, useCan } from '../lib/access'
 import { alertDialog, confirmDialog } from '../lib/dialog'
 import { useStore } from '../store'
 import type { AccessRule, EventRow } from '../types'
@@ -25,7 +25,7 @@ function useWorldLoaded() {
 export function MapsView() {
   const { ready, err } = useWorldLoaded()
   const maps = useWorld((s) => s.maps)
-  const canEdit = useStore((s) => s.user?.role) !== 'viewer'
+  const canEdit = useCan('maps')
   const nav = useStore.getState().navigate
   if (err) return <div className="view error">{err}</div>
   if (!ready) return <div className="view muted">Loading…</div>
@@ -165,7 +165,8 @@ export function TimelineView() {
   const { calendar: cal, events, maps, customCalendar } = useWorld()
   const pages = useStore((s) => s.data.pages)
   const wsId = useStore((s) => s.wsId)!
-  const canEdit = useStore((s) => s.user?.role) !== 'viewer'
+  const canEdit = useCan('events')
+  const canCalendar = useCan('calendar')
   const nav = useStore.getState().navigate
   const [editCal, setEditCal] = useState(false)
   const [draft, setDraft] = useState<{ id?: string; title: string; pageId: string | null; t: number; end: number | null; access?: AccessRule | null } | null>(null)
@@ -201,7 +202,7 @@ export function TimelineView() {
     <div className="view">
       <div className="row" style={{ marginBottom: 12 }}>
         <h1 className="grow" style={{ margin: 0 }}>Timeline</h1>
-        {canEdit && <button className="btn" onClick={() => setEditCal(!editCal)}>{customCalendar ? 'Edit calendar' : 'Set up your calendar'}</button>}
+        {canCalendar && <button className="btn" onClick={() => setEditCal(!editCal)}>{customCalendar ? 'Edit calendar' : 'Set up your calendar'}</button>}
         {canEdit && <button className="btn primary" onClick={() => setDraft({ title: '', pageId: null, end: null, t: fromParts(cal, { year: cal.startYear, l1: 0, l2: 0, day: 1 }) })}><Plus size={15} /> Event</button>}
       </div>
 

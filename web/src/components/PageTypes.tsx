@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp, Copy, Plus, Shapes, Trash2, X } from 'lucide-react'
+import { useCan } from '../lib/access'
 import { useMemo, useState } from 'react'
 import { api } from '../api'
 import { TEMPLATES } from '../editor/templates'
@@ -14,7 +15,8 @@ import { TypeLayout } from './TypeLayout'
 
 export function PageTypesView() {
   const types = useTypes()
-  const readOnly = useStore((s) => s.user?.role === 'viewer')
+  const readOnly = !useCan('pagetypes')
+  const canPage = useCan('pages')
   const navigate = useStore((s) => s.navigate)
   const pages = useStore((s) => s.data.pages)
   const [error, setError] = useState('')
@@ -50,7 +52,7 @@ export function PageTypesView() {
               <div><b>{t.name}</b> {t.tag && <span className="chip">#{t.tag}</span>} {t.builtin && <span className="muted" style={{ fontSize: 12 }}>built-in</span>}</div>
               <div className="muted todo-context">{count} page{count === 1 ? '' : 's'}</div>
             </div>
-            {!readOnly && <button className="btn sm" onClick={(e) => { e.stopPropagation(); useStore.getState().createPage({ type: t.id }).catch((er) => alertDialog(er.message)) }}>New page</button>}
+            {canPage && <button className="btn sm" onClick={(e) => { e.stopPropagation(); useStore.getState().createPage({ type: t.id }).catch((er) => alertDialog(er.message)) }}>New page</button>}
           </div>
         )
       })}
@@ -93,7 +95,7 @@ function newBlock(kind: Block['type'], layout: Layout): Block {
 }
 
 function PageTypeBody({ type }: { type: ResolvedType }) {
-  const readOnly = useStore((s) => s.user?.role === 'viewer') || type.builtin
+  const readOnly = !useCan('pagetypes') || type.builtin
   const editorRole = useStore((s) => s.user?.role !== 'viewer')
   const navigate = useStore((s) => s.navigate)
   const wsId = useStore((s) => s.wsId)!

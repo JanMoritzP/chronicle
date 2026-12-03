@@ -141,6 +141,7 @@ check('the GM sees it', (await call('GET', `/api/workspaces/${ws}/todos`, null, 
 check('the trash leaves hidden pages out', (await call('DELETE', `/api/pages/${inFolder.id}`, null, gmCookie)).status === 200 && !(await call('GET', `/api/workspaces/${ws}/trash`, null, alice.cookie)).data.some((p) => p.id === inFolder.id))
 
 // ---------- map markers and timeline events kept on their own ----------
+await call('PUT', `/api/workspaces/${ws}/permissions`, { subject: 'editor', set: { events: true } }, gmCookie)
 const ev = (await call('POST', `/api/workspaces/${ws}/events`, { title: 'The duke poisons the king', tStart: 10 }, gmCookie)).data
 check('an editor can not hide an event', (await call('PUT', `/api/events/${ev.id}/access`, { rule: { everyone: 'none' } }, alice.cookie)).status === 403)
 check('a GM hides an event from players', (await call('PUT', `/api/events/${ev.id}/access`, { rule: { everyone: 'none', people: { [bob.id]: 'view' } } }, gmCookie)).status === 200)
@@ -165,6 +166,8 @@ check('it is for another player', (await itemsFor(bob.cookie)).includes(marker.i
 check('nor where its page is pinned', !(await call('GET', `/api/pages/${plot.id}/pins`, null, alice.cookie)).data.some((p) => p.id === marker.id))
 check('a player who does not see it can not move it', (await call('PATCH', `/api/items/${marker.id}`, { geometry: [5, 5] }, alice.cookie)).status === 404)
 check('a rule on a marker can not give the right to change', (await call('PUT', `/api/items/${town.id}/access`, { rule: { everyone: 'edit' } }, gmCookie)).status === 200 && (await call('GET', `/api/maps/${map.id}`, null, gmCookie)).data.items.find((i) => i.id === town.id).access === null)
+
+await call('PUT', `/api/workspaces/${ws}/permissions`, { subject: 'editor', set: { events: null } }, gmCookie)
 
 // ---------- a player's own pages, characters and quick notes ----------
 const sees = async (c, id) => (await call('GET', `/api/workspaces/${ws}/bootstrap`, null, c)).data.pages.some((p) => p.id === id)
@@ -207,6 +210,30 @@ check('their own character still shows', await sees(vera.cookie, vchar.id))
 check('GMs still see everything', await sees(cora.cookie, openLore.id))
 await call('PATCH', `/api/workspaces/${ws}`, { settings: { sharedOnly: false } }, gmCookie)
 check('turned off, players read it again', await sees(alice.cookie, openLore.id))
+
+// ---------- what players may make: permissions per role and per person ----------
+const perms = async (c) => (await call('GET', `/api/workspaces/${ws}/bootstrap`, null, c)).data.permissions
+check('players who write do not add timeline events by default', (await call('POST', `/api/workspaces/${ws}/events`, { title: 'x', tStart: 1 }, bob.cookie)).status === 403 && (await perms(bob.cookie)).events === false)
+check('but make pages', (await perms(bob.cookie)).pages === true)
+check('only a GM sees the permissions', (await call('GET', `/api/workspaces/${ws}/permissions`, null, alice.cookie)).status === 403 && (await call('GET', `/api/workspaces/${ws}/permissions`, null, gmCookie)).status === 200)
+check('only a GM changes them', (await call('PUT', `/api/workspaces/${ws}/permissions`, { subject: bob.id, set: { events: true } }, alice.cookie)).status === 403)
+check('a GM allows one player timeline events', (await call('PUT', `/api/workspaces/${ws}/permissions`, { subject: bob.id, set: { events: true } }, gmCookie)).status === 200)
+check('then they add one', (await call('POST', `/api/workspaces/${ws}/events`, { title: 'Bob was here', tStart: 2 }, bob.cookie)).status === 200)
+check('another player still can not', (await call('POST', `/api/workspaces/${ws}/events`, { title: 'x', tStart: 1 }, alice.cookie)).status === 403)
+check('a GM lets a read-only player add relations', (await call('PUT', `/api/workspaces/${ws}/permissions`, { subject: vera.id, set: { relations: true } }, gmCookie)).status === 200
+  && (await call('POST', `/api/workspaces/${ws}/relations`, { sourceId: vchar.id, targetId: vnote, kind: 'ally' }, vera.cookie)).status !== 403)
+check('a GM turns off pages for everyone who writes', (await call('PUT', `/api/workspaces/${ws}/permissions`, { subject: 'editor', set: { pages: false } }, gmCookie)).status === 200
+  && (await call('POST', `/api/workspaces/${ws}/pages`, { title: 'x' }, alice.cookie)).status === 403)
+check('a character is a permission of its own', (await call('POST', `/api/workspaces/${ws}/pages`, { title: 'Alice hero', props: { type: 'pc' } }, alice.cookie)).status === 200)
+check('a setting for one person wins over their role', (await call('PUT', `/api/workspaces/${ws}/permissions`, { subject: alice.id, set: { pages: true } }, gmCookie)).status === 200
+  && (await call('POST', `/api/workspaces/${ws}/pages`, { title: 'Alice again' }, alice.cookie)).status === 200)
+check('null puts it back to the role', (await call('PUT', `/api/workspaces/${ws}/permissions`, { subject: alice.id, set: { pages: null } }, gmCookie)).status === 200 && (await perms(alice.cookie)).pages === false)
+await call('PUT', `/api/workspaces/${ws}/permissions`, { subject: 'editor', set: { pages: null } }, gmCookie)
+check('an unknown permission is refused', (await call('PUT', `/api/workspaces/${ws}/permissions`, { subject: 'editor', set: { everything: true } }, gmCookie)).status === 400)
+check('GMs are not limited', (await call('PUT', `/api/workspaces/${ws}/permissions`, { subject: cora.id, set: { pages: false } }, gmCookie)).status === 404)
+check('a player can not share a page they only read, whatever they may make', (await call('POST', `/api/pages/${vnote}/share`, null, alice.cookie)).status === 403)
+check('quick notes can be turned off', (await call('PUT', `/api/workspaces/${ws}/permissions`, { subject: vera.id, set: { quicknotes: false } }, gmCookie)).status === 200
+  && (await call('POST', `/api/workspaces/${ws}/zettels`, { body: 'no', tags: [] }, vera.cookie)).status === 403)
 
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await sleep(100)

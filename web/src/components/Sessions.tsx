@@ -1,4 +1,5 @@
 import { BookOpen, FileText, Pencil, Plus, Trash2 } from 'lucide-react'
+import { useCan } from '../lib/access'
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { formatRange } from '../lib/calendar'
@@ -182,7 +183,7 @@ function StatsPanel({ wsId, sessions }: { wsId: string; sessions: GameSession[] 
 
 export function SessionsView() {
   const wsId = useStore((s) => s.wsId)!
-  const readOnly = useStore((s) => s.user?.role === 'viewer')
+  const readOnly = !useCan('sessions')
   const navigate = useStore((s) => s.navigate)
   const pages = useStore((s) => s.data.pages)
   const ready = useWorldFor(wsId)

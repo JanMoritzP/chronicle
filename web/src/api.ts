@@ -103,6 +103,10 @@ export const api = {
   setMemberRole: (ws: string, userId: string, role: WorldRole) => req('PUT', `/api/workspaces/${ws}/members/${userId}`, { role }),
   setPageAccess: (id: string, rule: AccessRule | null) => req('PUT', `/api/pages/${id}/access`, { rule }),
   setFolderAccess: (id: string, rule: AccessRule | null) => req('PUT', `/api/folders/${id}/access`, { rule }),
+  /** GMs: what players may make, the defaults per role and each player's own settings */
+  permissions: (ws: string) => req<any>('GET', `/api/workspaces/${ws}/permissions`),
+  /** GMs: one role ('editor', 'viewer') or person; null puts a permission back to its default */
+  setPermissions: (ws: string, subject: string, set: Record<string, boolean | null>) => req('PUT', `/api/workspaces/${ws}/permissions`, { subject, set }),
   setItemAccess: (id: string, rule: AccessRule | null) => req('PUT', `/api/items/${id}/access`, { rule }),
   setEventAccess: (id: string, rule: AccessRule | null) => req('PUT', `/api/events/${id}/access`, { rule }),
   comments: (ws: string) => req<CommentItem[]>('GET', `/api/workspaces/${ws}/comments`),

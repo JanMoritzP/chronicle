@@ -12,7 +12,7 @@ import { WorldLookOptions } from './WorldLook'
 import { PageIcon } from './TypeIcon'
 import { InviteLinks } from './InviteLinks'
 import { WorldPeople } from './WorldPeople'
-import { useIsGm } from '../lib/access'
+import { useIsGm, useCan } from '../lib/access'
 import { PluginsSection } from './Plugins'
 import { SystemPacks } from './SystemPacks'
 import { Select } from './Select'
@@ -49,6 +49,7 @@ export function HomeView() {
   const missing = useMemo(() => [...unresolvedByName(data.links).entries()].sort((a, b) => b[1].size - a[1].size).slice(0, 10), [data.links])
   const unprocessed = data.zettels.filter((z) => !z.processedAt).length
   const readOnly = user?.role === 'viewer'
+  const canPages = useCan('pages'), canCharacters = useCan('characters'), canNotes = useCan('quicknotes')
   const ws = workspaces.find((w) => w.id === wsId)
   if (!ws) return (
     <div className="view">
@@ -69,9 +70,9 @@ export function HomeView() {
           <button type="button" className="link-btn" onClick={() => navigate({ type: 'todos' })}>{openTodos} open {openTodos === 1 ? 'todo' : 'todos'}</button>
         </div>
         <div className="home-actions">
-          <button className="btn primary row" onClick={() => useStore.getState().createPage().catch((e) => alertDialog(e.message))}><FilePlus2 size={15} /> {readOnly ? 'Write a note' : 'Write a page'} <kbd className="kbd">Alt N</kbd></button>
-          {readOnly && <button className="btn row" onClick={() => useStore.getState().createPage({ type: 'pc' }).catch((e) => alertDialog(e.message))}><UserPlus size={15} /> New character</button>}
-          <button className="btn row" onClick={() => useStore.getState().setUi({ captureOpen: true })}><Zap size={15} /> Capture a thought <kbd className="kbd">Alt C</kbd></button>
+          {canPages && <button className="btn primary row" onClick={() => useStore.getState().createPage().catch((e) => alertDialog(e.message))}><FilePlus2 size={15} /> {readOnly ? 'Write a note' : 'Write a page'} <kbd className="kbd">Alt N</kbd></button>}
+          {canCharacters && (readOnly || !canPages) && <button className="btn row" onClick={() => useStore.getState().createPage({ type: 'pc' }).catch((e) => alertDialog(e.message))}><UserPlus size={15} /> New character</button>}
+          {canNotes && <button className="btn row" onClick={() => useStore.getState().setUi({ captureOpen: true })}><Zap size={15} /> Capture a thought <kbd className="kbd">Alt C</kbd></button>}
           <button className="btn row" onClick={() => useStore.getState().setUi({ searchOpen: true, searchInitial: '' })}><Search size={15} /> Find anything <kbd className="kbd">Ctrl K</kbd></button>
         </div>
       </header>
@@ -107,6 +108,7 @@ export function TagView({ tag }: { tag: string }) {
 
 export function ZettelView() {
   const { data } = useStore()
+  const canNotes = useCan('quicknotes')
   const [showDone, setShowDone] = useState(false)
   const [draft, setDraft] = useState('')
   const list = data.zettels.filter((z) => showDone || !z.processedAt)
@@ -131,12 +133,12 @@ export function ZettelView() {
   return (
     <div className="view">
       <h1>Zettelkasten</h1>
-      {/* quick notes are each person's own, so a player who only reads the world keeps them too */}
-      <div className="row" style={{ marginBottom: 16, alignItems: 'flex-start' }}>
+      {/* quick notes are each person's own, so a player who only reads the world keeps them too, if a GM lets them */}
+      {canNotes && <div className="row" style={{ marginBottom: 16, alignItems: 'flex-start' }}>
         <textarea className="input" rows={2} placeholder="Capture a thought… (Ctrl+Enter to save)" aria-label="Capture a thought" value={draft} onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && draft.trim()) { useStore.getState().addZettel(draft.trim(), []); setDraft('') } }} />
         <button className="btn primary" disabled={!draft.trim()} onClick={() => { useStore.getState().addZettel(draft.trim(), []); setDraft('') }}>Add</button>
-      </div>
+      </div>}
       <label className="row muted" style={{ marginBottom: 12 }}><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Show processed zettels</label>
       <div style={{ display: 'grid', gap: 8 }}>
         {list.map((z) => {

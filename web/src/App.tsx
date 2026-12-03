@@ -1,4 +1,5 @@
 import { ArrowLeft, ArrowRight, Menu, Plus, SplitSquareHorizontal, X } from 'lucide-react'
+import { canNow } from './lib/access'
 import { useEffect, useState } from 'react'
 import { CaptureDialog } from './components/Capture'
 import { CopyDialog } from './components/CopyDialog'
@@ -13,6 +14,7 @@ import { TableView } from './components/Tabletop'
 import { RelationsView } from './components/Relations'
 import { SessionsView } from './components/Sessions'
 import { PartyView } from './components/Party'
+import { PermissionsView } from './components/Permissions'
 import { TemplateEditor, TemplatesView } from './components/Templates'
 import { DialogHost } from './components/DialogHost'
 import { PageTypeEditor, PageTypesView } from './components/PageTypes'
@@ -78,6 +80,7 @@ function viewTitle(v: View, pages: { id: string; title: string }[]) {
     case 'relations': return 'Relations'
     case 'sessions': return 'Sessions'
     case 'party': return 'Party'
+    case 'permissions': return 'Permissions'
     case 'todos': return 'Todos'
     case 'comments': return 'Comments'
     case 'library': return 'Library'
@@ -107,6 +110,7 @@ function ViewRouter({ view }: { view: View }) {
     case 'relations': return <RelationsView />
     case 'sessions': return <SessionsView />
     case 'party': return <PartyView />
+    case 'permissions': return <PermissionsView />
     case 'todos': return <TodosView />
     case 'comments': return <CommentsView />
     case 'library': return <LibraryView entryKey={view.key} />
@@ -160,8 +164,8 @@ function Shell() {
       switch (action) {
         case 'search': st.setUi({ searchOpen: !st.searchOpen, searchInitial: '' }); break
         // players make notes and quick notes of their own
-        case 'newPage': st.createPage().catch(() => {}); break
-        case 'capture': st.setUi({ captureOpen: true }); break
+        case 'newPage': if (canNow('pages')) st.createPage().catch(() => {}); break
+        case 'capture': if (canNow('quicknotes')) st.setUi({ captureOpen: true }); break
         case 'zen': st.setUi({ zen: !st.zen }); break
         case 'back': st.back(); break
         case 'forward': st.forward(); break

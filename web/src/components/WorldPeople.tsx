@@ -30,6 +30,7 @@ export function WorldPeople() {
         GMs see and change everything, secret boxes and hidden pages included. Players see what their role and the page settings allow.
         To hide a page or a folder, open its menu and choose “Who can see this”.
       </p>
+      {gm && <p><button className="btn sm" onClick={() => useStore.getState().navigate({ type: 'permissions' })}>Permissions for each person…</button></p>}
       {rows === null && <p className="muted">Loading…</p>}
       <table className="simple"><tbody>
         {(rows ?? []).map((m) => (

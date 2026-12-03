@@ -121,7 +121,7 @@ export interface EncounterBody { name: string; party: number[]; notes: string; m
 export interface Macro { id: string; name: string; text: string; shared: boolean; mine: boolean; updatedAt: number }
 export interface Encounter extends EncounterBody { id: string; updatedAt: number }
 export interface StatTemplateRow { id: string; name: string; sections: any[]; look?: Record<string, any>; updatedAt: number }
-export interface Bootstrap { /** what this person is in the world (older caches lack it) */ role?: WorldRole; pages: PageMeta[]; folders: Folder[]; links: LinkRow[]; zettels: Zettel[]; templates?: Template[]; pageTypes?: PageType[]; statTemplates?: StatTemplateRow[] }
+export interface Bootstrap { /** what this person is in the world (older caches lack it) */ role?: WorldRole; /** what they may make here, by permission id (older caches lack it) */ permissions?: Record<string, boolean>; pages: PageMeta[]; folders: Folder[]; links: LinkRow[]; zettels: Zettel[]; templates?: Template[]; pageTypes?: PageType[]; statTemplates?: StatTemplateRow[] }
 
 export interface PluginField { key: string; label: string; type: 'text' | 'number' | 'boolean'; help?: string; placeholder?: string; value: string | number | boolean }
 export interface PluginInfo {
