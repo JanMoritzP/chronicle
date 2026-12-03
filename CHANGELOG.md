@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.105.0 (2026-12-03)
+
+### Features
+- floors and walls from asset packs: floor textures and wall strips read by material and setting, a look proposed for each kind of dungeon (a crypt in slate, a cave in Underdark rock) and chosen otherwise on a review screen, drawn by the dungeon generator and the map editor
+
 ## 0.104.0 (2026-12-03)
 
 ### Features
