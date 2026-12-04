@@ -2107,3 +2107,4 @@ table.perms tbody tr:hover td, table.perms tbody tr:hover .perms-what { backgrou
 table.perms.sees .perms-folder { font-weight: 600; }
 table.perms.sees .perms-what { white-space: nowrap; }
 table.perms.sees .perms-lock { margin-left: 6px; vertical-align: -1px; color: var(--muted); }
+.cs-uses { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; vertical-align: middle; }

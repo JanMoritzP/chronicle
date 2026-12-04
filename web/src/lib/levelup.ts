@@ -1,4 +1,4 @@
-import { abilityMod, ABILITIES, type Ability, type Sheet } from './sheet'
+import { abilityMod, ABILITIES, type Ability, type Feature, type Sheet, type Usage } from './sheet'
 
 // Levelling a 5e character up, the weight a character carries and the features a class page lists for a level.
 // Pure functions: they return the changes as a sheet patch (field path to value), never touch the sheet.
@@ -186,13 +186,83 @@ const THIRD_2014: Record<string, Column[]> = {
   'eldritch knight': [{ name: 'Cantrips known', at: steps([[3, '2'], [10, '3']]) }, { name: 'Spells known', at: THIRD_KNOWN }],
   'arcane trickster': [{ name: 'Cantrips known', at: steps([[3, '3'], [10, '4']]) }, { name: 'Spells known', at: THIRD_KNOWN }],
 }
+const PREP_FULL_2024 = [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 17, 18, 18, 19, 20, 21, 22]
+const PREP_HALF_2024 = [2, 3, 4, 5, 6, 6, 7, 7, 9, 9, 10, 10, 11, 11, 12, 12, 14, 14, 15, 15]
+/**
+ * The columns of the 2024 class tables (System Reference Document 5.2) that are not spell slots or features. Every 2024 caster
+ * prepares its spells, so the spell column is "Prepared spells". Written from the tables of the book; check them against yours.
+ */
+const TABLE_2024: Record<string, Column[]> = {
+  barbarian: [
+    { name: 'Rages', at: by([2, 2, 3, 3, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 6, 6, 6, 6]) },
+    { name: 'Rage damage', at: steps([[1, '+2'], [9, '+3'], [16, '+4']]) },
+    { name: 'Weapon Mastery', at: steps([[1, '2'], [4, '3'], [10, '4']]) },
+  ],
+  bard: [
+    { name: 'Bardic die', at: steps([[1, 'd6'], [5, 'd8'], [10, 'd10'], [15, 'd12']]) },
+    { name: 'Cantrips', at: cantrips(2) },
+    { name: 'Prepared spells', at: by(PREP_FULL_2024) },
+  ],
+  cleric: [
+    { name: 'Channel Divinity', at: steps([[2, '2'], [6, '3'], [18, '4']]) },
+    { name: 'Cantrips', at: cantrips(3) },
+    { name: 'Prepared spells', at: by(PREP_FULL_2024) },
+  ],
+  druid: [
+    { name: 'Wild Shape', at: steps([[2, '2'], [6, '3'], [17, '4']]) },
+    { name: 'Cantrips', at: cantrips(2) },
+    { name: 'Prepared spells', at: by(PREP_FULL_2024) },
+  ],
+  fighter: [
+    { name: 'Second Wind', at: steps([[1, '2'], [4, '3'], [10, '4']]) },
+    { name: 'Weapon Mastery', at: steps([[1, '3'], [4, '4'], [10, '5'], [16, '6']]) },
+  ],
+  monk: [
+    { name: 'Martial Arts', at: steps([[1, '1d6'], [5, '1d8'], [11, '1d10'], [17, '1d12']]) },
+    { name: 'Focus points', at: fromLevel(2) },
+    { name: 'Unarmored Movement', at: steps([[2, '+10 ft.'], [6, '+15 ft.'], [10, '+20 ft.'], [14, '+25 ft.'], [18, '+30 ft.']]) },
+  ],
+  paladin: [
+    { name: 'Channel Divinity', at: steps([[3, '2'], [11, '3']]) },
+    { name: 'Prepared spells', at: by(PREP_HALF_2024) },
+  ],
+  ranger: [
+    { name: 'Favored Enemy', at: steps([[1, '2'], [5, '3'], [9, '4'], [13, '5'], [17, '6']]) },
+    { name: 'Weapon Mastery', at: steps([[1, '2']]) },
+    { name: 'Prepared spells', at: by(PREP_HALF_2024) },
+  ],
+  rogue: [
+    { name: 'Sneak Attack', at: (l) => `${Math.ceil(l / 2)}d6` },
+    { name: 'Weapon Mastery', at: steps([[1, '2']]) },
+  ],
+  sorcerer: [
+    { name: 'Sorcery points', at: fromLevel(2) },
+    { name: 'Cantrips', at: cantrips(4) },
+    { name: 'Prepared spells', at: by([2, 4, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 17, 18, 18, 19, 20, 21, 22]) },
+  ],
+  warlock: [
+    { name: 'Eldritch Invocations', at: by([1, 3, 3, 3, 5, 5, 6, 6, 7, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10, 10]) },
+    { name: 'Cantrips', at: cantrips(2) },
+    { name: 'Prepared spells', at: by([2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15]) },
+  ],
+  wizard: [
+    { name: 'Cantrips', at: cantrips(3) },
+    { name: 'Prepared spells', at: by([4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 18, 19, 21, 22, 23, 24, 25]) },
+  ],
+}
+
 /** Classes that prepare their spells each day in the 2014 rules: the ability and whether half the class level counts. */
 export const PREPARES_2014: Record<string, { ability: Ability; half?: boolean }> = { cleric: { ability: 'wis' }, druid: { ability: 'wis' }, paladin: { ability: 'cha', half: true }, wizard: { ability: 'int' } }
 
-/** The class table columns the level up shows: the 2014 tables for the classes of the 2014 rules, else what the class brings (Open5e). */
+/** The class table columns the level up shows: the 2014 or 2024 tables for the classes of the rules, else what the class brings (Open5e). */
 export function columnsOf(className: string, subclass = '', ruleset: string = '5e', brought: Column[] = []): Column[] {
   const n = key(className), s = subclass.trim().toLowerCase()
-  if (rulesetOf(ruleset) !== '5e') return brought
+  if (rulesetOf(ruleset) !== '5e') {
+    // a 2024 Eldritch Knight or Arcane Trickster casts by what the library brings; the rest of the class table is ours
+    const own = TABLE_2024[n]
+    if (!own) return brought
+    return (n === 'fighter' || n === 'rogue') && /eldritch knight|arcane trickster/.test(s) ? [...own, ...brought.filter((c) => /cantrip|spell/i.test(c.name))] : own
+  }
   if (n === 'fighter' || n === 'rogue') {
     const third = Object.entries(THIRD_2014).find(([name]) => s.includes(name))
     return [...(TABLE_2014[n] ?? []), ...(third?.[1] ?? [])]
@@ -277,7 +347,10 @@ export function levelUp(sheet: Sheet, className: string, opts: { hit?: number; d
   const con = abilityMod(sheet.abilities.con)
   // the very first level of a character gives the whole hit die; every later one the average or a roll
   const roll = first ? die : opts.hit ?? Math.floor(die / 2) + 1
-  const gain = Math.max(1, roll + con)
+  // and what the character gets for every level on top (a dwarf, the Tough feat), and a draconic sorcerer for every sorcerer level
+  const perLevel = sheet.hp.perLevel ?? perLevelOf(sheet)
+  const draconic = key(name) === 'sorcerer' && /draconic/i.test(classes[at >= 0 ? at : classes.length - 1].subclass ?? '') ? 1 : 0
+  const gain = Math.max(1, roll + con) + perLevel + draconic
   const patch: Record<string, unknown> = {
     classes,
     'hp.max': first ? gain : sheet.hp.max + gain,
@@ -287,8 +360,11 @@ export function levelUp(sheet: Sheet, className: string, opts: { hit?: number; d
   const d = dice.find((x) => x.sides === die)
   if (d) d.total += 1; else dice.push({ sides: die, total: 1, used: 0 })
   patch.hitDice = dice
+  if (sheet.hp.perLevel == null && perLevel) patch['hp.perLevel'] = perLevel
   const how = first ? `the whole d${die}` : opts.hit != null ? `rolled ${opts.hit}` : `average ${roll}`
-  const lines = [`Level ${newLevel}: ${name} ${at >= 0 ? classes[at].level : 1}`, `${gain} ${first ? '' : 'more '}hit points (${how}${con ? `, ${con > 0 ? '+' : ''}${con} Constitution` : ''})`, `One more d${die} hit die`]
+  const extra = [perLevel ? `+${perLevel} for every level` : '', draconic ? '+1 Draconic Resilience' : ''].filter(Boolean).join(', ')
+  const lines = [`Level ${newLevel}: ${name} ${at >= 0 ? classes[at].level : 1}`, `${gain} ${first ? '' : 'more '}hit points (${how}${con ? `, ${con > 0 ? '+' : ''}${con} Constitution` : ''}${extra ? `, ${extra}` : ''})`, `One more d${die} hit die`]
+  const addHp = (n: number, why: string) => { patch['hp.max'] = (patch['hp.max'] as number) + n; patch['hp.current'] = (patch['hp.current'] as number) + n; lines.push(`+${n} hit points from ${why}`) }
   const warnings: string[] = []
   const prof = (l: number) => 2 + Math.floor((l - 1) / 4)
   if (prof(newLevel) !== prof(newLevel - 1)) lines.push(`Proficiency bonus is now +${prof(newLevel)}`)
@@ -307,6 +383,8 @@ export function levelUp(sheet: Sheet, className: string, opts: { hit?: number; d
     if (!needsSubclass(here.name, here.level, here.subclass, ruleset, info)) return { error: `${here.name} chooses a subclass at level ${subclassLevel(here.name, ruleset, info)}.` }
     here.subclass = opts.subclass.trim().slice(0, 60)
     lines.push(`Subclass: ${here.subclass}`)
+    // Draconic Resilience: one more hit point for every sorcerer level, the earlier ones too
+    if (key(here.name) === 'sorcerer' && /draconic/i.test(here.subclass)) addHp(here.level, 'Draconic Resilience')
   } else if (needsSubclass(here.name, here.level, here.subclass, ruleset, info) && here.level > subclassLevel(here.name, ruleset, info)) {
     // at the level itself the panel's subclass box asks; a level later it was missed
     warnings.push(`${here.name} should have a subclass since level ${subclassLevel(here.name, ruleset, info)}. Choose it now.`)
@@ -319,6 +397,11 @@ export function levelUp(sheet: Sheet, className: string, opts: { hit?: number; d
     if (opts.feat?.name.trim()) {
       patch['features.traits'] = [...sheet.features.traits, { name: opts.feat.name.trim().slice(0, 200), text: (opts.feat.text ?? '').slice(0, 1800) }]
       lines.push(`${boon ? 'Epic Boon' : 'Feat'}: ${opts.feat.name.trim()}`)
+      // Tough: two hit points for every level, those before too, and two more on each level from now on
+      if (/^tough\b/i.test(opts.feat.name.trim()) && !/^tough\b/i.test(sheet.features.traits.map((f) => f.name).join('\n'))) {
+        addHp(2 * newLevel, 'the Tough feat')
+        patch['hp.perLevel'] = perLevel + 2
+      }
     } else if (points.length) {
       if (points.some(([k, n]) => !ABILITIES.includes(k as Ability) || !Number.isInteger(n) || (n as number) < 1 || (n as number) > 2) || points.reduce((t, [, n]) => t + (n as number), 0) > 2) return { error: 'Spend at most 2 points, and at most 2 on one ability.' }
       let hpMore = 0
@@ -328,21 +411,37 @@ export function levelUp(sheet: Sheet, className: string, opts: { hit?: number; d
         lines.push(`${k.toUpperCase()} ${old} to ${now}`)
         if (k === 'con') hpMore = (abilityMod(now) - abilityMod(old)) * newLevel
       }
-      if (hpMore) { patch['hp.max'] = (patch['hp.max'] as number) + hpMore; patch['hp.current'] = (patch['hp.current'] as number) + hpMore; lines.push(`${hpMore > 0 ? '+' : ''}${hpMore} hit points from Constitution`) }
+      if (hpMore) addHp(hpMore, 'Constitution')
     } else lines.push(boon ? 'An Epic Boon, or another feat such as Ability Score Improvement' : 'An ability score improvement or a feat')
   }
   // what a preparing class may prepare follows the score after this level's improvement
   const scores = { ...sheet.abilities, ...Object.fromEntries(ABILITIES.filter((a) => patch[`abilities.${a}`] != null).map((a) => [a, patch[`abilities.${a}`] as number])) }
   lines.push(...spellLines(scores, here, ruleset, infos))
-  const slots = allSlots(classes, ruleset, infos)
-  const old = sheet.spellcasting?.slots ?? []
-  if (slots) {
-    patch['spellcasting.slots'] = slots.map((total, i) => ({ total, used: Math.min(old[i]?.used ?? 0, total) }))
-    if (JSON.stringify(slots) !== JSON.stringify(old.map((s) => s.total))) lines.push(`Spell slots: ${slots.join(' / ')}`)
-  }
+  // spell slots, and a warlock's Pact Magic slots apart from them (they come back on a short rest)
+  const slots = slotsFor(classes, ruleset, infos)
   const pact = pactSlots(pactLevel(classes, infos))
   const pactBefore = pactSlots(pactLevel(sheet.classes ?? [], infos))
-  if (pact && JSON.stringify(pact) !== JSON.stringify(pactBefore)) lines.push(`Pact Magic: ${pact.count} ${pact.count === 1 ? 'slot' : 'slots'} of level ${pact.slotLevel}, which come back on a short rest`)
+  // a sheet from before pact slots were kept apart has them among its slots: those are not slots of the other classes
+  const merged = !sheet.spellcasting?.pact && !!pactBefore
+  const old = merged ? [] : sheet.spellcasting?.slots ?? []
+  if (slots || merged) {
+    patch['spellcasting.slots'] = (slots ?? []).map((total, i) => ({ total, used: Math.min(old[i]?.used ?? 0, total) }))
+    if (slots && JSON.stringify(slots) !== JSON.stringify(old.map((s) => s.total))) lines.push(`Spell slots: ${slots.join(' / ')}`)
+  }
+  if (pact) {
+    patch['spellcasting.pact'] = { level: pact.slotLevel, total: pact.count, used: Math.min(sheet.spellcasting?.pact?.used ?? 0, pact.count) }
+    if (JSON.stringify(pact) !== JSON.stringify(pactBefore)) lines.push(`Pact Magic: ${pact.count} ${pact.count === 1 ? 'slot' : 'slots'} of level ${pact.slotLevel}, which come back on a short rest`)
+  }
+  // the counted uses of the class's features (rages, ki, Channel Divinity) follow the new level and scores
+  const traits = (patch['features.traits'] as Feature[] | undefined) ?? sheet.features.traits
+  const counted = withResources(traits, classes, scores, ruleset)
+  // Mystic Arcanum: a warlock spell of level 6 to 9, once per long rest
+  const arcanum = key(here.name) === 'warlock' ? ({ 11: 6, 13: 7, 15: 8, 17: 9 } as Record<number, number>)[here.level] : undefined
+  if (arcanum) {
+    counted.push({ name: `Mystic Arcanum (level ${arcanum})`, text: `Choose one warlock spell of level ${arcanum}. Cast it once without a spell slot; it comes back after a long rest.`, usage: { type: 'perDay', times: 1 } })
+    lines.push(`Mystic Arcanum: one warlock spell of level ${arcanum}, once per long rest`)
+  }
+  if (counted !== traits) patch['features.traits'] = counted
   return { patch, lines, newLevel, warnings }
 }
 
@@ -360,7 +459,10 @@ function spellLines(abilities: Record<Ability, number>, c: ClassLevel, ruleset: 
   const n = key(c.name)
   const was = spellLevelOf({ ...c, level: c.level - 1 }, ruleset, infos), now = spellLevelOf(c, ruleset, infos)
   if (now > was) out.push(`${c.name} spells of level ${now} can now be learned and cast`)
-  if (ruleset !== '5e') return out
+  if (ruleset !== '5e') {
+    if (n === 'wizard' && c.level > 1) out.push(`Copy two wizard spells of up to level ${now} into the spellbook`)
+    return out
+  }
   if (n === 'wizard') out.push(c.level === 1 ? 'Spellbook: six wizard spells of level 1' : `Copy two wizard spells of up to level ${now} into the spellbook`)
   const prep = PREPARES_2014[n]
   if (prep && now > 0) {
@@ -370,6 +472,95 @@ function spellLines(abilities: Record<Ability, number>, c: ClassLevel, ruleset: 
   }
   const swaps = ['bard', 'sorcerer', 'warlock', 'ranger'].includes(n) || (['fighter', 'rogue'].includes(n) && /eldritch knight|arcane trickster/i.test(c.subclass ?? ''))
   if (swaps && was > 0) out.push('You may also swap one spell you know for another of this class')
+  return out
+}
+
+// ---------- hit points for every level ----------
+
+/** What a sheet from before `hp.perLevel` gets for every level: 1 for a dwarf (not a 2014 mountain dwarf), 2 for the Tough feat. */
+export function perLevelOf(s: Pick<Sheet, 'species' | 'features' | 'ruleset'>): number {
+  const dwarf = /dwarf/i.test(s.species ?? '') && !/mountain/i.test(s.species ?? '') ? 1 : 0
+  const tough = (s.features?.traits ?? []).some((f) => /^tough\b/i.test(f.name)) ? 2 : 0
+  return dwarf + tough
+}
+
+// ---------- counted uses of class features ----------
+
+/** A class feature used a number of times between rests: how many at a class level, and which rest brings them back. */
+interface Resource { name: string; text: string; count: (level: number, mods: Record<Ability, number>) => number | null; rest: (level: number) => 'short' | 'long' }
+const at = (table: [number, number][]) => (l: number) => { let v = 0; for (const [from, n] of table) if (l >= from) v = n; return v || null }
+const long = () => 'long' as const, short = () => 'short' as const
+const RES: Record<Ruleset5e, Record<string, Resource[]>> = {
+  '5e': {
+    barbarian: [{ name: 'Rage', text: 'Bonus action: advantage on Strength checks and saves, extra damage with Strength attacks, resistance to bludgeoning, piercing and slashing damage.', count: (l) => (l >= 20 ? null : [2, 2, 3, 3, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 6, 6, 6][l - 1]), rest: long }],
+    bard: [{ name: 'Bardic Inspiration', text: 'Bonus action: a creature within 60 feet gains a Bardic Inspiration die to add to one roll.', count: (_l, m) => Math.max(1, m.cha), rest: (l) => (l >= 5 ? 'short' : 'long') }],
+    cleric: [{ name: 'Channel Divinity', text: 'Turn Undead or the power of your domain.', count: at([[2, 1], [6, 2], [18, 3]]), rest: short }],
+    druid: [{ name: 'Wild Shape', text: 'Turn into a beast you have seen.', count: (l) => (l >= 2 && l < 20 ? 2 : null), rest: short }],
+    fighter: [
+      { name: 'Second Wind', text: 'Bonus action: regain 1d10 + fighter level hit points.', count: () => 1, rest: short },
+      { name: 'Action Surge', text: 'One more action on your turn.', count: at([[2, 1], [17, 2]]), rest: short },
+      { name: 'Indomitable', text: 'Reroll a failed saving throw.', count: at([[9, 1], [13, 2], [17, 3]]), rest: long },
+    ],
+    monk: [{ name: 'Ki', text: 'Ki points for Flurry of Blows, Patient Defense, Step of the Wind and more.', count: (l) => (l >= 2 ? l : null), rest: short }],
+    paladin: [
+      { name: 'Divine Sense', text: 'Know where celestials, fiends and undead are within 60 feet.', count: (_l, m) => Math.max(1, 1 + m.cha), rest: long },
+      { name: 'Lay on Hands', text: 'A pool of hit points to heal with a touch.', count: (l) => 5 * l, rest: long },
+      { name: 'Channel Divinity', text: 'The power of your oath.', count: at([[3, 1]]), rest: short },
+    ],
+    sorcerer: [{ name: 'Sorcery Points', text: 'Points for Metamagic, and to make spell slots or turn them into points.', count: (l) => (l >= 2 ? l : null), rest: long }],
+    wizard: [{ name: 'Arcane Recovery', text: 'After a short rest, regain spell slots of a combined level up to half your wizard level (rounded up).', count: () => 1, rest: long }],
+  },
+  '5e-2024': {
+    barbarian: [{ name: 'Rage', text: 'Bonus action: resistance to bludgeoning, piercing and slashing damage, Rage damage with Strength attacks, advantage on Strength checks and saves. One use back on a short rest.', count: (l) => [2, 2, 3, 3, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 6, 6, 6, 6][l - 1], rest: long }],
+    bard: [{ name: 'Bardic Inspiration', text: 'Bonus action: a creature within 60 feet gains a Bardic Inspiration die to add to a failed d20 test.', count: (_l, m) => Math.max(1, m.cha), rest: (l) => (l >= 5 ? 'short' : 'long') }],
+    cleric: [{ name: 'Channel Divinity', text: 'Divine Spark, Turn Undead or the power of your domain. One use back on a short rest.', count: at([[2, 2], [6, 3], [18, 4]]), rest: short }],
+    druid: [{ name: 'Wild Shape', text: 'Bonus action: take the shape of a beast you have learned. One use back on a short rest.', count: at([[2, 2], [6, 3], [17, 4]]), rest: short }],
+    fighter: [
+      { name: 'Second Wind', text: 'Bonus action: regain 1d10 + fighter level hit points. One use back on a short rest.', count: at([[1, 2], [4, 3], [10, 4]]), rest: short },
+      { name: 'Action Surge', text: 'One more action on your turn.', count: at([[2, 1], [17, 2]]), rest: short },
+      { name: 'Indomitable', text: 'Reroll a failed saving throw with a bonus of your fighter level.', count: at([[9, 1], [13, 2], [17, 3]]), rest: long },
+    ],
+    monk: [{ name: "Monk's Focus", text: 'Focus points for Flurry of Blows, Patient Defense and Step of the Wind.', count: (l) => (l >= 2 ? l : null), rest: short }],
+    paladin: [
+      { name: 'Lay on Hands', text: 'Bonus action: heal from a pool of hit points with a touch.', count: (l) => 5 * l, rest: long },
+      { name: 'Channel Divinity', text: 'Divine Sense or the power of your oath. One use back on a short rest.', count: at([[3, 2], [11, 3]]), rest: short },
+    ],
+    ranger: [{ name: 'Favored Enemy', text: 'Cast Hunter\'s Mark without a spell slot.', count: at([[1, 2], [5, 3], [9, 4], [13, 5], [17, 6]]), rest: long }],
+    sorcerer: [
+      { name: 'Innate Sorcery', text: 'Bonus action: for a minute, your spell save DC rises by 1 and your sorcerer spell attacks have advantage.', count: () => 2, rest: long },
+      { name: 'Sorcery Points', text: 'Points for Metamagic, and to make spell slots or turn them into points.', count: (l) => (l >= 2 ? l : null), rest: long },
+    ],
+    wizard: [{ name: 'Arcane Recovery', text: 'After a short rest, regain spell slots of a combined level up to half your wizard level (rounded up).', count: () => 1, rest: long }],
+  },
+}
+
+const sameFeature = (have: string, want: string) => { const h = key(have), w = key(want); return h === w || h.startsWith(`${w} (`) || h.startsWith(`${w}:`) }
+
+/**
+ * The traits with the counted uses of the classes' features set for their levels and scores: Rage, Bardic Inspiration, Channel
+ * Divinity, ki and the rest. A feature the sheet has (by name, "Rage" or "Rage (level 1)") gets its count; one it lacks is added.
+ * Uses back after a long rest count per day, after a short rest per rest. Returns the same array when nothing changes.
+ */
+export function withResources(traits: Feature[], classes: ClassLevel[], abilities: Record<Ability, number>, ruleset: string = '5e'): Feature[] {
+  const mods = Object.fromEntries(ABILITIES.map((a) => [a, abilityMod(abilities[a])])) as Record<Ability, number>
+  let out = traits
+  for (const c of classes) {
+    for (const r of RES[rulesetOf(ruleset)][key(c.name)] ?? []) {
+      if (c.level < 1) continue
+      const n = r.count(c.level, mods)
+      const i = out.findIndex((f) => sameFeature(f.name, r.name))
+      if (n == null || n < 1) {
+        // unlimited now (a level 20 barbarian's rages): no count any more
+        if (i >= 0 && out[i].usage && (c.level >= 20)) { out = out.map((f, j) => (j === i ? { ...f, usage: undefined, used: undefined } : f)) }
+        continue
+      }
+      const usage: Usage = r.rest(c.level) === 'short' ? { type: 'rest', times: n } : { type: 'perDay', times: n }
+      if (i < 0) { out = [...out, { name: r.name, text: r.text, usage }]; continue }
+      const f = out[i]
+      if (JSON.stringify(f.usage) === JSON.stringify(usage)) continue
+      out = out.map((x, j) => (j === i ? { ...x, usage, ...(x.used ? { used: Math.min(x.used, n) } : {}) } : x))
+    }
+  }
   return out
 }
 

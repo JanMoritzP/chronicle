@@ -1,6 +1,8 @@
 import { creatureToStatBlock, importPlan } from '../web/src/lib/open5e'
 import { emptyPf2eCharacter, pfAc, pfClassDc, pfDerived, pfPerception, pfRestPatch, pfSave, pfSkill, pfSpellAttack, pfSpellDc, pfStrike, rankBonus, emptyPf2eCreature, multipleAttack, emptyCharacter, longRestPatch, proficiency, skillBonus, spellAttack, spellDC, characterLevel, isCharacter, rollsIn, abilityMod, sheetOf, wholeSheetPatch, crFromText, crText, initiativeBonus, passivePerception, profBonus, saveBonus, sheetFromCreature, sheetFromLegacy, speedText } from '../web/src/lib/sheet'
 import type { LibraryEntry } from '../web/src/types'
+import { armorClass, patchSheetLocal } from '../web/src/lib/sheet'
+import { attackFromText, attackText, characterDerived } from '../web/src/lib/derived'
 
 let failed = 0
 const check = (name: string, ok: boolean, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${extra}`); if (!ok) failed++ }
@@ -119,6 +121,36 @@ const plan = importPlan(dragon, null as any)
 check('import writes the sheet and the old stat block', plan.props.sheet?.hp.max === 110 && plan.props.data.main.data.hp === '110 (13d10 + 39)')
 check('sheetOf prefers the stored sheet', sheetOf(plan.props)?.name === 'Test Drake' && sheetOf({ data: { main: { template: '5e-monster', data: { name: 'Old', hp: '9 (2d8)' } } } })?.hp.max === 9 && sheetOf({}) === null)
 check('whole patch has every top-level key', Object.keys(wholeSheetPatch(s)).length === Object.keys(s).length)
+
+// ---------- what a character sheet works out after every change ----------
+const hero: any = { ...emptyCharacter('5e'), abilities: { str: 16, dex: 14, con: 12, int: 10, wis: 10, cha: 10 }, classes: [{ name: 'Fighter', level: 4 }] }
+const sword = { ability: 'str' as const, damage: '1d8', note: 'slashing, versatile (1d10)' }
+hero.features = { ...hero.features, actions: [{ name: 'Longsword', text: attackText(hero, sword), attack: sword }] }
+check('an attack in stat block words', hero.features.actions[0].text === 'Weapon attack: +5 to hit. Hit: 7 (1d8 + 3) slashing damage. Versatile (1d10).', hero.features.actions[0].text)
+check('the table reads its rolls from it', rollsIn(hero.features.actions[0].text).attack === 5 && rollsIn(hero.features.actions[0].text).damage[0]?.expr === '1d8+3')
+const lvl5 = patchSheetLocal(hero, { classes: [{ name: 'Fighter', level: 5 }] })
+const d5 = characterDerived(hero, lvl5) as any
+check('reaching level 5 raises the attack with the proficiency bonus', d5['features.actions']?.[0].text.startsWith('Weapon attack: +6 to hit'))
+const str18 = patchSheetLocal(hero, { 'abilities.str': 18 })
+check('a higher Strength raises to hit and damage', (characterDerived(hero, str18) as any)['features.actions'][0].text.includes('+6 to hit. Hit: 8 (1d8 + 4)'))
+const magic = { ...hero, features: { ...hero.features, actions: [{ ...hero.features.actions[0], attack: { ...sword, magic: 1 } }] } }
+check('a +1 weapon adds to both', attackText(magic, magic.features.actions[0].attack).includes('+6 to hit. Hit: 8 (1d8 + 4)'))
+const typed = patchSheetLocal(hero, { 'features.actions': [{ ...hero.features.actions[0], text: 'My own words, +9 to hit.' }] })
+const t2 = (characterDerived(hero, typed) as any)['features.actions'][0]
+check('text changed by hand stays and loses its numbers', t2.text === 'My own words, +9 to hit.' && !t2.attack)
+check('nothing to do when nothing changed that matters', Object.keys(characterDerived(hero, patchSheetLocal(hero, { name: 'Brann' }))).length === 0)
+const old: any = { ...hero, classes: [{ name: 'Fighter', level: 1 }], features: { ...hero.features, actions: [{ name: 'Longsword', text: 'Weapon attack: +5 to hit. Hit: 1d8+3 damage (slashing, versatile (1d10)).' }, { name: 'Light crossbow', text: 'Weapon attack: +4 to hit. Hit: 1d8+2 damage (piercing, range 80/320, loading).' }] } }
+check('the words the builder used to write are read back as numbers', attackFromText(old.features.actions[0], old)?.ability === 'str' && attackFromText(old.features.actions[1], old)?.ability === 'dex')
+const oldUp = (characterDerived(old, patchSheetLocal(old, { classes: [{ name: 'Fighter', level: 5 }] })) as any)['features.actions']
+check('an older character levelled up gets its attacks worked out', oldUp[0].text.startsWith('Weapon attack: +6 to hit') && oldUp[1].text.startsWith('Weapon attack: +5 to hit') && !!oldUp[0].attack)
+check('text that does not fit the numbers is left alone', attackFromText({ name: 'Bite', text: 'Weapon attack: +9 to hit. Hit: 1d8+3 damage.' }, old) === null)
+const merged: any = { ...emptyCharacter('5e'), classes: [{ name: 'Warlock', level: 5 }], spellcasting: { ability: 'cha', slots: [{ total: 0, used: 0 }, { total: 0, used: 0 }, { total: 2, used: 1 }] } }
+const split = characterDerived(merged, merged) as any
+check('pact slots counted among the slots are put apart once', JSON.stringify(split['spellcasting.slots']) === '[]' && split['spellcasting.pact']?.level === 3 && split['spellcasting.pact'].total === 2)
+const shielded: any = { ...emptyCharacter('5e'), ac: { value: 16, note: '' }, inventory: [{ name: 'Shield +1', qty: 1, equipped: true, note: '', acBonus: 1 }, { name: 'Ring of protection', qty: 1, equipped: false, note: '', acBonus: 1 }] }
+check('armor class counts what equipped items add', armorClass(shielded) === 17)
+const rest24 = longRestPatch({ ...emptyCharacter('5e-2024'), hitDice: [{ sides: 10, total: 8, used: 8 }], features: { traits: [{ name: 'Rage', text: '', usage: { type: 'perDay', times: 3 }, used: 2 }], actions: [], bonus: [], reactions: [], legendary: [] } } as any)
+check('a 2024 long rest on the sheet returns every hit die and the uses', (rest24.hitDice as any)[0].used === 0 && (rest24['features.traits'] as any)[0].used === 0)
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1) }
 console.log('\nall passed')

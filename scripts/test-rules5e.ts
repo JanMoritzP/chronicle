@@ -27,7 +27,7 @@ const base = {
   v: 1, ruleset: '5e', kind: 'character', name: 'Aria', hp: { max: 30, formula: '', current: 5, temp: 3 },
   abilities: { str: 10, dex: 10, con: 14, int: 10, wis: 10, cha: 10 },
   hitDice: [{ sides: 8, total: 4, used: 3 }, { sides: 10, total: 2, used: 0 }],
-  spellcasting: { ability: 'int', slots: [{ total: 4, used: 3 }, { total: 2, used: 1 }] },
+  spellcasting: { ability: 'int', slots: [{ total: 4, used: 3 }, { total: 2, used: 1 }], pact: { level: 2, total: 2, used: 2 } },
   deathSaves: { ok: 1, fail: 2 },
   features: { traits: [{ name: 'Rage', text: '', usage: { type: 'perDay', times: 2 }, used: 2 }, { name: 'Surge', text: '', usage: { type: 'rest' }, used: 1 }], actions: [], bonus: [], reactions: [], legendary: [] },
 } as unknown as Sheet
@@ -43,6 +43,12 @@ const short = shortRest(base, 2, () => 6)
 // the d10 is spent first: 6 + 2, then the d8: 6 + 2
 check('a short rest spends the largest dice first and heals', short.spent === 2 && short.healed === 16 && short.sheet.hp.current === 21)
 check('a short rest only readies features that come back on a rest', short.sheet.features.traits[1].used === 0 && short.sheet.features.traits[0].used === 2)
+check('a short rest brings Pact Magic slots back, not the other slots', short.sheet.spellcasting!.pact!.used === 0 && short.sheet.spellcasting!.slots[0].used === 3 && short.lines.some((l) => l.includes('Pact Magic')))
+check('a long rest brings Pact Magic slots back too', long.sheet.spellcasting!.pact!.used === 0)
+const long24 = longRest({ ...base, ruleset: '5e-2024', hitDice: [{ sides: 8, total: 6, used: 6 }] } as Sheet)
+check('a long rest by the 2024 rules returns every hit die', long24.sheet.hitDice![0].used === 0)
+check('a long rest by the 2014 rules returns half', longRest({ ...base, hitDice: [{ sides: 8, total: 6, used: 6 }] } as Sheet).sheet.hitDice![0].used === 3)
+check('an equipped item adds to a character\'s saves at the table, one not worn does not', saveBonusOf({ ...base, kind: 'character', saves: {}, profs: { saves: [], skills: {} }, inventory: [{ name: 'Cloak of protection', qty: 1, equipped: true, note: '', saveBonus: 1 }, { name: 'Ring', qty: 1, equipped: false, note: '', saveBonus: 3 }] } as Sheet, 'wis') === 1)
 check('a short rest cannot spend more dice than are left', shortRest(base, 9, () => 1).spent === 3)
 check('a short rest never heals beyond the maximum', shortRest(base, 3, () => 10).sheet.hp.current === 30)
 

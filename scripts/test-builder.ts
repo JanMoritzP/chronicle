@@ -26,7 +26,9 @@ check('proficient in Strength and Constitution saves', saveBonus(s, 'str') === 4
 check('chosen and granted skills both count', skillBonus(s, 'athletics') === 4 && skillBonus(s, 'perception') === 2 && skillBonus(s, 'stealth') === 2)
 check('level 1, proficiency +2, a character sheet', characterLevel(s) === 1 && proficiency(s) === 2 && s.kind === 'character')
 check('a dwarf walks 25 feet and sees in the dark', s.speed.walk === 25 && s.senses.darkvision === 60)
-check('the attacks are worked out', s.features.actions[0].text.includes('+4 to hit') && s.features.actions[0].text.includes('1d8+2'))
+check('the attacks are worked out, in stat block words the table rolls from', s.features.actions[0].text === 'Weapon attack: +4 to hit. Hit: 6 (1d8 + 2) slashing damage. Versatile (1d10).' && s.features.actions[0].attack?.ability === 'str', s.features.actions[0].text)
+check('a dwarf keeps their extra hit point per level for later levels', s.hp.perLevel === 1)
+check('a level 1 fighter counts one Second Wind, back on a short rest', s.features.traits.find((f) => f.name === 'Second Wind')?.usage?.type === 'rest')
 check('a fighter casts nothing', !s.spellcasting?.ability && !(s.spellcasting?.slots ?? []).length)
 
 const wiz = buildCharacter({ ...base, classId: 'wizard', speciesId: 'elf', backgroundId: 'sage', base: suggestedScores(CLASSES.find((c) => c.id === 'wizard')!), skills: ['investigation', 'insight'] })
@@ -84,7 +86,7 @@ check('a fighter has no spells', !buildCharacter(base).spellList)
 const archer = buildCharacter({ ...base, options: { fightingStyle: 'Archery' }, kit: 'archer' })
 check('an archer fighter: leather armor, +2 to hit with the longbow, no Defense', archer.ac.value === 11 + 2 && archer.features.actions[0].text.includes('+6 to hit') && archer.features.traits.some((f) => f.name === 'Fighting Style: Archery'), archer.features.actions[0].text)
 const duelist = buildCharacter({ ...base, options: { fightingStyle: 'Dueling' } })
-check('Dueling adds 2 to one-handed melee damage, not to the crossbow', duelist.features.actions[0].text.includes('1d8+4') && duelist.features.actions[1].text.includes('1d8+2'), duelist.features.actions.map((a) => a.text).join(' | '))
+check('Dueling adds 2 to one-handed melee damage, not to the crossbow', duelist.features.actions[0].text.includes('(1d8 + 4)') && duelist.features.actions[1].text.includes('(1d8 + 2)') && duelist.features.actions[0].attack?.toDamage === 2, duelist.features.actions.map((a) => a.text).join(' | '))
 check('Defense needs armor: a fighter with gold has none', buildCharacter({ ...base, kit: 'gold' }).ac.value === 10 + 2 && !buildCharacter({ ...base, kit: 'gold' }).ac.note.includes('Defense'))
 const goldFighter = buildCharacter({ ...base, kit: 'gold' })
 check('gold instead of a kit: no gear, the class gold and an unarmed strike', !goldFighter.inventory!.length && goldFighter.currency!.gp === startingGold(base) && goldFighter.features.actions[0].name === 'Unarmed strike', JSON.stringify(goldFighter.currency))
@@ -98,6 +100,9 @@ check('a 2024 warlock picks no subclass at level 1', !levelOnePicks({ ...warlock
 const wl = buildCharacter({ ...warlock, options: { subclass: 'The Great Old One' } })
 check('a patron typed by name goes on the class', wl.classes?.[0]?.subclass === 'The Great Old One')
 check('a 2014 tiefling knows Thaumaturgy, which does not count as a warlock cantrip', (wl.spellList ?? []).some((s) => s.name === 'Thaumaturgy' && s.always))
+check('a warlock has one Pact Magic slot apart from other slots', wl.spellcasting?.pact?.level === 1 && wl.spellcasting.pact.total === 1 && !wl.spellcasting.slots.length)
+const draco = buildCharacter({ ...warlock, classId: 'sorcerer', options: { subclass: 'Draconic Bloodline' }, skills: ['deception', 'intimidation'] })
+check('a draconic sorcerer has a hit point more and armor class 13 + Dexterity', draco.hp.max === 6 + Math.floor((draco.abilities.con - 10) / 2) + 1 && draco.ac.value === 13 + Math.floor((draco.abilities.dex - 10) / 2), `${draco.hp.max} ${draco.ac.value}`)
 
 const dragon: Choices = { ...base, speciesId: 'dragonborn', options: { ancestry: 'Silver' } }
 const db = buildCharacter(dragon)
@@ -119,6 +124,7 @@ check('languages are not in the tools line any more', !buildCharacter({ ...base,
 const human24: Choices = { ...modern, speciesId: 'human', backgroundId: 'farmer', bonus: { spread: true }, options: { originFeat: 'Alert' }, extraSkills: ['stealth'], languages: ['Elvish', 'Orc'] }
 const h24 = buildCharacter(human24)
 check('a 2024 human farmer with Alert: Tough adds 2 hit points, Alert the proficiency bonus to initiative', h24.hp.max === 10 + Math.floor((finalScores(human24).con - 10) / 2) + 2 && initiativeBonus(h24) === Math.floor((h24.abilities.dex - 10) / 2) + 2, `${h24.hp.max} ${initiativeBonus(h24)}`)
+check('Tough is kept for later levels', h24.hp.perLevel === 2)
 check('both feats are on the sheet with what they do', h24.features.traits.some((f) => f.name === 'Tough (feat)' && f.text.includes('2')) && h24.features.traits.some((f) => f.name === 'Alert (feat)'))
 check('the Skilled feat gives three skills of your own', extraSkillCount({ ...human24, options: { originFeat: 'Skilled' } }) === 4)
 check('a 2024 human is asked for their Versatile feat', problems({ ...human24, options: {} }).some((p) => p.includes('origin feat')))

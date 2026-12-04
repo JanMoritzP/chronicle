@@ -73,13 +73,18 @@ export function shortRest(sheet: Sheet, spend: number, rng: Rng): { sheet: Sheet
   }
   let features = 0
   for (const group of Object.values(next.features)) for (const f of group) if (f.usage?.type === 'rest' && (f.used ?? 0) > 0) { f.used = 0; features++ }
+  // a warlock's Pact Magic slots come back on a short rest
+  const pact = next.spellcasting?.pact
+  const pactBack = pact?.used ?? 0
+  if (pact) pact.used = 0
   const lines = [`takes a short rest`]
   if (spent) lines.push(`spends ${spent} hit ${spent === 1 ? 'die' : 'dice'} and heals ${healed}`)
+  if (pactBack) lines.push(`${pactBack} Pact Magic ${pactBack === 1 ? 'slot is' : 'slots are'} back`)
   if (features) lines.push(`${features} ${features === 1 ? 'feature is' : 'features are'} ready again`)
   return { sheet: next, healed, spent, lines }
 }
 
-/** A long rest: full hit points, all spell slots and uses back, half the hit dice (at least one), death saves cleared. */
+/** A long rest: full hit points, all spell slots and uses back, half the hit dice (at least one; all of them by the 2024 rules), death saves cleared. */
 export function longRest(sheet: Sheet): { sheet: Sheet; lines: string[] } {
   const next = structuredClone(sheet)
   next.hp.current = next.hp.max
@@ -87,8 +92,10 @@ export function longRest(sheet: Sheet): { sheet: Sheet; lines: string[] } {
   if (next.deathSaves) next.deathSaves = { ok: 0, fail: 0 }
   let slots = 0
   if (next.spellcasting) for (const s of next.spellcasting.slots) { slots += s.used; s.used = 0 }
+  if (next.spellcasting?.pact) { slots += next.spellcasting.pact.used; next.spellcasting.pact.used = 0 }
   const dice = next.hitDice ?? []
-  let back = Math.max(1, Math.floor(dice.reduce((n, d) => n + d.total, 0) / 2))
+  const all = dice.reduce((n, d) => n + d.total, 0)
+  let back = next.ruleset === '5e-2024' ? all : Math.max(1, Math.floor(all / 2))
   const regained = dice.length ? back : 0
   for (const d of [...dice].sort((a, b) => b.sides - a.sides)) { const give = Math.min(back, d.used); d.used -= give; back -= give }
   let features = 0
@@ -108,7 +115,10 @@ export function saveBonusOf(sheet: Sheet | undefined, ability: 'str' | 'dex' | '
   if (!sheet) return 0
   const own = sheet.saves[ability]
   if (own != null) return own
-  return modOf(sheet.abilities[ability]) + (sheet.kind === 'character' && sheet.profs?.saves.includes(ability) ? proficiencyOf(sheet) : 0)
+  if (sheet.kind !== 'character') return modOf(sheet.abilities[ability])
+  // what equipped items add to every save (a cloak of protection), as on the sheet
+  const items = (sheet.inventory ?? []).filter((i) => i.equipped).reduce((n, i) => n + (i.saveBonus ?? 0), 0)
+  return modOf(sheet.abilities[ability]) + (sheet.profs?.saves.includes(ability) ? proficiencyOf(sheet) : 0) + items
 }
 
 // ---------- opportunity attacks ----------

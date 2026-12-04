@@ -158,7 +158,9 @@ export function LevelUpPanel({ sheet, set, onClose }: { sheet: Sheet; set: (patc
     const textOf = (f: Offered) => (f.detail && !/^\d+$/.test(f.detail) ? `${name} level ${newLevel}: ${f.detail}.\n${f.text}` : f.text)
     let traits = (result.patch['features.traits'] as Feature[] | undefined) ?? sheet.features.traits
     for (const f of offered.filter((x) => picked.has(x.name))) {
-      traits = have.has(key(f.name)) ? traits.map((t) => (key(t.name) === key(f.name) ? { ...t, text: textOf(f) } : t)) : [...traits, { name: f.name, text: textOf(f) }]
+      // one the sheet has, or that this level just added with its uses counted (Action Surge), gets the class's text and keeps its count
+      const i = traits.findIndex((t) => key(t.name) === key(f.name))
+      traits = i >= 0 ? traits.map((t, j) => (j === i ? { ...t, text: textOf(f) } : t)) : [...traits, { name: f.name, text: textOf(f) }]
     }
     set({ ...result.patch, ...(traits !== sheet.features.traits ? { 'features.traits': traits } : {}) })
     onClose()

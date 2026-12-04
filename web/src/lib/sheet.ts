@@ -16,10 +16,13 @@ export type FeatureGroup = (typeof FEATURE_GROUPS)[number]
 export type Usage =
   | { type: 'recharge'; min: number }
   | { type: 'perDay'; times: number }
-  | { type: 'rest' }
+  /** back after a short or a long rest; `times` when it can be used more than once (ki, Action Surge) */
+  | { type: 'rest'; times?: number }
 
-/** How many of a feature's uses are spent (a per-day or after-a-rest feature). Kept on the feature itself. */
-export const usesLeft = (f: { usage?: Usage; used?: number }) => (f.usage?.type === 'perDay' ? Math.max(0, f.usage.times - (f.used ?? 0)) : null)
+/** How many times a feature can be used between rests, or null when it is not counted. */
+export const usesOf = (f: { usage?: Usage }) => (f.usage?.type === 'perDay' ? f.usage.times : f.usage?.type === 'rest' && f.usage.times ? f.usage.times : null)
+/** How many of a feature's uses are left (a per-day or after-a-rest feature). The spent ones are kept on the feature itself. */
+export const usesLeft = (f: { usage?: Usage; used?: number }) => { const n = usesOf(f); return n == null ? null : Math.max(0, n - (f.used ?? 0)) }
 
 export type ActionCost = 'one' | 'two' | 'three' | 'reaction' | 'free'
 /** What only a Pathfinder 2e creature has. Ability scores do not exist there: `mods` holds the modifiers themselves. */
@@ -67,6 +70,25 @@ export interface Feature {
   usage?: Usage
   /** legendary actions: how many of the creature's actions this one spends */
   cost?: number
+  /** a character's weapon attack: its text is worked out again from these whenever the sheet changes (derived.ts) */
+  attack?: AttackData
+}
+
+/** A weapon attack of a character, kept as numbers so its text follows the proficiency bonus, the scores and the weapon's bonus. */
+export interface AttackData {
+  /** what it attacks with: Strength, Dexterity, the better of the two (finesse), or the spellcasting ability */
+  ability: 'str' | 'dex' | 'finesse' | 'spell'
+  /** the damage dice ("1d8"), or a flat number for an unarmed strike */
+  damage: string
+  /** the damage type first, then the properties: "slashing, versatile (1d10)" */
+  note?: string
+  /** a magic weapon's bonus, to hit and to damage */
+  magic?: number
+  /** more to hit (the Archery style) and more damage (Dueling) */
+  toHit?: number
+  toDamage?: number
+  /** false when the character is not proficient with the weapon */
+  prof?: boolean
 }
 
 export interface ClassLevel { name: string; level: number; subclass?: string }
@@ -102,7 +124,13 @@ export interface CharacterPart {
   profs?: { saves: Ability[]; skills: Record<string, Proficiency>; tools?: string }
   hitDice?: HitDice[]
   deathSaves?: { ok: number; fail: number }
-  spellcasting?: { ability: Ability | ''; /** index 0 is level 1 */ slots: { total: number; used: number }[] }
+  spellcasting?: {
+    ability: Ability | ''
+    /** index 0 is level 1 */
+    slots: { total: number; used: number }[]
+    /** a warlock's Pact Magic slots, all of one level, back after a short rest; kept apart from the other slots */
+    pact?: { level: number; total: number; used: number }
+  }
   spells?: string
   /** the spells the character knows or has prepared; `spells` stays for notes and spells not in the list */
   spellList?: SpellEntry[]
@@ -123,7 +151,13 @@ export interface Sheet extends CharacterPart {
   alignment: string
   abilities: Record<Ability, number>
   ac: { value: number; note: string }
-  hp: { max: number; formula: string; /** characters keep their current and temporary hit points on the sheet */ current?: number; temp?: number }
+  hp: {
+    max: number; formula: string
+    /** characters keep their current and temporary hit points on the sheet */
+    current?: number; temp?: number
+    /** a character's extra hit points for every level (a dwarf's 1, the Tough feat's 2), added again on each level up */
+    perLevel?: number
+  }
   speed: Partial<Record<SpeedMode, number>> & { hover?: boolean }
   /** total bonuses, as printed; a missing entry means "just the ability modifier" */
   saves: Partial<Record<Ability, number>>
@@ -211,16 +245,25 @@ export function skillBonus(s: Sheet, skill: string): number {
 export const itemBonus = (s: Sheet, key: 'saveBonus' | 'spellBonus') => (s.inventory ?? []).filter((i) => i.equipped).reduce((n, i) => n + (i[key] ?? 0), 0)
 export const saveBonus = (s: Sheet, a: Ability) => isCharacter(s) ? abilityMod(s.abilities[a]) + (s.profs?.saves.includes(a) ? proficiency(s) : 0) + itemBonus(s, 'saveBonus') : s.saves[a] ?? abilityMod(s.abilities[a])
 
+/** Armor class with what equipped items add (a +1 shield, a ring of protection); a creature's is as written. */
+export const armorClass = (s: Sheet) => s.ac.value + (isCharacter(s) ? (s.inventory ?? []).filter((i) => i.equipped).reduce((n, i) => n + (i.acBonus ?? 0), 0) : 0)
+
 export const spellAbilityMod = (s: Sheet) => s.spellcasting?.ability ? abilityMod(s.abilities[s.spellcasting.ability]) : null
 export const spellDC = (s: Sheet) => { const m = spellAbilityMod(s); return m == null ? null : 8 + proficiency(s) + m + itemBonus(s, 'spellBonus') }
 export const spellAttack = (s: Sheet) => { const m = spellAbilityMod(s); return m == null ? null : proficiency(s) + m + itemBonus(s, 'spellBonus') }
 
-/** The fields a long rest changes: full hit points, no temporary ones, every slot back, half the hit dice back (at least one), death saves cleared. */
+/**
+ * The fields a long rest changes: full hit points, no temporary ones, every slot back, the uses of features back, death saves cleared,
+ * and hit dice: half of them (at least one) by the 2014 rules, all of them by the 2024 rules.
+ */
 export function longRestPatch(s: Sheet): Record<string, unknown> {
   const patch: Record<string, unknown> = { 'hp.current': s.hp.max, 'hp.temp': 0, deathSaves: { ok: 0, fail: 0 } }
   if (s.spellcasting) patch['spellcasting.slots'] = s.spellcasting.slots.map((x) => ({ ...x, used: 0 }))
+  if (s.spellcasting?.pact) patch['spellcasting.pact'] = { ...s.spellcasting.pact, used: 0 }
+  for (const g of FEATURE_GROUPS) if (s.features[g]?.some((f) => f.used)) patch[`features.${g}`] = s.features[g].map((f) => (f.used ? { ...f, used: 0 } : f))
   if (s.hitDice?.length) {
-    let back = Math.max(1, Math.floor((s.hitDice.reduce((n, d) => n + d.total, 0)) / 2))
+    const all = s.hitDice.reduce((n, d) => n + d.total, 0)
+    let back = s.ruleset === '5e-2024' ? all : Math.max(1, Math.floor(all / 2))
     patch.hitDice = s.hitDice.map((d) => { const give = Math.min(d.used, back); back -= give; return { ...d, used: d.used - give } })
   }
   return patch

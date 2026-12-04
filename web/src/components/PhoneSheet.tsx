@@ -5,7 +5,7 @@ import { rollLocal, type LocalRoll } from '../lib/dice'
 import { useRules } from '../lib/pack'
 import {
   ABILITIES, FEATURE_GROUPS, SKILLS, abilityMod, characterLevel, initiativeBonus, longRestPatch, passivePerception, proficiency, rollsIn, saveBonus, signed,
-  skillBonus, speedText, spellAttack, spellDC, usesLeft, type Ability, type Feature, type FeatureGroup, type Sheet,
+  skillBonus, speedText, spellAttack, spellDC, usesLeft, usesOf, armorClass, type Ability, type Feature, type FeatureGroup, type Sheet,
 } from '../lib/sheet'
 
 // A character sheet made for a phone: the numbers that matter in play at the top, the rest behind five tabs, and every
@@ -47,6 +47,7 @@ export function PhoneSheet({ sheet, name, portrait, set, roll, onHp, onFullSheet
   const temp = sheet.hp.temp ?? 0
   const ratio = sheet.hp.max ? Math.max(0, Math.min(1, cur / sheet.hp.max)) : 0
   const slots = sheet.spellcasting?.slots ?? []
+  const pact = sheet.spellcasting?.pact
   const spells = sheet.spellList ?? []
   const items = sheet.inventory ?? []
 
@@ -93,7 +94,7 @@ export function PhoneSheet({ sheet, name, portrait, set, roll, onHp, onFullSheet
           {can && <div className="ps-hp-btns"><button className="btn" onClick={() => void askHp(1)}>Damage</button><button className="btn" onClick={() => void askHp(-1)}>Heal</button></div>}
         </div>
         <div className="ps-stats">
-          <span className="ps-stat"><Shield size={13} /><b>{sheet.ac.value}</b><small>AC</small></span>
+          <span className="ps-stat"><Shield size={13} /><b>{armorClass(sheet)}</b><small>AC</small></span>
           <button className="ps-stat" aria-label={`Roll initiative ${signed(initiativeBonus(sheet))}`} onClick={() => check(initiativeBonus(sheet), 'Initiative')}><Zap size={13} /><b>{signed(initiativeBonus(sheet))}</b><small>Initiative</small></button>
           <span className="ps-stat"><b>{speedText(sheet)}</b><small>Speed</small></span>
           <span className="ps-stat"><b>{signed(proficiency(sheet))}</b><small>Proficiency</small></span>
@@ -167,7 +168,7 @@ export function PhoneSheet({ sheet, name, portrait, set, roll, onHp, onFullSheet
                 <button className="ps-stat" onClick={() => check(spellAttack(sheet)!, 'Spell attack')}><b>{signed(spellAttack(sheet)!)}</b><small>Spell attack</small></button>
               </div>
             )}
-            {slots.some((s) => s.total > 0) && (
+            {(slots.some((s) => s.total > 0) || pact) && (
               <div className="ps-slots" role="group" aria-label="Spell slots">
                 {slots.map((sl, i) => sl.total > 0 && (
                   <div key={i} className="ps-slot"><small>Level {i + 1}</small>
@@ -177,6 +178,14 @@ export function PhoneSheet({ sheet, name, portrait, set, roll, onHp, onFullSheet
                     ))}</span>
                   </div>
                 ))}
+                {pact && (
+                  <div className="ps-slot"><small>Pact, level {pact.level}</small>
+                    <span>{Array.from({ length: pact.total }, (_, j) => (
+                      <button key={j} className={`tt-pip${j < pact.total - pact.used ? ' on' : ''}`} disabled={!set} aria-label={`Pact slot ${j + 1}, ${j < pact.total - pact.used ? 'ready' : 'spent'}`}
+                        onClick={() => set?.({ 'spellcasting.pact': { ...pact, used: j < pact.total - pact.used ? Math.min(pact.total, pact.used + 1) : Math.max(0, pact.used - 1) } })} />
+                    ))}</span>
+                  </div>
+                )}
               </div>
             )}
             {spells.length > 0 ? [...new Set(spells.map((s) => s.level))].sort((a, b) => a - b).map((lv) => (
@@ -187,9 +196,13 @@ export function PhoneSheet({ sheet, name, portrait, set, roll, onHp, onFullSheet
                     <li key={i} className="ps-row static">
                       <span className="grow">{s.name}</span>
                       {lv > 0 && (s.always ? <small className="muted">always</small> : s.prepared ? <small className="ps-tag">prepared</small> : null)}
-                      {lv > 0 && set && (slots[lv - 1]?.total ?? 0) > 0 && (
-                        <button className="btn sm" disabled={(slots[lv - 1].total - slots[lv - 1].used) <= 0} aria-label={`Cast ${s.name}`}
-                          onClick={() => set({ 'spellcasting.slots': slots.map((x, k) => (k === lv - 1 ? { ...x, used: Math.min(x.total, x.used + 1) } : x)) })}>Cast</button>
+                      {lv > 0 && set && ((slots[lv - 1]?.total ?? 0) > 0 || (pact && pact.level >= lv)) && ((() => {
+                        // a slot of the spell's level, else a Pact Magic slot (they are all of the pact's level)
+                        const own = slots[lv - 1] && slots[lv - 1].total - slots[lv - 1].used > 0
+                        const usePact = !own && !!pact && pact.level >= lv && pact.total - pact.used > 0
+                        return <button className="btn sm" disabled={!own && !usePact} aria-label={`Cast ${s.name}`}
+                          onClick={() => set(usePact ? { 'spellcasting.pact': { ...pact!, used: pact!.used + 1 } } : { 'spellcasting.slots': slots.map((x, k) => (k === lv - 1 ? { ...x, used: Math.min(x.total, x.used + 1) } : x)) })}>Cast</button>
+                      })()
                       )}
                     </li>
                   ))}
@@ -287,7 +300,7 @@ function FeatureRow({ f, canUse, onUse, check, doRoll }: { f: Feature; canUse: b
       <summary>
         <b className="grow">{f.name}</b>
         {f.usage?.type === 'recharge' && <small className="muted">Recharge {f.usage.min}{f.usage.min < 6 ? '-6' : ''}</small>}
-        {left != null && <small className="muted">{left}/{f.usage?.type === 'perDay' ? f.usage.times : ''} left</small>}
+        {left != null && <small className="muted">{left}/{usesOf(f)} left</small>}
       </summary>
       <div className="ps-feature-rolls">
         {r.attack != null && <button className="btn" onClick={(e) => { e.preventDefault(); check(r.attack!, `${f.name}, attack`) }}>To hit {signed(r.attack)}</button>}

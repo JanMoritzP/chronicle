@@ -1,6 +1,7 @@
-import { ABILITIES, abilityMod, emptyCharacter, type Ability, type Feature, type InventoryItem, type Proficiency, type Sheet, type SpellEntry } from './sheet'
+import { ABILITIES, abilityMod, emptyCharacter, type Ability, type AttackData, type Feature, type InventoryItem, type Proficiency, type Sheet, type SpellEntry } from './sheet'
 import { spellsFromText } from './spells'
-import { allSlots, SUBCLASSES, subclassLevel } from './levelup'
+import { pactSlots, slotsFor, SUBCLASSES, subclassLevel, withResources } from './levelup'
+import { attackText } from './derived'
 
 // Making a new 5e character step by step: class, species, background, ability scores, skills, equipment. The rules are the
 // System Reference Document's (5.1 for the 2014 rules, 5.2 for 2024), kept short: names, numbers and one line per feature,
@@ -529,7 +530,9 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset))
   const feats = originFeats(c, cat)
   const hasFeat = (n: string) => feats.some((f) => featName(f) === n)
   const tough = (species.hpPerLevel ?? 0) + (hasFeat('Tough') ? 2 : 0)
-  const hp = Math.max(1, cls.die + mods.con + tough)
+  // a draconic sorcerer's Draconic Resilience: a hit point for every sorcerer level, and 13 + Dexterity without armor
+  const draconic = /sorcerer/i.test(cls.name) && /draconic/i.test(picked('subclass'))
+  const hp = Math.max(1, cls.die + mods.con) + tough + (draconic ? 1 : 0)
   const skills: Record<string, Proficiency> = {}
   for (const s of [...grantedSkills(c, cat), ...c.skills, ...(c.extraSkills ?? [])]) skills[s] = 'p'
   for (const s of c.expertise ?? []) if (skills[s]) skills[s] = 'e'
@@ -538,18 +541,18 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset))
   const gold = c.kit === 'gold'
   const kitDef = gold ? undefined : kitsOf(cls).find((k) => k.id === (c.kit || 'kit')) ?? kitsOf(cls)[0]
   const unarmoredAc = /unarmored/i.test(cls.ac(mods).note) ? cls.ac(mods) : unarmored(mods)
-  const ac0 = kitDef ? kitDef.ac(mods) : unarmoredAc
+  const ac1 = kitDef ? kitDef.ac(mods) : unarmoredAc
+  const ac0 = draconic && /no armor/i.test(ac1.note) ? { value: 13 + mods.dex, note: 'Draconic Resilience' } : ac1
   const armored = !/no armor|unarmored/i.test(ac0.note)
   const weapons = kitDef ? kitDef.attacks : cls.attacks.filter((w) => /unarmed/i.test(w.name)).concat(cls.attacks.some((w) => /unarmed/i.test(w.name)) ? [] : [{ name: 'Unarmed strike', ability: 'str', damage: '1', note: 'bludgeoning' }])
   const style = picked('fightingStyle')
   const defense = style === 'Defense' && armored
+  // the attacks keep their numbers, so their text follows the proficiency bonus and the scores later (derived.ts)
   const attacks: Feature[] = weapons.map((w) => {
-    const m = attackBonus(w.ability, mods)
     const ranged = /\brange\b/.test(w.note ?? '') && w.ability === 'dex'
-    const hit = m + pb + (style === 'Archery' && ranged ? 2 : 0)
     const dueling = style === 'Dueling' && !ranged && !/two-handed|thrown/.test(w.note ?? '') && !/unarmed/i.test(w.name)
-    const dmg = m + (dueling ? 2 : 0)
-    return { name: w.name, text: `Weapon attack: ${sign(hit)} to hit. Hit: ${w.damage}${dmg ? sign(dmg) : ''} damage${w.note ? ` (${w.note})` : ''}.` }
+    const attack: AttackData = { ability: w.ability, damage: w.damage, ...(w.note ? { note: w.note } : {}), ...(style === 'Archery' && ranged ? { toHit: 2 } : {}), ...(dueling ? { toDamage: 2 } : {}) }
+    return { name: w.name, text: '', attack }
   })
 
   // what the level 1 picks add: a style, an ancestry, a lineage and its cantrip, a resistance
@@ -573,7 +576,9 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset))
     ...feats.map((f) => ({ name: `${f} (feat)`, text: ORIGIN_FEATS[featName(f)] ?? `Origin feat from the ${bg.name.toLowerCase()} background.` })),
   ]
   const kit: InventoryItem[] = (kitDef?.kit ?? []).map((k) => ({ name: k.name, qty: k.qty ?? 1, equipped: !!k.equipped, note: k.note ?? '', ...(k.weight ? { weight: k.weight } : {}) }))
-  const slots = allSlots([{ name: cls.name, level: 1 }], c.ruleset, { [cls.name.trim().toLowerCase()]: { die: cls.die, caster: cls.caster ?? null } }) ?? []
+  const infos = { [cls.name.trim().toLowerCase()]: { die: cls.die, caster: cls.caster ?? null } }
+  const slots = slotsFor([{ name: cls.name, level: 1 }], c.ruleset, infos) ?? []
+  const pact = cls.caster === 'pact' || /^warlock$/i.test(cls.name.trim()) ? pactSlots(1) : null
 
   // spells: the chosen ones (or the class's suggestions), and the cantrips the species gives, which do not count against the class's
   const sp = spellPicks(c, cat)
@@ -592,7 +597,7 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset))
   const tools = withoutOpen(bg.tools)
   const subclass = picked('subclass')
   const base = emptyCharacter(c.ruleset)
-  return {
+  const sheet: Sheet = {
     ...base,
     name: c.name.trim(),
     player: c.player?.trim() || undefined,
@@ -603,7 +608,7 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset))
     type: 'humanoid',
     abilities: scores,
     ac: { value: ac0.value + (defense ? 1 : 0), note: defense ? `${ac0.note}, Defense` : ac0.note },
-    hp: { max: hp, formula: '', current: hp, temp: 0 },
+    hp: { max: hp, formula: '', current: hp, temp: 0, ...(tough ? { perLevel: tough } : {}) },
     speed: { walk: lineage?.speed ?? species.speed },
     senses: (lineage?.darkvision ?? species.darkvision) ? { darkvision: lineage?.darkvision ?? species.darkvision } : {},
     ...(hasFeat('Alert') ? { initiative: mods.dex + pb } : {}),
@@ -612,11 +617,13 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset))
     classes: [{ name: cls.name, level: 1, ...(subclass ? { subclass } : {}) }],
     hitDice: [{ sides: cls.die, total: 1, used: 0 }],
     profs: { saves: [...cls.saves], skills, tools },
-    spellcasting: { ability: spellAbility, slots: slots.map((n) => ({ total: n, used: 0 })) },
+    spellcasting: { ability: spellAbility, slots: slots.map((n) => ({ total: n, used: 0 })), ...(pact ? { pact: { level: pact.slotLevel, total: pact.count, used: 0 } } : {}) },
     spells: chosen.spells,
     ...(spellList.length ? { spellList } : {}),
     inventory: kit,
     currency: { cp: 0, sp: 0, ep: 0, gp: gold ? startingGold(c) : c.ruleset === '5e-2024' ? 50 : 10, pp: 0 },
-    features: { ...base.features, actions: attacks, traits },
+    features: { ...base.features, actions: attacks, traits: withResources(traits, [{ name: cls.name, level: 1 }], scores, c.ruleset) },
   }
+  sheet.features.actions = attacks.map((f) => ({ ...f, text: attackText(sheet, f.attack!) }))
+  return sheet
 }

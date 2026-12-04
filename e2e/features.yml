@@ -517,6 +517,12 @@ areas:
       - id: sheet.builder-picks
         name: "The builder asks for the level 1 picks (subclass, fighting style, ancestry or lineage, Origin feat, languages, extra skills and expertise), spells from the class list, and a kit or gold"
         files: [web/src/components/CharacterBuilder.tsx, web/src/lib/builder.ts]
+      - id: sheet.level-numbers
+        name: "A character's numbers follow its level: attacks worked out from the sheet, counted uses of class features, hit points for every level, armor class with what equipped items add"
+        files: [web/src/lib/derived.ts, web/src/lib/levelup.ts, web/src/components/CharacterSheet.tsx]
+      - id: sheet.pact-slots
+        name: "Pact Magic slots kept apart from other spell slots and back after a short rest"
+        files: [web/src/lib/levelup.ts, server/src/rules5e.ts, web/src/components/CharacterSheet.tsx]
       - id: sheet.builder-library
         name: "The builder offers Open5e classes, species and backgrounds it does not have, and every homebrew one, with or without rules"
         files: [web/src/lib/open5eRules.ts, web/src/lib/homebrew.ts, web/src/components/CharacterBuilder.tsx]

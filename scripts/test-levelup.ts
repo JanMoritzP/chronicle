@@ -1,4 +1,5 @@
-import { columnLines, columnsOf, multiclassNeed, open5eColumns, givesAsi, givesEpicBoon, subclassLevel, needsSubclass, allSlots, pactSlots, attunedCount, capacityOf, carriedWeight, classFeaturesAt, hitDieOf, levelUp, loadOf, slotsFor } from '../web/src/lib/levelup'
+import { columnLines, columnsOf, multiclassNeed, open5eColumns, givesAsi, givesEpicBoon, subclassLevel, needsSubclass, allSlots, pactSlots, attunedCount, capacityOf, carriedWeight, classFeaturesAt, hitDieOf, levelUp, loadOf, slotsFor, withResources } from '../web/src/lib/levelup'
+import { spellRules } from '../web/src/lib/spells'
 import { lightItems, lightOf } from '../web/src/lib/lightitems'
 import { emptyCharacter, patchSheetLocal } from '../web/src/lib/sheet'
 
@@ -120,8 +121,9 @@ const fEnd = fighter[19]?.sheet
 check('fighter: reaches level 20 with no refusal', fighter.length === 20 && fEnd.classes.length === 1 && fEnd.classes[0].level === 20, fighter.at(-1)!.lines[0])
 check('fighter: the first level gives the whole d10 and replaces the empty class row of a new sheet', fighter[0].sheet.hp.max === 12 && fighter[0].sheet.classes.length === 1 && has(fighter[0].lines, 'the whole d10'))
 check('fighter: 20 d10 hit dice', fEnd.hitDice.length === 1 && fEnd.hitDice[0].sides === 10 && fEnd.hitDice[0].total === 20)
-// with Constitution raised for every earlier level: d10 + 19 x 6 + 20 x the final modifier (+5)
-check('fighter: hit points at 20 are 10 + 19 x 6 + 20 x 5', fEnd.hp.max === 224 && fEnd.hp.current === 224, String(fEnd.hp.max))
+// with Constitution raised for every earlier level: d10 + 19 x 6 + 20 x the final modifier (+5), and Tough at 14: 2 x 14, then 2 a level for six more
+check('fighter: hit points at 20 are 10 + 19 x 6 + 20 x 5 + 40 for Tough', fEnd.hp.max === 264 && fEnd.hp.current === 264 && fEnd.hp.perLevel === 2, String(fEnd.hp.max))
+check('fighter: Action Surge twice from 17, Indomitable three times, all counted', fEnd.features.traits.find((f: any) => f.name === 'Action Surge')?.usage?.times === 2 && fEnd.features.traits.find((f: any) => f.name === 'Indomitable')?.usage?.times === 3)
 check('fighter: improvements at 4, 6, 8, 12, 14, 16 and 19 only', fighter.filter((st) => has(st.lines, 'STR ') || has(st.lines, 'CON ') || has(st.lines, 'Feat:')).map((st) => st.level).join() === '4,6,8,12,14,16,19')
 check('fighter: scores end at Strength 20 and Constitution 20, with the feat', fEnd.abilities.str === 20 && fEnd.abilities.con === 20 && fEnd.features.traits.some((t: any) => t.name === 'Tough'))
 check('fighter: the subclass is asked at 3 and kept, no warnings', has(fighter[2].lines, 'Subclass: Champion') && fEnd.classes[0].subclass === 'Champion' && fighter.every((st) => st.warnings.length === 0), JSON.stringify(fighter.map((st) => st.warnings)))
@@ -154,7 +156,12 @@ check('rogue: improvements include level 10', rogue.filter((st) => has(st.lines,
 const barb = career('Barbarian', { str: 15 }, { 3: { subclass: 'Path of the Berserker' } })
 check('barbarian: rages and rage damage', has(barb[2].lines, 'Rages: 2 to 3') && has(barb[8].lines, 'Rage damage: +2 to +3') && has(barb[19].lines, 'Rages: 6 to unlimited'))
 const lock = career('Warlock', { cha: 15 }, { 1: { subclass: 'The Fiend' } })
-check('warlock: invocations from 2, pact magic up to 4 slots of level 5', has(lock[1].lines, 'Eldritch Invocations known: 2') && has(lock[16].lines, 'Pact Magic: 4 slots of level 5') && slotsOf(lock[19].sheet) === '0,0,0,0,4')
+check('warlock: invocations from 2, pact magic up to 4 slots of level 5, kept apart from other slots', has(lock[1].lines, 'Eldritch Invocations known: 2') && has(lock[16].lines, 'Pact Magic: 4 slots of level 5') && slotsOf(lock[19].sheet) === '' && JSON.stringify(lock[19].sheet.spellcasting.pact) === '{"level":5,"total":4,"used":0}')
+check('warlock: Mystic Arcanum of levels 6 to 9 at 11, 13, 15 and 17, once per long rest', [6, 7, 8, 9].every((n) => lock[19].sheet.features.traits.some((f: any) => f.name === `Mystic Arcanum (level ${n})` && f.usage?.type === 'perDay' && f.usage.times === 1)) && has(lock[10].lines, 'Mystic Arcanum'))
+// an older sheet had the pact slots among its slots: a level up puts them apart
+const oldLock = levelUp(ch({ classes: [{ name: 'Warlock', level: 2 }], spellcasting: { ability: 'cha', slots: [{ total: 2, used: 1 }] } }) as any, 'Warlock') as any
+check('warlock: an older sheet gets its pact slots apart on the next level up', JSON.stringify(oldLock.patch['spellcasting.slots']) === '[]' && oldLock.patch['spellcasting.pact'].level === 2)
+check('barbarian: rages are counted per long rest, and unlimited at 20 by the 2014 rules', barb[0].sheet.features.traits.find((f: any) => f.name === 'Rage')?.usage?.times === 2 && !barb[19].sheet.features.traits.find((f: any) => f.name === 'Rage')?.usage)
 check('warlock: pact magic is only listed when it changes', !has(lock[3].lines, 'Pact Magic') && has(lock[2].lines, 'Pact Magic: 2 slots of level 2'))
 check('warlock: spells known with a swap after the first level', has(lock[1].lines, 'Spells known: 2 to 3 (learn 1 more)') && has(lock[1].lines, 'swap one spell') && !has(lock[0].lines, 'swap'))
 const ek = career('Fighter', { str: 15, int: 13 }, { 3: { subclass: 'Eldritch Knight' } })
@@ -183,8 +190,31 @@ const o5 = open5eColumns({ features: [
   { feature_type: 'CLASS_TABLE_DATA', name: 'Odd', data_for_class_table: [{ level: 4, column_value: '2' }, { level: 4, column_value: '3' }] },
 ] })
 check('open5e columns leave out slots and levels listed twice', o5.map((c) => c.name).join() === 'Focus Points,Odd' && o5[1].at(4) === null && columnLines(o5, 2, 3).join() === 'Focus Points: 2 to 3')
-check('2024 sheets use the columns the class brings, 2014 sheets the book', columnsOf('Monk', '', '5e-2024', o5) === o5 && columnsOf('Monk', '', '5e', o5) !== o5 && columnsOf('Marshal', '', '5e', o5) === o5)
+check('the classes of the rules use their own tables in both editions, other classes what they bring', columnsOf('Monk', '', '5e-2024', o5) !== o5 && columnsOf('Monk', '', '5e', o5) !== o5 && columnsOf('Marshal', '', '5e', o5) === o5 && columnsOf('Marshal', '', '5e-2024', o5) === o5)
 const m24 = career('Wizard', { int: 15, con: 14 }, { 3: { subclass: 'Evoker' } }, '5e-2024')
 check('2024: a wizard to 20 chooses the subclass at 3 and gets an Epic Boon at 19', m24.length === 20 && has(m24[2].lines, 'Subclass: Evoker') && has(m24[18].lines, 'Epic Boon') && !has(m24[0].lines, 'Prepare up to'))
+// ---------- the 2024 class tables, hit points for every level, counted uses ----------
+const rogue24 = career('Rogue', { dex: 15 }, { 3: { subclass: 'Thief' } }, '5e-2024')
+check('2024 rogue: Sneak Attack from its own table, without a library', has(rogue24[18].lines, 'Sneak Attack: 9d6 to 10d6'))
+const barb24 = career('Barbarian', { str: 15 }, { 3: { subclass: 'Path of the Berserker' } }, '5e-2024')
+check('2024 barbarian: six rages at 20, counted, and Weapon Mastery grows', has(barb24[16].lines, 'Rages: 5 to 6') && barb24[19].sheet.features.traits.find((f: any) => f.name === 'Rage')?.usage?.times === 6 && has(barb24[3].lines, 'Weapon Mastery: 2 to 3'))
+const monk24 = career('Monk', { dex: 15, wis: 14 }, { 3: { subclass: 'Warrior of the Open Hand' } }, '5e-2024')
+check("2024 monk: focus points equal to the level, back on a short rest", monk24[4].sheet.features.traits.find((f: any) => f.name === "Monk's Focus")?.usage?.type === 'rest' && monk24[4].sheet.features.traits.find((f: any) => f.name === "Monk's Focus")?.usage?.times === 5)
+const cleric24 = career('Cleric', { wis: 15 }, { 3: { subclass: 'Life Domain' } }, '5e-2024')
+const [cr24] = spellRules(cleric24[8].sheet)
+check('2024 cleric: prepares by its own table (level 9: 14) and knows cantrips (4)', cr24.mode === 'prepared' && cr24.spells === 14 && cr24.cantrips === 4, JSON.stringify(cr24))
+const paly = career('Paladin', { str: 15, cha: 14 }, { 3: { subclass: 'Oath of Devotion' } }, '5e-2024')
+check('2024 paladin: Lay on Hands is a pool of five times the level', paly[9].sheet.features.traits.find((f: any) => f.name === 'Lay on Hands')?.usage?.times === 50)
+const dwarf = levelUp(ch({ species: 'Hill dwarf', classes: [{ name: 'Fighter', level: 1 }], hp: { max: 13, formula: '', current: 13 }, abilities: { str: 10, dex: 10, con: 14, int: 10, wis: 10, cha: 10 } }) as any, 'Fighter') as any
+check('a dwarf from before hp.perLevel gets their extra hit point on level up, and keeps it', dwarf.patch['hp.max'] === 13 + 6 + 2 + 1 && dwarf.patch['hp.perLevel'] === 1)
+const dragon = levelUp(ch({ ruleset: '5e-2024', classes: [{ name: 'Sorcerer', level: 2 }], hp: { max: 14, formula: '', current: 14 } }) as any, 'Sorcerer', { subclass: 'Draconic Sorcery' }) as any
+check('a sorcerer who becomes draconic gets a hit point for every sorcerer level, the earlier ones too', dragon.patch['hp.max'] === 14 + 4 + 2 + 3, String(dragon.patch['hp.max']))
+const bard = withResources([], [{ name: 'Bard', level: 5 }], { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 16 }, '5e')
+check('a level 5 bard has Charisma-many inspirations, back on a short rest', bard[0]?.usage?.type === 'rest' && (bard[0].usage as any).times === 3)
+const kept = [{ name: 'Rage (level 1)', text: 'From the class page.', used: 1, usage: { type: 'perDay' as const, times: 2 } }]
+const grown = withResources(kept, [{ name: 'Barbarian', level: 3 }], { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, '5e')
+check('a feature the sheet has keeps its text and spent uses, and gets the new count', grown.length === 1 && grown[0].text === 'From the class page.' && grown[0].used === 1 && (grown[0].usage as any).times === 3)
+check('nothing changes when the counts are right', withResources(grown, [{ name: 'Barbarian', level: 3 }], { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, '5e') === grown)
+
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

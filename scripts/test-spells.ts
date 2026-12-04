@@ -32,7 +32,9 @@ const table = { wizard: [{ name: 'Cantrips', at: (l: number) => (l >= 4 ? '4' : 
 const [w24] = spellRules(ch([{ name: 'Wizard', level: 3 }], {}, '5e-2024'), {}, table)
 check('a 2024 class prepares what its table says', w24.mode === 'prepared' && w24.spells === 6 && w24.cantrips === 3, JSON.stringify(w24))
 const [s24] = spellRules(ch([{ name: 'Sorcerer', level: 3 }], {}, '5e-2024'))
-check('without a table the 2024 counts are unknown, not guessed', s24.spells === null && s24.maxLevel === 2)
+check('a 2024 sorcerer prepares and knows cantrips by the 2024 table', s24.mode === 'prepared' && s24.spells === 6 && s24.cantrips === 4 && s24.maxLevel === 2, JSON.stringify(s24))
+const [x24] = spellRules(ch([{ name: 'Mystic', level: 3 }], {}, '5e-2024'), { mystic: { caster: 'full' } })
+check('without a table a homebrew class\'s 2024 counts are unknown, not guessed', x24.spells === null && x24.maxLevel === 2)
 
 // counting
 const list = [

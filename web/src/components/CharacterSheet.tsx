@@ -3,9 +3,10 @@ import type { SheetSection } from '../lib/systems'
 import { Heart, ImageIcon, Moon, Plus, Shield, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import {
-  ABILITIES, SKILLS, abilityMod, characterLevel, initiativeBonus, longRestPatch, passivePerception, proficiency, saveBonus, signed, skillBonus, spellAttack, spellDC,
-  type Ability, type Feature, type InventoryItem, type Proficiency, type Sheet,
+  ABILITIES, SKILLS, abilityMod, armorClass, characterLevel, initiativeBonus, longRestPatch, passivePerception, patchSheetLocal, proficiency, saveBonus, signed, skillBonus, spellAttack, spellDC,
+  usesLeft, usesOf, type Ability, type Feature, type InventoryItem, type Proficiency, type Sheet,
 } from '../lib/sheet'
+import { characterDerived } from '../lib/derived'
 import { attunedCount, capacityOf, carriedWeight, loadOf, MAX_ATTUNED } from '../lib/levelup'
 import { LevelUpPanel } from './LevelUpPanel'
 import { LibraryInput, type Picked } from './LibraryInput'
@@ -102,7 +103,22 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
   const ratio = sheet.hp.max ? Math.max(0, Math.min(1, cur / sheet.hp.max)) : 0
   const [adding, setAdding] = useState('')
   const [levelling, setLevelling] = useState(false)
-  const act = (patch: SheetPatch) => set?.(patch)
+  // every change brings what follows from it: the attack texts worked out again from the new numbers (derived.ts)
+  const act = (patch: SheetPatch) => set?.({ ...patch, ...characterDerived(sheet, patchSheetLocal(sheet, patch)) })
+  /** A counter of a feature's uses: circles for a few, a number for a pool (Lay on Hands). */
+  const uses = (g: 'traits' | 'actions', f: Feature, i: number) => {
+    const n = usesOf(f)
+    if (n == null) return null
+    const setUsed = (used: number) => act({ [`features.${g}`]: sheet.features[g].map((x, j) => (j === i ? { ...x, used: Math.max(0, Math.min(n, used)) } : x)) })
+    const when = f.usage?.type === 'rest' ? 'short or long rest' : 'long rest'
+    return (
+      <span className="cs-uses" title={`Back after a ${when}`}>
+        {n <= 10
+          ? <Bubbles label={`${f.name} uses spent`} total={n} used={f.used ?? 0} onChange={(u) => canSet && setUsed(u)} />
+          : canSet ? <><Num label={`${f.name} left`} value={usesLeft(f) ?? n} min={0} max={n} width={52} onChange={(left) => setUsed(n - left)} /><small className="muted">of {n}</small></> : <small>{usesLeft(f)} of {n}</small>}
+      </span>
+    )
+  }
   const bonus = (n: number) => `${n >= 0 ? '+' : '-'}${Math.abs(n)}`
   const check = (n: number, label: string) => roll?.(`1d20${bonus(n)}`, label)
   const setItems = (list: InventoryItem[]) => act({ inventory: list })
@@ -197,7 +213,7 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
         <div className="cs-tools">
           {canSet && <button className={`btn sm${editing ? ' primary' : ''}`} aria-pressed={editing} onClick={() => setEditing(!editing)}>{editing ? 'Done editing' : 'Edit sheet'}</button>}
           {canSet && <button className="btn sm" onClick={() => setLevelling((v) => !v)}>Level up</button>}
-          {canSet && <button className="btn sm" title="Full hit points, every spell slot back, half the hit dice back" onClick={() => act(longRestPatch(sheet))}><Moon size={12} /> Long rest</button>}
+          {canSet && <button className="btn sm" title={`Full hit points, every spell slot and use back, ${sheet.ruleset === '5e-2024' ? 'all' : 'half'} the hit dice back`} onClick={() => act(longRestPatch(sheet))}><Moon size={12} /> Long rest</button>}
           <span className="grow" />
           {edit && pictures?.set && <PictureSlots pictures={pictures} />}
           <button className="btn ghost sm" title="Save this character as a file to share or keep" onClick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(exportCharacter(sheet), null, 2)], { type: 'application/json' })); a.download = `${(sheet.name || 'character').replace(/[^\w\- ]+/g, '').trim() || 'character'}.chronicle-character.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000) }}>Export this character</button>
@@ -207,7 +223,7 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
       {canSet && levelling && <LevelUpPanel sheet={sheet} set={act} onClose={() => setLevelling(false)} />}
 
       <section className="cs-combat" aria-label="Combat" {...place('combat')}>
-        <div className="cs-box"><Shield size={14} /><b>Armor class</b>{edit ? <Num label="Armor class" value={sheet.ac.value} max={99} onChange={(n) => act({ 'ac.value': n })} /> : <span>{sheet.ac.value}</span>}</div>
+        <div className="cs-box"><Shield size={14} /><b>Armor class</b>{edit ? <Num label="Armor class" value={sheet.ac.value} max={99} onChange={(n) => act({ 'ac.value': n })} /> : <span title={armorClass(sheet) !== sheet.ac.value ? `${sheet.ac.value} and ${armorClass(sheet) - sheet.ac.value} from equipped items` : undefined}>{armorClass(sheet)}</span>}</div>
         <button className="cs-box cs-roll" disabled={!roll} title="Roll initiative" onClick={() => check(initiativeBonus(sheet), 'Initiative')}><b>Initiative</b><span>{signed(initiativeBonus(sheet))}</span></button>
         <div className="cs-box"><b>Speed</b>{edit ? <Num label="Walking speed" value={sheet.speed.walk} width={56} onChange={(n) => act({ 'speed.walk': n })} /> : <span>{sheet.speed.walk ?? 0} ft.</span>}</div>
         <div className="cs-box cs-hp">
@@ -291,16 +307,23 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
             ))}
           </div>
         )}
+        {sheet.spellcasting?.pact && (
+          <div className="cs-slots">
+            <div className="cs-slot" title="Pact Magic: these slots come back after a short rest"><b>Pact, level {sheet.spellcasting.pact.level}</b>
+              <Bubbles label="Pact Magic slots used" total={sheet.spellcasting.pact.total} used={sheet.spellcasting.pact.used} onChange={(n) => canSet && act({ 'spellcasting.pact': { ...sheet.spellcasting!.pact!, used: n } })} />
+            </div>
+          </div>
+        )}
         <SpellBook sheet={sheet} edit={edit} canSet={canSet} act={act} />
       </section>}
 
       <section className="cs-features" aria-label="Features and attacks" {...place('features')}>
         <h4>Attacks and spells</h4>
         {edit ? <FeatureEditor group="actions" categories={['item', 'magicitem', 'spell']} list={features('actions')} set={(list) => act({ 'features.actions': list })} />
-          : features('actions').map((f, i) => <p key={i}><b><i><FeatureLink name={f.name} categories={['spell', 'item', 'magicitem']} />.</i></b> {featureText(f.text)}</p>)}
+          : features('actions').map((f, i) => <p key={i}><b><i><FeatureLink name={f.name} categories={['spell', 'item', 'magicitem']} />.</i></b> {uses('actions', f, i)}{featureText(f.text)}</p>)}
         <h4>Features and traits</h4>
         {edit ? <FeatureEditor group="traits" categories={['feat', 'rule', 'condition', 'spell']} list={features('traits')} set={(list) => act({ 'features.traits': list })} />
-          : features('traits').map((f, i) => <p key={i}><b><i><FeatureLink name={f.name} categories={['feat', 'rule', 'condition', 'spell']} />.</i></b> {featureText(f.text)}</p>)}
+          : features('traits').map((f, i) => <p key={i}><b><i><FeatureLink name={f.name} categories={['feat', 'rule', 'condition', 'spell']} />.</i></b> {uses('traits', f, i)}{featureText(f.text)}</p>)}
       </section>
 
       {rules.sheetFields.length > 0 && (

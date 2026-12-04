@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { Select } from './Select'
 import { useRules } from '../lib/pack'
-import { ABILITIES, FEATURE_GROUPS, PF_SKILLS, multipleAttack, pfLore, pfPerception, pfSave, pfSkill, pfStrike, SKILLS, abilityMod, crText, initiativeBonus, isCharacter, passivePerception, rollsIn, saveBonus, sheetOf, signed, skillBonus, speedText, usesLeft, type Sheet } from '../lib/sheet'
+import { ABILITIES, FEATURE_GROUPS, PF_SKILLS, multipleAttack, pfLore, pfPerception, pfSave, pfSkill, pfStrike, SKILLS, abilityMod, armorClass, crText, initiativeBonus, isCharacter, passivePerception, rollsIn, saveBonus, sheetOf, signed, skillBonus, speedText, usesLeft, usesOf, type Sheet } from '../lib/sheet'
 
 // The sheet of a creature as a table card: every number that can be rolled is a button.
 // Click rolls it, Shift-click with advantage, Ctrl-click with disadvantage. The roll goes to the table chat.
@@ -76,7 +76,7 @@ function Pf2eCard({ sheet, roll }: { sheet: Sheet; roll: RollFn }) {
     <div className="tt-sheet" ref={drag.ref} onContextMenu={drag.onContextMenu}>
       <div className="tt-sheet-sub muted">Creature {p.level}{p.traits.length ? ` · ${p.traits.join(', ')}` : ''}</div>
       <div className="tt-sheet-facts">
-        <span><b>AC</b> {sheet.ac.value}</span><span><b>HP</b> {sheet.hp.max}</span><span><b>Speed</b> {speedText(sheet)}</span>
+        <span><b>AC</b> {armorClass(sheet)}</span><span><b>HP</b> {sheet.hp.max}</span><span><b>Speed</b> {speedText(sheet)}</span>
         <button className="tt-roll" title="Roll initiative with Perception" onClick={() => check(initiativeBonus(sheet), 'Initiative')}>Initiative {signed(initiativeBonus(sheet))}</button>
       </div>
       <div className="tt-chips" role="group" aria-label="Checks and saves">
@@ -157,7 +157,7 @@ export function SheetCard({ sheet, roll, onPatch, attack }: { sheet: Sheet; roll
         </div>
       )}
       <div className="tt-sheet-facts">
-        <span><b>AC</b> {sheet.ac.value}{sheet.ac.note ? ` (${sheet.ac.note})` : ''}</span>
+        <span><b>AC</b> {armorClass(sheet)}{sheet.ac.note ? ` (${sheet.ac.note})` : ''}</span>
         <span><b>HP</b> {isCharacter(sheet) ? `${sheet.hp.current ?? sheet.hp.max} / ${sheet.hp.max}` : `${sheet.hp.max}${sheet.hp.formula ? ` (${sheet.hp.formula})` : ''}`}</span>
         <span><b>Speed</b> {speedText(sheet)}</span>
         {sheet.cr != null && <span><b>CR</b> {crText(sheet.cr)}</span>}
@@ -191,6 +191,17 @@ export function SheetCard({ sheet, roll, onPatch, attack }: { sheet: Sheet; roll
           ))}
         </div>
       )}
+      {sheet.spellcasting?.pact && (
+        <div className="tt-chips" role="group" aria-label="Pact Magic slots">
+          <span className="tt-slot" title="Pact Magic: back after a short rest"><b>Pact {sheet.spellcasting.pact.level}</b>
+            {Array.from({ length: sheet.spellcasting.pact.total }, (_, j) => {
+              const p = sheet.spellcasting!.pact!, ready = j < p.total - p.used
+              return <button key={j} className={`tt-pip${ready ? ' on' : ''}`} disabled={!onPatch} aria-label={`Pact slot ${j + 1}, ${ready ? 'ready' : 'spent'}`}
+                onClick={() => onPatch?.({ 'spellcasting.pact': { ...p, used: ready ? Math.min(p.total, p.used + 1) : Math.max(0, p.used - 1) } })} />
+            })}
+          </span>
+        </div>
+      )}
       {(sheet.vulnerabilities || sheet.resistances || sheet.immunities || sheet.conditionImmunities) && (
         <div className="tt-sheet-facts">
           {sheet.vulnerabilities && <span><b>Vulnerable</b> {sheet.vulnerabilities}</span>}
@@ -209,10 +220,10 @@ export function SheetCard({ sheet, roll, onPatch, attack }: { sheet: Sheet; roll
                 <summary>
                   <b>{f.name}</b>
                   {f.usage?.type === 'recharge' && <small> (Recharge {f.usage.min}{f.usage.min < 6 ? '-6' : ''})</small>}
-                  {f.usage?.type === 'perDay' && (
-                    <small> ({usesLeft(f)}/{f.usage.times} left)</small>
+                  {usesOf(f) != null && (
+                    <small> ({usesLeft(f)}/{usesOf(f)} left{f.usage?.type === 'rest' ? ', back on a short rest' : ''})</small>
                   )}
-                  {f.usage?.type === 'perDay' && onPatch && (
+                  {usesOf(f) != null && onPatch && (
                     <button className="btn sm" aria-label={`Use ${f.name}`} disabled={(usesLeft(f) ?? 0) <= 0} onClick={(e) => { e.preventDefault(); onPatch({ [`features.${g}`]: sheet.features[g].map((x, k) => (k === i ? { ...x, used: (x.used ?? 0) + 1 } : x)) }) }}>Use</button>
                   )}
                   {f.cost ? <small> (Costs {f.cost})</small> : null}

@@ -242,6 +242,60 @@ test('the builder asks for the level 1 picks, spells from the class list and the
   await api.json('delete', `/api/library/collections/${lib.id}`)
 })
 
+test("a character's numbers follow its level: attacks, counted uses, hit points and armor class from items", { tag: '@feature:sheet.level-numbers' }, async ({ app, makePage }) => {
+  const traits = [{ name: 'Second Wind', text: 'Regain hit points.', usage: { type: 'rest', times: 1 } }]
+  const sword = { ability: 'str', damage: '1d8', note: 'slashing, versatile (1d10)' }
+  const sheet = {
+    v: 1, ruleset: '5e', kind: 'character', name: 'Brann', size: 'Medium', type: 'humanoid', alignment: '', species: 'Hill dwarf',
+    abilities: { str: 16, dex: 10, con: 14, int: 10, wis: 10, cha: 10 }, ac: { value: 18, note: 'chain mail and shield' },
+    hp: { max: 40, formula: '', current: 40, temp: 0, perLevel: 1 }, speed: { walk: 25 }, saves: {}, skills: {}, senses: {},
+    vulnerabilities: '', resistances: '', immunities: '', conditionImmunities: '', languages: 'Common, Dwarvish',
+    features: { traits, actions: [{ name: 'Longsword', text: 'Weapon attack: +5 to hit. Hit: 7 (1d8 + 3) slashing damage. Versatile (1d10).', attack: sword }], bonus: [], reactions: [], legendary: [] },
+    classes: [{ name: 'Fighter', level: 4, subclass: 'Champion' }], hitDice: [{ sides: 10, total: 4, used: 0 }], profs: { saves: ['str', 'con'], skills: {} },
+    inventory: [{ name: 'Ring of protection', qty: 1, equipped: true, note: '', acBonus: 1 }],
+  }
+  await makePage('Brann', { props: { type: 'pc', sheet } })
+  await app.reload()
+  await openPage(app, 'Brann')
+  const cs = app.getByLabel('Character sheet')
+  // the ring counts in the armor class the sheet and the table show
+  await expect(cs.getByLabel('Combat')).toContainText('Armor class19')
+  await app.getByRole('button', { name: 'Level up' }).click()
+  const panel = app.getByRole('dialog', { name: 'Level up' })
+  await expect(panel.getByLabel('What changes')).toContainText('+1 for every level')
+  await panel.getByRole('button', { name: 'Level up to 5' }).click()
+  // level 5: proficiency +3, so the sword hits at +6; a d10 average, Constitution and the dwarf's hit point
+  await expect(cs).toContainText('Weapon attack: +6 to hit. Hit: 7 (1d8 + 3) slashing damage.')
+  await expect(app.getByLabel('Current hit points')).toHaveValue('49')
+  // Action Surge came at level 2 and is counted; a use is spent with a click
+  await expect(cs.getByRole('group', { name: 'Action Surge uses spent' })).toBeVisible()
+  await cs.getByRole('button', { name: 'Second Wind uses spent 1' }).click()
+  await expect(cs.getByRole('button', { name: 'Second Wind uses spent 1' })).toHaveAttribute('aria-pressed', 'true')
+  await app.getByRole('button', { name: /Long rest/ }).click()
+  await expect(cs.getByRole('button', { name: 'Second Wind uses spent 1' })).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('a warlock keeps Pact Magic slots apart from other slots', { tag: '@feature:sheet.pact-slots' }, async ({ app, makePage }) => {
+  const sheet = {
+    v: 1, ruleset: '5e', kind: 'character', name: 'Ysolde', size: 'Medium', type: 'humanoid', alignment: '',
+    abilities: { str: 8, dex: 14, con: 12, int: 10, wis: 10, cha: 16 }, ac: { value: 12, note: '' }, hp: { max: 17, formula: '', current: 17, temp: 0 },
+    speed: { walk: 30 }, saves: {}, skills: {}, senses: {}, vulnerabilities: '', resistances: '', immunities: '', conditionImmunities: '', languages: '',
+    features: { traits: [], actions: [], bonus: [], reactions: [], legendary: [] },
+    classes: [{ name: 'Warlock', level: 2, subclass: 'The Fiend' }], hitDice: [{ sides: 8, total: 2, used: 0 }], profs: { saves: ['wis', 'cha'], skills: {} },
+    // a sheet from before: the two pact slots counted as level 1 slots
+    spellcasting: { ability: 'cha', slots: [{ total: 2, used: 0 }] },
+  }
+  await makePage('Ysolde', { props: { type: 'pc', sheet } })
+  await app.reload()
+  await openPage(app, 'Ysolde')
+  await app.getByRole('button', { name: 'Level up' }).click()
+  await app.getByRole('dialog', { name: 'Level up' }).getByRole('button', { name: 'Level up to 3' }).click()
+  const cs = app.getByLabel('Character sheet')
+  await expect(cs).toContainText('Pact, level 2')
+  await expect(cs.getByRole('group', { name: 'Pact Magic slots used' }).getByRole('button')).toHaveCount(2)
+  await expect(cs.getByRole('group', { name: 'Level 1 slots used' })).toHaveCount(0)
+})
+
 test('a page names who plays it, and a reader who plays it may change its sheet', { tag: '@feature:sheet.players' }, async ({ app, as, makePage, world, api }) => {
   await grantAccess(world.id, 'viewer')
   const page = await makePage('Hero', { props: { type: 'pc' } })

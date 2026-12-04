@@ -4,7 +4,7 @@ import { api } from '../api'
 import { liveBus } from '../lib/bus'
 import { askText, confirmDialog } from '../lib/dialog'
 import {
-  abilityMod, characterLevel, longRestPatch, passivePerception, signed, skillBonus, speedText, spellDC, type Sheet,
+  abilityMod, armorClass, characterLevel, longRestPatch, passivePerception, signed, skillBonus, speedText, spellDC, type Sheet,
 } from '../lib/sheet'
 import { useStore } from '../store'
 import type { PartyMember } from '../types'
@@ -44,7 +44,7 @@ export function PartyView() {
   }
   /** A long rest for everyone: the hit points through the tokens too, the rest on the sheets. */
   const restAll = async () => {
-    if (!(await confirmDialog('Every character gets their hit points, spell slots and half their hit dice back.', { title: 'Long rest for the party', okLabel: 'Rest' }))) return
+    if (!(await confirmDialog('Every character gets their hit points, spell slots and the uses of their features back, and half their hit dice (all of them by the 2024 rules).', { title: 'Long rest for the party', okLabel: 'Rest' }))) return
     try {
       for (const p of list) {
         const s = p.sheet!
@@ -103,7 +103,7 @@ export function PartyView() {
                     <div className="tt-hpbar" aria-hidden><span style={{ width: `${ratio * 100}%`, background: ratio > 0.5 ? '#4caf50' : ratio > 0.25 ? '#f1c40f' : '#e74c3c' }} /></div>
                     {cur === 0 && <p className="party-down">Down. Death saves: {s.deathSaves?.ok ?? 0} saved, {s.deathSaves?.fail ?? 0} failed.</p>}
                     <dl className="party-facts">
-                      <div><dt><Shield size={12} /> AC</dt><dd>{s.ac.value}</dd></div>
+                      <div><dt><Shield size={12} /> AC</dt><dd>{armorClass(s)}</dd></div>
                       <div><dt><Eye size={12} /> Perception</dt><dd>{passivePerception(s)}</dd></div>
                       <div><dt>Insight</dt><dd>{passive(s, 'insight')}</dd></div>
                       <div><dt>Investigation</dt><dd>{passive(s, 'investigation')}</dd></div>

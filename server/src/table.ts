@@ -111,12 +111,13 @@ const CREATURE_SIZE: Record<string, number> = { tiny: 0.5, small: 1, medium: 1, 
 function creaturePage(pageId: string, ws: string) {
   const page = db.prepare('SELECT title, props FROM pages WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL').get(pageId, ws) as { title: string; props: string } | undefined
   if (!page) return null
-  const props = parse<{ sheet?: { size?: string; hp?: { max?: number }; ac?: { value?: number }; speed?: { walk?: number } }; portrait?: string }>(page.props, {})
+  const props = parse<{ sheet?: { kind?: string; size?: string; hp?: { max?: number }; ac?: { value?: number }; speed?: { walk?: number }; inventory?: { equipped?: boolean; acBonus?: number }[] }; portrait?: string }>(page.props, {})
   const sheet = props.sheet
   const image = typeof props.portrait === 'string' && /^\/api\/uploads\/[A-Za-z0-9-]+$/.test(props.portrait) ? props.portrait : ''
   const data: Record<string, unknown> = { hpPrivate: true, group: page.title }
   if (sheet?.hp?.max) data.hp = { value: sheet.hp.max, max: sheet.hp.max }
-  if (sheet?.ac?.value != null) data.ac = sheet.ac.value
+  // a character's equipped items add to its armor class (a +1 shield), as on the sheet
+  if (sheet?.ac?.value != null) data.ac = sheet.ac.value + (sheet.kind === 'character' ? (sheet.inventory ?? []).filter((i) => i.equipped).reduce((n, i) => n + (Number(i.acBonus) || 0), 0) : 0)
   if (sheet?.speed?.walk) data.speed = sheet.speed.walk
   return { id: pageId, title: page.title, size: CREATURE_SIZE[String(sheet?.size ?? '').toLowerCase()] ?? 1, image, data }
 }
@@ -1117,7 +1118,13 @@ async function handle(c: Conn, m: ClientMessage) {
       writeSheet(ws, before.pageId!, pg.props, out.sheet)
       const data: Record<string, any> = { ...before.data }
       if (data.hp) data.hp = { ...data.hp, value: out.sheet.hp.current ?? out.sheet.hp.max, ...(m.kind === 'long' ? { temp: 0 } : {}) }
-      if (m.kind === 'long' && Array.isArray(data.conditions)) data.conditions = data.conditions.filter((x: string) => x !== 'Unconscious')
+      // a long rest wakes the sleeper and takes away one level of exhaustion ("Exhaustion 3" becomes "Exhaustion 2")
+      if (m.kind === 'long' && Array.isArray(data.conditions)) data.conditions = data.conditions.filter((x: string) => x !== 'Unconscious').flatMap((x: string) => {
+        const ex = /^Exhaustion(?:\s+(\d+))?$/.exec(x)
+        if (!ex) return [x]
+        const lvl = Number(ex[1] ?? 1) - 1
+        return lvl <= 0 ? [] : [lvl === 1 ? 'Exhaustion' : `Exhaustion ${lvl}`]
+      })
       db.prepare('UPDATE tokens SET data = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(data), now(), m.id)
       postChat(ws, c.user.id, before.name, 'emote', [], [{ t: 'text', text: out.lines.join(', ') }])
       return emitToken(ws, before, tokenRow(m.id, ws)!)
