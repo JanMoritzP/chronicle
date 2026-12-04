@@ -233,8 +233,15 @@ test('the names on a character sheet link to their library entries', { tag: '@fe
   await sheet.locator('.sheet-link', { hasText: 'Wizard' }).click()
   const peek = app.getByRole('dialog', { name: 'Wizard' })
   await expect(peek).toContainText(/Hit die|Arcane Recovery/)
+  // the keyboard is in the window, Tab stays there, and Esc gives it back to the link
+  await expect(peek).toBeFocused()
+  await app.keyboard.press('Tab')
+  await app.keyboard.press('Tab')
+  await app.keyboard.press('Tab')
+  await expect.poll(() => app.evaluate(() => !!document.activeElement?.closest('[role=dialog]'))).toBe(true)
   await app.keyboard.press('Escape')
   await expect(peek).toHaveCount(0)
+  await expect(sheet.locator('.sheet-link', { hasText: 'Wizard' })).toBeFocused()
   await expect(app.getByLabel('Page title')).toHaveValue('Ilyra')
 
   // a skill's name leads to the skill, the rest of its row still belongs to the skill's button

@@ -2,12 +2,29 @@ import { expect, grantAccess, test, unique } from '../fixtures'
 import { answerPrompt, confirmDialog, dialog, openPage, openSettings, openView } from '../lib/ui'
 
 const THEMES = ['Parchment', 'Linen', 'Sage', 'Tide', 'Rosewood', 'Tavern', 'Ink', 'Forest', 'Dusk', 'Slate']
+const DARK = ['Tavern', 'Ink', 'Forest', 'Dusk', 'Slate']
+
+/** The contrast of two #rrggbb colours, as WCAG counts it. */
+function contrast(a: string, b: string) {
+  const lum = (hex: string) => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+  }
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+const full = (hex: string) => (hex.length === 4 ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex)
 
 test('every theme can be picked and is remembered', { tag: '@feature:settings.themes' }, async ({ app }) => {
   await openSettings(app, 'Appearance')
-  for (const name of THEMES.slice(1)) {
-    await app.getByRole('button', { name: `Switch to ${name} theme` }).click()
+  for (const name of THEMES) {
+    // Parchment is the one chosen at the start
+    if (name !== 'Parchment') await app.getByRole('button', { name: `Switch to ${name} theme` }).click()
     await expect(app.getByRole('button', { name: `Selected: ${name}` })).toBeVisible()
+    // the browser draws its own controls (checkboxes, scroll bars) light or dark with the theme, and text on the accent is readable
+    const v = await app.evaluate(() => { const cs = getComputedStyle(document.documentElement); return { scheme: cs.colorScheme, accent: cs.getPropertyValue('--accent').trim(), fg: cs.getPropertyValue('--accent-fg').trim() } })
+    expect(v.scheme, name).toBe(DARK.includes(name) ? 'dark' : 'light')
+    expect(contrast(full(v.accent), full(v.fg)), `${name}: ${v.accent} on ${v.fg}`).toBeGreaterThanOrEqual(4.5)
   }
   await app.reload()
   await expect(app.getByRole('button', { name: 'Selected: Slate' })).toBeVisible()

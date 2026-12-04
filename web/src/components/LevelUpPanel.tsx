@@ -3,7 +3,7 @@ import { api } from '../api'
 import { CLASSES } from '../lib/builder'
 import { cleanRules, loadHomebrew, type ClassRules, type HomebrewOption } from '../lib/homebrew'
 import { editionFilter, fetchLibraryEntry, fitsRules, useLibrary } from '../lib/library'
-import { classFeaturesAt, expertiseAt, givesAsi, givesEpicBoon, hitDieOf, levelUp, MULTICLASS_SKILLS, needsSubclass, open5eColumns, SCHOLAR_SKILLS, SUBCLASSES, subclassLevel, totalLevel, type ClassInfo, type ClassInfos, type Column } from '../lib/levelup'
+import { classFeaturesAt, classSkillsAt, expertiseAt, givesAsi, givesEpicBoon, hitDieOf, levelUp, MULTICLASS_SKILLS, needsSubclass, open5eColumns, SCHOLAR_SKILLS, SUBCLASSES, subclassLevel, totalLevel, type ClassInfo, type ClassInfos, type Column } from '../lib/levelup'
 import { firstParagraph } from '../lib/open5eRules'
 import { ABILITIES, SKILLS, type Ability, type Feature, type Sheet } from '../lib/sheet'
 import { useStore } from '../store'
@@ -106,9 +106,10 @@ export function LevelUpPanel({ sheet, set, onClose }: { sheet: Sheet; set: (patc
   // expertise at this level, from the skills the character is proficient in; the skill a second class gives
   const exCount = name ? expertiseAt(name, classLevel, ruleset) : 0
   const proficient = Object.entries(sheet.profs?.skills ?? {}).filter(([s, p]) => p === 'p' && (ruleset !== '5e-2024' || key(name) !== 'wizard' || SCHOLAR_SKILLS.includes(s))).map(([s]) => s)
-  const skillCount = name && !mine && classes.length ? MULTICLASS_SKILLS[key(name)] ?? 0 : 0
+  const primal = name ? classSkillsAt(name, classLevel, ruleset) : 0
+  const skillCount = primal || (name && !mine && classes.length ? MULTICLASS_SKILLS[key(name)] ?? 0 : 0)
   const fromList = CLASSES.find((c) => key(c.name) === key(name))?.skills.from
-  const skillOptions = Object.keys(SKILLS).filter((s) => !sheet.profs?.skills?.[s] && (key(name) === 'bard' || !Array.isArray(fromList) || fromList.includes(s)))
+  const skillOptions = Object.keys(SKILLS).filter((s) => !sheet.profs?.skills?.[s] && ((key(name) === 'bard' && !primal) || !Array.isArray(fromList) || fromList.includes(s)))
   const result = useMemo(() => levelUp(sheet, name, {
     infos, columns,
     ...(rolled != null ? { hit: rolled } : {}), ...(die && !hitDieOf(name, info) ? { die } : {}),
@@ -227,8 +228,8 @@ export function LevelUpPanel({ sheet, set, onClose }: { sheet: Sheet; set: (patc
         </div>
       )}
       {skillCount > 0 && (
-        <div role="group" aria-label={`Skill from ${name}`}>
-          <span className="muted">{name} as a second class: proficiency in {skillCount} skill{key(name) === 'bard' ? '' : ` from the ${name.toLowerCase()} list`}</span>
+        <div role="group" aria-label={primal ? 'Primal Knowledge' : `Skill from ${name}`}>
+          <span className="muted">{primal ? 'Primal Knowledge' : `${name} as a second class`}: proficiency in {skillCount} skill{key(name) === 'bard' && !primal ? '' : ` from the ${name.toLowerCase()} list`}</span>
           <div className="cs-line">
             {skillOptions.map((s) => {
               const on = newSkill.includes(s)

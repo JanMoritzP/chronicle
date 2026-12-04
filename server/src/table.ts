@@ -284,6 +284,13 @@ function initiativeBonus(ws: string, pageId: string | null) {
   if (sheet.ruleset === 'pf2e' && typeof sheet.pf2e?.perception === 'number') return sheet.pf2e.perception
   return Math.floor(((sheet.abilities?.dex ?? 10) - 10) / 2)
 }
+/** A barbarian's Feral Instinct: the character rolls initiative with advantage. */
+function initiativeAdvantage(ws: string, pageId: string | null) {
+  if (!pageId) return false
+  const row = db.prepare('SELECT props FROM pages WHERE id = ? AND workspace_id = ?').get(pageId, W(ws)) as { props: string } | undefined
+  const sheet = parse<{ sheet?: { kind?: string; features?: { traits?: { name?: string }[] } } }>(row?.props ?? '{}', {}).sheet
+  return sheet?.kind === 'character' && (sheet.features?.traits ?? []).some((t) => /^Feral Instinct\b/i.test(t?.name ?? ''))
+}
 /** A character's hit points on the table are the hit points on their sheet: the page follows the token. */
 function followHp(ws: string, pageId: string | null, hp: { value?: number; max?: number; temp?: number } | undefined) {
   if (!pageId || !hp) return
@@ -1683,7 +1690,8 @@ async function handle(c: Conn, m: ClientMessage) {
         const token = x.tokenId ? tokenRow(x.tokenId, ws) : undefined
         const b = initiativeBonus(ws, token?.pageId ?? null)
         const die = activePack(W(ws))?.initiative?.replace(/^d/i, '1d') ?? '1d20'
-        const roll = parseRoll(`${die}${b >= 0 ? '+' : '-'}${Math.abs(b)} Initiative: ${x.name}`)
+        const adv = die === '1d20' && initiativeAdvantage(ws, token?.pageId ?? null) ? ' adv' : ''
+        const roll = parseRoll(`${die}${b >= 0 ? '+' : '-'}${Math.abs(b)}${adv} Initiative: ${x.name}`)
         if (!roll) continue
         rolled.set(x.id, roll.total)
         // a hidden combatant rolls where only the GM sees it

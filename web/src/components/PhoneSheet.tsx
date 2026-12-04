@@ -5,8 +5,9 @@ import { rollLocal, type LocalRoll } from '../lib/dice'
 import { CastButton } from './CastButton'
 import { characterDerived } from '../lib/derived'
 import { useRules } from '../lib/pack'
+import { HpBar } from './HpBar'
 import {
-  ABILITIES, FEATURE_GROUPS, SKILLS, abilityMod, characterLevel, initiativeBonus, longRestPatch, passivePerception, proficiency, rollsIn, saveBonus, signed,
+  ABILITIES, FEATURE_GROUPS, SKILLS, abilityMod, characterLevel, initiativeAdvantage, initiativeBonus, longRestPatch, passivePerception, proficiency, rollsIn, saveBonus, signed,
   patchSheetLocal, skillBonus, skillRoll, spellAttack, spellDC, usesLeft, usesOf, armorClass, checkBonus, characterSpeedText, type Ability, type Feature, type FeatureGroup, type Sheet,
 } from '../lib/sheet'
 
@@ -94,12 +95,12 @@ export function PhoneSheet({ sheet, name, portrait, set: setRaw, roll, onHp, onF
       <section className="ps-vitals" aria-label="Hit points and defences">
         <div className="ps-hp">
           <div className="ps-hp-num"><Heart size={14} /> <b>{cur}</b><span className="muted"> / {sheet.hp.max}</span>{temp > 0 && <span className="ps-temp"> +{temp}</span>}</div>
-          <div className="tt-hpbar" aria-hidden><span style={{ width: `${ratio * 100}%`, background: ratio > 0.5 ? '#4caf50' : ratio > 0.25 ? '#f1c40f' : '#e74c3c' }} /></div>
+          <HpBar ratio={ratio} />
           {can && <div className="ps-hp-btns"><button className="btn" onClick={() => void askHp(1)}>Damage</button><button className="btn" onClick={() => void askHp(-1)}>Heal</button></div>}
         </div>
         <div className="ps-stats">
           <span className="ps-stat"><Shield size={13} /><b>{armorClass(sheet)}</b><small>AC</small></span>
-          <button className="ps-stat" aria-label={`Roll initiative ${signed(initiativeBonus(sheet))}`} onClick={() => check(initiativeBonus(sheet), 'Initiative')}><Zap size={13} /><b>{signed(initiativeBonus(sheet))}</b><small>Initiative</small></button>
+          <button className="ps-stat" aria-label={`Roll initiative ${signed(initiativeBonus(sheet))}`} onClick={() => (initiativeAdvantage(sheet) && !mode ? doRoll(`1d20${bonus(initiativeBonus(sheet))} adv`, 'Initiative') : check(initiativeBonus(sheet), 'Initiative'))}><Zap size={13} /><b>{signed(initiativeBonus(sheet))}</b><small>Initiative</small></button>
           <span className="ps-stat"><b>{characterSpeedText(sheet)}</b><small>Speed</small></span>
           <span className="ps-stat"><b>{signed(proficiency(sheet))}</b><small>Proficiency</small></span>
           <span className="ps-stat"><b>{passivePerception(sheet)}</b><small>Passive Perception</small></span>

@@ -16,9 +16,9 @@ export interface Theme { id: string; name: string; dark: boolean; swatch: [strin
 // ambience come from the theme's --amb-1 and --amb-2.
 export const THEMES: Theme[] = [
   { id: 'parchment', name: 'Parchment', dark: false, swatch: ['#efe6d8', '#8b6b4a', '#3b2f25'], look: { material: 'paper', ornament: 'flourish', ambience: 'dust' } },
-  { id: 'linen', name: 'Linen', dark: false, swatch: ['#f4f1ec', '#a07a54', '#2f2a25'], look: { material: 'cloth', ornament: 'flourish', ambience: 'dust' } },
-  { id: 'sage', name: 'Sage', dark: false, swatch: ['#e9eee4', '#6f8a5f', '#27311f'], look: { material: 'paper', ornament: 'flourish', ambience: 'leaves' } },
-  { id: 'tide', name: 'Tide', dark: false, swatch: ['#e6edf0', '#4f7f94', '#1f2f38'], look: { material: 'paper', ornament: 'flourish', ambience: 'fog' } },
+  { id: 'linen', name: 'Linen', dark: false, swatch: ['#f4f1ec', '#886847', '#2f2a25'], look: { material: 'cloth', ornament: 'flourish', ambience: 'dust' } },
+  { id: 'sage', name: 'Sage', dark: false, swatch: ['#e9eee4', '#5e7551', '#27311f'], look: { material: 'paper', ornament: 'flourish', ambience: 'leaves' } },
+  { id: 'tide', name: 'Tide', dark: false, swatch: ['#e6edf0', '#477285', '#1f2f38'], look: { material: 'paper', ornament: 'flourish', ambience: 'fog' } },
   { id: 'rosewood', name: 'Rosewood', dark: false, swatch: ['#f1e6e4', '#a35d62', '#35201f'], look: { material: 'paper', ornament: 'flourish', ambience: 'petals' } },
   { id: 'tavern', name: 'Tavern', dark: true, swatch: ['#2a211b', '#c58f55', '#eadcc8'], look: { material: 'leather', ornament: 'flourish', ambience: 'embers' } },
   { id: 'ink', name: 'Ink', dark: true, swatch: ['#1c1d21', '#9a8cff', '#e4e4ea'], look: { material: 'wash', ornament: 'flourish', ambience: 'ink' } },

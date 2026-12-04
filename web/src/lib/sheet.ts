@@ -326,6 +326,9 @@ export const initiativeBonus = (s: Sheet) => s.initiative ?? (s.ruleset === 'pf2
   : isCharacter(s) ? checkBonus(s, 'dex') + (hasTrait(s, /^Alert\b/i) ? (s.ruleset === '5e-2024' ? proficiency(s) : 5) : 0)
     : abilityMod(s.abilities.dex))
 
+/** A barbarian's Feral Instinct: initiative is rolled with advantage. */
+export const initiativeAdvantage = (s: Sheet) => isCharacter(s) && hasTrait(s, /^Feral Instinct\b/i)
+
 /** The experience points each level starts at (the same in 2014 and 2024): index 0 is level 1. */
 export const XP_LEVELS = [0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000, 265000, 305000, 355000]
 /** The level a number of experience points reaches. */

@@ -17,6 +17,7 @@ import { PhoneSheet } from './PhoneSheet'
 import { useNarrow } from '../lib/useNarrow'
 import { armorClass, walkSpeed } from '../lib/sheet'
 import { speedNow } from '../lib/systems'
+import { HpBar } from './HpBar'
 
 const VALUED = new Set(['Clumsy', 'Doomed', 'Drained', 'Dying', 'Enfeebled', 'Frightened', 'Sickened', 'Slowed', 'Stunned', 'Stupefied', 'Wounded'])
 interface Effect { id: string; until?: 'turn'; name: string; rounds: number | null; ac?: number; attack?: string; save?: string; from?: string; concentration?: boolean; condition?: string }
@@ -142,7 +143,7 @@ export function TokenStats({ token }: { token: Token }) {
     <div className="tt-stats">
       {(hp || can) && (
         <div className="tt-hp">
-          <div className="tt-hpbar" aria-hidden><span style={{ width: `${ratio * 100}%`, background: ratio > 0.5 ? '#4caf50' : ratio > 0.25 ? '#f1c40f' : '#e74c3c' }} /></div>
+          <HpBar ratio={ratio} />
           {can ? (
             <div className="tt-row tt-hpfields">
               <label><Heart size={12} /> HP{numberField(hp?.value, (n) => stat({ hp: { value: n } }), 'Hit points', -999)}</label>

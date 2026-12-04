@@ -140,10 +140,12 @@ check('a 2014 high elf is asked for a wizard cantrip', levelOnePicks({ ...base, 
 check('spells to choose: a 2014 cleric prepares Wisdom + 1', spellPicks({ ...base, classId: 'cleric', base: suggestedScores(CLASSES.find((c) => c.id === 'cleric')!) })?.spells === 3 + 1)
 check('spells to choose: a 2024 paladin prepares two and has no cantrips, a 2014 one casts nothing yet', spellPicks({ ...modern, classId: 'paladin' })?.spells === 2 && spellPicks({ ...modern, classId: 'paladin' })?.cantrips === 0 && spellPicks({ ...base, classId: 'paladin' }) === null)
 check('spells to choose: a wizard fills a spellbook of six', spellPicks({ ...base, classId: 'wizard' })?.book === true && spellPicks({ ...base, classId: 'wizard' })?.spells === 6)
-const pick: Choices = { ...base, classId: 'cleric', options: { subclass: 'Life Domain' }, skills: ['insight', 'history'], spells: [{ name: 'Guidance', level: 0, key: 'srd:guidance' }, { name: 'Bless', level: 1 }] }
+const pick: Choices = { ...base, classId: 'cleric', options: { subclass: 'Knowledge Domain' }, skills: ['insight', 'history'], spells: [{ name: 'Guidance', level: 0, key: 'srd:guidance' }, { name: 'Bless', level: 1 }] }
 const pc = buildCharacter(pick)
 check('chosen spells replace the suggestions, prepared where the class prepares', (pc.spellList ?? []).length === 2 && pc.spellList!.find((s) => s.name === 'Bless')?.prepared === true && pc.spellList!.find((s) => s.name === 'Guidance')?.key === 'srd:guidance' && pc.spells === '')
-check('a domain chosen at level 1 is on the sheet', pc.classes?.[0]?.subclass === 'Life Domain')
+const life = buildCharacter({ ...pick, options: { subclass: 'Life Domain' } })
+check('a 2014 Life Domain cleric has Bless and Cure Wounds always prepared, Bless chosen too', (life.spellList ?? []).length === 3 && life.spellList!.filter((s) => s.always).map((s) => s.name).join() === 'Bless,Cure Wounds', JSON.stringify(life.spellList))
+check('a domain chosen at level 1 is on the sheet', life.classes?.[0]?.subclass === 'Life Domain')
 check('without chosen spells the suggestions stay', (buildCharacter({ ...pick, spells: undefined }).spellList ?? []).some((s) => s.name === 'Sacred Flame'))
 
 // ---- 2024 kits, training, orders, Magic Initiate, the 2014 ranger, higher levels ----
@@ -288,6 +290,45 @@ check('without chosen spells the suggestions stay', (buildCharacter({ ...pick, s
   check('speed: 2024 exhaustion 2 takes 10 feet, 2014 exhaustion 2 halves it, 5 stops it', speedNow(30, ['Exhaustion 2'], [], '5e-2024') === 20 && speedNow(30, ['Exhaustion 2'], [], '5e') === 15 && speedNow(30, ['Exhaustion 5'], [], '5e') === 0)
   check('speed: grappled stops, slowed takes 10', speedNow(30, ['Grappled'], [], '5e') === 0 && speedNow(30, [], [{ name: 'Slowed' }], '5e-2024') === 20 && speedNow(30, ['Exhaustion 1'], [], '5e') === 30)
   void attackText
+}
+
+// ---- the class features of every level, texts that follow the level, subclass spells, species uses ----
+{
+  const { refreshFeatureTexts } = await import('../web/src/lib/classFeatures')
+  const { levelUp } = await import('../web/src/lib/levelup')
+  const { initiativeAdvantage } = await import('../web/src/lib/sheet')
+  const { spellCounts } = await import('../web/src/lib/spells')
+  const { classSkillCount } = await import('../web/src/lib/builder')
+  const sc = (id: string) => suggestedScores(CLASSES.find((c) => c.id === id)!)
+  const t = (sh: any, n: string) => sh.features.traits.find((f: any) => f.name === n || f.name.startsWith(`${n}:`))
+  const rogue = buildCharacter({ ...base, classId: 'rogue', speciesId: 'halfling', base: sc('rogue'), skills: ['acrobatics', 'perception', 'investigation', 'insight'], expertise: ['stealth', 'acrobatics', 'perception', 'insight'], level: 6 })
+  check('a rogue 6: Sneak Attack 3d6 and expertise in four skills in the texts', /3d6/.test(t(rogue, 'Sneak Attack')?.text) && /four/.test(t(rogue, 'Expertise')?.text), `${t(rogue, 'Sneak Attack')?.text} | ${t(rogue, 'Expertise')?.text}`)
+  check('a rogue 6 has Cunning Action and Uncanny Dodge without a library', !!t(rogue, 'Cunning Action') && !!t(rogue, 'Uncanny Dodge') && !t(rogue, 'Evasion'))
+  check('the daggers of the kit are an attack too', rogue.features.actions.some((a) => a.name === 'Dagger' && a.attack?.damage === '1d4'))
+  const barb = buildCharacter({ ...modern, classId: 'barbarian', speciesId: 'goliath', backgroundId: 'soldier', base: sc('barbarian'), skills: ['perception', 'survival', 'athletics'], level: 9 })
+  check('a 2024 barbarian 9: rages without a stale count, and has its features', !/Twice/.test(t(barb, 'Rage').text) && ['Reckless Attack', 'Danger Sense', 'Primal Knowledge', 'Fast Movement', 'Feral Instinct', 'Instinctive Pounce', 'Brutal Strike'].every((n) => t(barb, n)), barb.features.traits.map((f) => f.name).join(', '))
+  check('its Weapon Mastery counts three kinds of weapons', /^Mastery of 3 kinds of weapons\./.test(t(barb, 'Weapon Mastery').text), t(barb, 'Weapon Mastery').text)
+  check('Primal Knowledge: a 2024 barbarian 3 chooses one more class skill', classSkillCount({ ...modern, classId: 'barbarian', level: 3 }) === 3 && classSkillCount({ ...modern, classId: 'barbarian', level: 2 }) === 2 && classSkillCount({ ...base, classId: 'barbarian', level: 3 }) === 2)
+  check('Feral Instinct rolls initiative with advantage', initiativeAdvantage(barb) && !initiativeAdvantage(rogue))
+  check('the Giant Ancestry counts its uses by the proficiency bonus', t(barb, 'Giant Ancestry')?.usage?.times === 4, JSON.stringify(t(barb, 'Giant Ancestry')))
+  const cleric = buildCharacter({ ...modern, classId: 'cleric', speciesId: 'dwarf', backgroundId: 'sage', base: sc('cleric'), skills: ['insight', 'medicine'], level: 5, options: { subclass: 'Life Domain' } })
+  check('a 2024 cleric: the 2024 spellcasting text, and the domain named at 3', !/Wisdom modifier \+ level/.test(t(cleric, 'Spellcasting').text) && /^Life Domain:/.test(t(cleric, 'Divine Domain')?.text ?? ''), `${t(cleric, 'Spellcasting').text} | ${t(cleric, 'Divine Domain')?.text}`)
+  check('a 2024 Life Domain cleric 5 has its domain spells always prepared', ['Aid', 'Bless', 'Cure Wounds', 'Lesser Restoration', 'Mass Healing Word', 'Revivify'].every((n) => cleric.spellList?.some((s) => s.name === n && s.always)) && !cleric.spellList?.some((s) => s.name === 'Death Ward'), JSON.stringify(cleric.spellList?.filter((s) => s.always)))
+  check('Stonecunning counts its uses (3 at level 5)', t(cleric, 'Stonecunning')?.usage?.times === 3)
+  check('a 2024 sorcerer and warlock choose their subclass at 3, not 1', !t(buildCharacter({ ...modern, classId: 'sorcerer', base: sc('sorcerer'), skills: ['arcana', 'insight'] }), 'Sorcerous Origin') && !!t(buildCharacter({ ...modern, classId: 'warlock', base: sc('warlock'), skills: ['arcana', 'history'] }), 'Eldritch Invocations'))
+  check('a 2024 ranger has no Natural Explorer', !t(buildCharacter({ ...modern, classId: 'ranger', base: sc('ranger'), skills: ['nature', 'survival', 'stealth'] }), 'Natural Explorer'))
+  // a sheet made before: its old texts are written again on a level up, one changed by hand is kept
+  const old = { ...rogue, classes: [{ name: 'Rogue', level: 2 }], features: { ...rogue.features, traits: [
+    { name: 'Sneak Attack', text: 'Once per turn, 1d6 extra damage to a creature you hit with a finesse or ranged weapon when you have advantage or an ally is next to it.' },
+    { name: 'Expertise', text: 'My own words.' },
+  ] } }
+  const up = levelUp(old, 'Rogue')
+  const upTraits = 'error' in up ? [] : (up.patch['features.traits'] as any[])
+  check('a level up writes Sneak Attack for the level and keeps a text written by hand', upTraits.find((f) => f.name === 'Sneak Attack')?.text.includes('2d6') && upTraits.find((f) => f.name === 'Expertise')?.text === 'My own words.' && upTraits.some((f) => f.name === 'Roguish Archetype'), JSON.stringify(upTraits))
+  check('refreshing changes nothing that is current', refreshFeatureTexts(rogue.features.traits, rogue.classes!, rogue.ruleset) === rogue.features.traits)
+  const mi = buildCharacter({ ...modern, classId: 'cleric', backgroundId: 'acolyte', base: sc('cleric'), skills: ['insight', 'medicine'] })
+  const rules = { name: 'Cleric', level: 1, mode: 'prepared', cantrips: 3, spells: 4, maxLevel: 1 } as any
+  check('cantrips of the species or a feat are not counted with the class', spellCounts([{ name: 'Light', level: 0 }, { name: 'Thaumaturgy', level: 0, always: true }], rules).cantrips === 1 && !!mi)
 }
 
 if (failed) { console.log(`${failed} failed`); process.exit(1) }

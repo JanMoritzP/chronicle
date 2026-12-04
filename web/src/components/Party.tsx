@@ -8,6 +8,7 @@ import {
 } from '../lib/sheet'
 import { useStore } from '../store'
 import type { PartyMember } from '../types'
+import { HpBar } from './HpBar'
 
 // The party at a glance, for the GM between sessions or beside the table: hit points, armour class, the passive senses,
 // spell slots left, conditions on their tokens and where they stand. Hit points changed here reach the sheet and the tokens.
@@ -100,7 +101,7 @@ export function PartyView() {
                       <button className="btn sm" aria-label={`Damage ${p.title}`} onClick={() => void hp(p, 1)}>Damage</button>
                       <button className="btn sm" aria-label={`Heal ${p.title}`} onClick={() => void hp(p, -1)}>Heal</button>
                     </div>
-                    <div className="tt-hpbar" aria-hidden><span style={{ width: `${ratio * 100}%`, background: ratio > 0.5 ? '#4caf50' : ratio > 0.25 ? '#f1c40f' : '#e74c3c' }} /></div>
+                    <HpBar ratio={ratio} />
                     {cur === 0 && <p className="party-down">Down. Death saves: {s.deathSaves?.ok ?? 0} saved, {s.deathSaves?.fail ?? 0} failed.</p>}
                     <dl className="party-facts">
                       <div><dt><Shield size={12} /> AC</dt><dd>{armorClass(s)}</dd></div>

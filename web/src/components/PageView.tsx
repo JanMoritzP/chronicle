@@ -625,7 +625,7 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
             <div className="section page-facts">
               <h3>About this page</h3>
               <dl>
-                <dt>Words</dt><dd>{words.toLocaleString()}</dd>
+                <dt>Words</dt><dd>{words.toLocaleString('en')}</dd>
                 {meta && <><dt>Edited</dt><dd title={new Date(meta.updatedAt).toLocaleString()}>{ago(meta.updatedAt)}</dd></>}
                 <dt>Folder</dt><dd className="ellipsis">{folderPath.length ? folderPath.join(' / ') : <span className="muted">None</span>}</dd>
                 {pageType && <><dt>Type</dt><dd>{pageType.name}</dd></>}

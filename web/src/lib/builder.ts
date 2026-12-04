@@ -1,6 +1,7 @@
 import { ABILITIES, abilityMod, emptyCharacter, patchSheetLocal, type Ability, type AttackData, type Feature, type InventoryItem, type Proficiency, type Sheet, type SpellEntry } from './sheet'
 import { spellRules, spellsFromText } from './spells'
-import { CLASS_TRAINING, expertiseAt, givesAsi, joinTraining, levelUp, pactSlots, slotsFor, SUBCLASSES, subclassLevel, withResources } from './levelup'
+import { CLASS_TRAINING, classSkillsAt, expertiseAt, givesAsi, joinTraining, levelUp, pactSlots, slotsFor, SUBCLASSES, subclassLevel, withResources } from './levelup'
+import { classFeaturesGained, knowsClass, withSpeciesUses, withSubclassSpells } from './classFeatures'
 import { acFromGear, attackText, MASTERY_TEXT, monkDamage, WEAPON_MASTERY } from './derived'
 
 // Making a new 5e character step by step: class, species, background, ability scores, skills, equipment. The rules are the
@@ -386,6 +387,14 @@ export function extraSkillCount(c: Choices, cat: Catalog = catalogFor(c.ruleset)
   if (c.ruleset === '5e') return (c.speciesId === 'half-elf' ? 2 : 0) + skilled
   return (c.speciesId === 'human' ? 1 : 0) + skilled
 }
+/** How many skills to choose from the class's list: its number, and one more for a 2024 barbarian's Primal Knowledge from level 3. */
+export function classSkillCount(c: Choices, cat: Catalog = catalogFor(c.ruleset)): number {
+  const cls = cat.classes.find((k) => k.id === c.classId)
+  if (!cls) return 0
+  let n = cls.skills.count
+  for (let l = 1; l <= targetLevel(c); l++) n += classSkillsAt(cls.name, l, c.ruleset)
+  return n
+}
 /** How many skills get expertise up to the chosen level (a rogue's two at 1 and two more at 6, a bard's, a 2024 ranger's). */
 export const expertiseCount = (c: Choices) => {
   const cls = CLASSES.find((k) => k.id === c.classId)
@@ -724,7 +733,8 @@ export function problems(c: Choices, cat: Catalog = catalogFor(c.ruleset)): stri
   if (!cat.species.some((s) => s.id === c.speciesId)) out.push('Choose a species.')
   if (!bg) out.push('Choose a background.')
   if (ABILITIES.some((a) => !(c.base[a] >= 3 && c.base[a] <= 20))) out.push('Every ability score is between 3 and 20.')
-  if (cls && c.skills.length !== cls.skills.count) out.push(`Choose ${cls.skills.count} skills from the ${cls.name.toLowerCase()} list (${c.skills.length} chosen).`)
+  const count = classSkillCount(c, cat)
+  if (cls && c.skills.length !== count) out.push(`Choose ${count} skills from the ${cls.name.toLowerCase()} list (${c.skills.length} chosen).`)
   if (c.ruleset === '5e-2024' && bg?.abilities?.length && !c.bonus.spread && (!c.bonus.plus2 || !c.bonus.plus1 || c.bonus.plus1 === c.bonus.plus2)) out.push('Choose which scores the background raises.')
   if (cls && bg && cat.species.some((x) => x.id === c.speciesId)) out.push(...skillProblems(c, cat), ...pickProblems(c, cat))
   return out
@@ -782,7 +792,9 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset),
   const gold = c.kit === 'gold'
   const kits = kitsOf(cls, c.ruleset)
   const kitDef = gold ? undefined : kits.find((k) => k.id === (c.kit || 'kit')) ?? kits[0]
-  const weapons = kitDef ? kitDef.attacks : cls.attacks.filter((w) => /unarmed/i.test(w.name)).concat(cls.attacks.some((w) => /unarmed/i.test(w.name)) ? [] : [{ name: 'Unarmed strike', ability: 'str', damage: '1', note: 'bludgeoning' }])
+  const kitWeapons = kitDef ? kitDef.attacks : cls.attacks.filter((w) => /unarmed/i.test(w.name)).concat(cls.attacks.some((w) => /unarmed/i.test(w.name)) ? [] : [{ name: 'Unarmed strike', ability: 'str', damage: '1', note: 'bludgeoning' }])
+  // a weapon of the kit the kit names no attack for (a rogue's daggers) gets one too
+  const weapons = [...kitWeapons, ...(kitDef?.kit ?? []).map((k) => (W as Record<string, ClassDef['attacks'][number]>)[k.name.trim().toLowerCase()]).filter((w, i, all) => w && !kitWeapons.some((x) => x.name === w.name) && all.indexOf(w) === i)]
   const style = picked('fightingStyle')
   // the attacks keep their numbers, so their text follows the proficiency bonus and the scores later (derived.ts)
   const attacks: Feature[] = weapons.map((w) => {
@@ -804,7 +816,10 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset),
   const ancestry = DRAGON_ANCESTRIES.find(([d]) => d === picked('ancestry'))
   const lineage = choiceOf('lineage') ?? choiceOf('legacy')
   const resist = [ancestry?.[1], lineage?.resistance].filter(Boolean)
-  const classFeatures = cls.features.map((f) => (f.name === 'Fighting Style' && style
+  // the classes of the rules take their level 1 features from the rules they follow (a 2024 cleric chooses its domain at 3)
+  const firstSub = subclassLevel(cls.name, c.ruleset, { die: cls.die, caster: cls.caster, subclassLevel: cls.subclassLevel }) <= 1 ? picked('subclass') : ''
+  const levelOne = knowsClass(cls.name) && CLASSES.some((k) => k.id === cls.id) ? classFeaturesGained(cls.name, 1, c.ruleset, firstSub) : cls.features
+  const classFeatures = levelOne.map((f) => (f.name === 'Fighting Style' && style
     ? { name: `Fighting Style: ${style}`, text: FIGHTING_STYLES[c.ruleset].find((s) => s.value === style)?.text ?? f.text }
     : f.name === 'Favored Enemy' && picked('favoredEnemy') ? { name: `Favored Enemy: ${picked('favoredEnemy')}`, text: f.text }
       : f.name === 'Natural Explorer' && picked('terrain') ? { name: `Natural Explorer: ${picked('terrain')}`, text: f.text }
@@ -845,7 +860,9 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset),
   ].filter((n): n is string => !!n).filter((n) => !(chosen.spellList ?? []).some((s) => s.name === n)).map((name): SpellEntry => ({ name, level: 0, always: true }))
   const miSpells: SpellEntry[] = mi.flatMap((m) => (m ? m.spells.filter(Boolean).map((name, j) => ({ name, level: j < 2 ? 0 : 1, always: true, class: `Magic Initiate (${m.k})` })) : []))
     .filter((s) => ![...speciesCantrips, ...(chosen.spellList ?? [])].some((x) => x.name === s.name))
-  const spellList = [...speciesCantrips, ...miSpells, ...(chosen.spellList ?? [])].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
+  // and a 2014 cleric's domain spells of level 1, always prepared (later ones come with the levels)
+  const spellList = withSubclassSpells([...speciesCantrips, ...miSpells, ...(chosen.spellList ?? [])], [{ name: cls.name, level: 1, subclass: firstSub }], c.ruleset)
+    .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
   const spellAbility = cls.spell ?? (speciesCantrips.length ? (c.ruleset === '5e' && c.speciesId === 'tiefling' ? 'cha' : 'int') : mi.find(Boolean)?.ability ?? '')
 
   const langs = languagesOf(c, cat)
@@ -883,7 +900,7 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset),
     ...(spellList.length ? { spellList } : {}),
     inventory: kit,
     currency: { cp: 0, sp: 0, ep: 0, gp: gold ? startingGold(c) : c.ruleset === '5e-2024' ? 50 + (kitDef?.gold ?? 0) : 10, pp: 0 },
-    features: { ...base.features, actions: attacks, traits: withResources(traits, [{ name: cls.name, level: 1 }], scores, c.ruleset) },
+    features: { ...base.features, actions: attacks, traits: withSpeciesUses(withResources(traits, [{ name: cls.name, level: 1 }], scores, c.ruleset), 1, c.ruleset) },
   }
   if (sheet.ac.auto) sheet.ac = { ...sheet.ac, ...acFromGear(sheet) }
   sheet.features.actions = attacks.map((f) => ({ ...f, text: attackText(sheet, f.attack!) }))

@@ -9,7 +9,7 @@ const UNIT: Record<string, string> = { feet: 'ft.', meters: 'm' }
 const signed = (n: number) => (n >= 0 ? `+${n}` : `−${Math.abs(n)}`)
 const title = (s: string) => s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-const upperFirstWords = (s: string) => s.replace(/w/g, (c) => c.toUpperCase())
+const upperFirstWords = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase())
 const ABILITIES = [['str', 'strength'], ['dex', 'dexterity'], ['con', 'constitution'], ['int', 'intelligence'], ['wis', 'wisdom'], ['cha', 'charisma']] as const
 
 export const crText = (cr: unknown): string => {
@@ -493,7 +493,7 @@ export function importPlan(e: LibraryEntry, index: Index): ImportPlan {
       const d = e.data
       if (d.size?.name) data.size = [resolveRef(index, 'size', d.size.key, d.size.name)]
       if (d.type?.name) data.creature_type = [resolveRef(index, 'creaturetype', d.type.key, d.type.name)]
-      if (d.alignment) data.alignment = [resolveRef(index, 'alignment', String(d.alignment).toLowerCase().replace(/s+/g, '-'), upperFirstWords(String(d.alignment)))]
+      if (d.alignment) data.alignment = [resolveRef(index, 'alignment', String(d.alignment).toLowerCase().replace(/\s+/g, '-'), upperFirstWords(String(d.alignment)))]
     }
     return { type, props: { library: e.key, data, ...(e.category === 'creature' ? { sheet: sheetFromCreature(e) } : {}) }, content: textDoc([], e) }
   }

@@ -14,7 +14,7 @@ const pad = (n: number) => String(n).padStart(2, '0')
 const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 const addDays = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return isoDay(d) }
 const niceDate = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
-const num = (n: number) => n.toLocaleString()
+const num = (n: number) => n.toLocaleString('en')
 
 function useWorldFor(wsId: string) {
   const loaded = useWorld((s) => s.wsId)

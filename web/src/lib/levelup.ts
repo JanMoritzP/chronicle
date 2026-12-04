@@ -1,4 +1,5 @@
 import { abilityMod, ABILITIES, type Ability, type Feature, type Proficiency, type Sheet, type Usage } from './sheet'
+import { classFeaturesGained, refreshFeatureTexts, withSpeciesUses, withSubclassSpells } from './classFeatures'
 
 // Levelling a 5e character up, the weight a character carries and the features a class page lists for a level.
 // Pure functions: they return the changes as a sheet patch (field path to value), never touch the sheet.
@@ -146,6 +147,16 @@ export function expertiseAt(className: string, level: number, ruleset: string = 
   if (modern && n === 'ranger') return level === 2 ? 1 : level === 9 ? 2 : 0
   if (modern && n === 'wizard') return level === 2 ? 1 : 0
   return 0
+}
+/** A skill a class gives at a level of its own: a 2024 barbarian's Primal Knowledge at 3, from the barbarian list. */
+export function classSkillsAt(className: string, level: number, ruleset: string = '5e'): number {
+  return rulesetOf(ruleset) === '5e-2024' && key(className) === 'barbarian' && level === 3 ? 1 : 0
+}
+/** How many kinds of weapons a 2024 class uses the mastery of, by class level. */
+export const MASTERY_COUNT: Record<string, (level: number) => number> = {
+  barbarian: (l) => (l >= 10 ? 4 : l >= 4 ? 3 : 2),
+  fighter: (l) => (l >= 16 ? 6 : l >= 10 ? 5 : l >= 4 ? 4 : 3),
+  paladin: () => 2, ranger: () => 2, rogue: () => 2,
 }
 /** The skills a 2024 wizard's Scholar may choose from. */
 export const SCHOLAR_SKILLS = ['arcana', 'history', 'investigation', 'medicine', 'nature', 'religion']
@@ -450,14 +461,16 @@ export function levelUp(sheet: Sheet, className: string, opts: { hit?: number; d
   const skills: Record<string, Proficiency> = { ...(sheet.profs?.skills ?? {}) }
   let skillsChanged = false
   const mcSkills = at < 0 && others.length ? MULTICLASS_SKILLS[key(name)] ?? 0 : 0
+  const primal = classSkillsAt(name, here.level, ruleset)
   const newSkills = (opts.skills ?? []).map(key).filter(Boolean)
-  if (newSkills.length > mcSkills) return { error: mcSkills ? `${name} as a second class gives ${mcSkills} skill.` : `${name} as a second class gives no skill.` }
+  if (newSkills.length > mcSkills + primal) return { error: primal ? `${name} ${here.level} gives ${primal} skill.` : mcSkills ? `${name} as a second class gives ${mcSkills} skill.` : `${name} as a second class gives no skill.` }
   for (const s of newSkills) {
     if (skills[s]) return { error: `The character is already proficient in ${s}.` }
     skills[s] = 'p'; skillsChanged = true
   }
   if (newSkills.length) lines.push(`Proficient in ${newSkills.join(' and ')}`)
   else if (mcSkills) warnings.push(`Choose the skill ${name} gives as a second class.`)
+  else if (primal) warnings.push(`Choose the skill Primal Knowledge gives, from the ${name.toLowerCase()} list.`)
   const exCount = expertiseAt(here.name, here.level, ruleset)
   const exChosen = [...new Set((opts.expertise ?? []).map(key).filter(Boolean))]
   if (exChosen.length > exCount) return { error: exCount ? `Expertise in at most ${exCount} skills at this level.` : 'This level gives no expertise.' }
@@ -528,16 +541,36 @@ export function levelUp(sheet: Sheet, className: string, opts: { hit?: number; d
     patch['spellcasting.pact'] = { level: pact.slotLevel, total: pact.count, used: Math.min(sheet.spellcasting?.pact?.used ?? 0, pact.count) }
     if (JSON.stringify(pact) !== JSON.stringify(pactBefore)) lines.push(`Pact Magic: ${pact.count} ${pact.count === 1 ? 'slot' : 'slots'} of level ${pact.slotLevel}, which come back on a short rest`)
   }
-  // the counted uses of the class's features (rages, ki, Channel Divinity) follow the new level and scores
+  // the class's own features of this level (with or without the library, whose text the panel may put in their place)
   const traits = (patch['features.traits'] as Feature[] | undefined) ?? sheet.features.traits
-  const counted = withResources(traits, classes, scores, ruleset)
+  const gained = classFeaturesGained(here.name, here.level, ruleset, here.subclass).filter((f) => !traits.some((t) => sameFeature(t.name, f.name)))
+  if (gained.length) lines.push(`New: ${gained.map((f) => f.name).join(', ')}`)
+  let withNew = gained.length ? [...traits, ...gained] : traits
+  // 2024 Weapon Mastery: more kinds of weapons at some levels
+  const mastery = ruleset === '5e-2024' ? MASTERY_COUNT[key(here.name)] : undefined
+  if (mastery && mastery(here.level) > mastery(here.level - 1)) {
+    const now = mastery(here.level)
+    lines.push(`Weapon Mastery: ${now} kinds of weapons`)
+    withNew = withNew.map((t) => (sameFeature(t.name, 'Weapon Mastery') ? { ...t, text: `Mastery of ${now} kinds of weapons. ${t.text.replace(/^Mastery of \d+ kinds of weapons\. /, '')}` } : t))
+  }
+  // the counted uses of the class's features (rages, ki, Channel Divinity) follow the new level and scores, and the texts that
+  // follow the level (Sneak Attack's dice) are written for it
+  const counted = withSpeciesUses(refreshFeatureTexts(withResources(withNew, classes, scores, ruleset), classes, ruleset), newLevel, ruleset)
+  // the spells a subclass always has prepared (domain and oath spells)
+  const list = sheet.spellList ?? []
+  const granted = withSubclassSpells(list, classes, ruleset)
+  if (granted !== list) {
+    patch.spellList = granted
+    const added = granted.filter((g) => g.always && !list.some((x) => x.name === g.name && x.always)).map((g) => g.name)
+    if (added.length) lines.push(`Always prepared: ${added.join(', ')}`)
+  }
   // Mystic Arcanum: a warlock spell of level 6 to 9, once per long rest
   const arcanum = key(here.name) === 'warlock' ? ({ 11: 6, 13: 7, 15: 8, 17: 9 } as Record<number, number>)[here.level] : undefined
   if (arcanum) {
     counted.push({ name: `Mystic Arcanum (level ${arcanum})`, text: `Choose one warlock spell of level ${arcanum}. Cast it once without a spell slot; it comes back after a long rest.`, usage: { type: 'perDay', times: 1 } })
     lines.push(`Mystic Arcanum: one warlock spell of level ${arcanum}, once per long rest`)
   }
-  if (counted !== traits) patch['features.traits'] = counted
+  if (counted !== (patch['features.traits'] ?? sheet.features.traits)) patch['features.traits'] = counted
   return { patch, lines, newLevel, warnings }
 }
 

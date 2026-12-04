@@ -8,6 +8,7 @@ import { Bubbles, Num, Txt } from './CharacterSheet'
 import { FeatureList } from './Pf2eSheet'
 import { Select } from './Select'
 import type { SheetPatch } from './SheetView'
+import { HpBar } from './HpBar'
 
 // A Pathfinder 2e player character. Everything that follows from level, ranks and modifiers is worked out here and written back
 // with each edit (perception, saves, armor class), so the table and the initiative never disagree with the sheet.
@@ -83,7 +84,7 @@ export function Pf2eCharacterSheet({ sheet, set, roll }: { sheet: Sheet; set?: (
         </div>
         <div className="cs-box cs-hp">
           <Heart size={14} /><b>Hit points</b>
-          <div className="tt-hpbar" aria-hidden><span style={{ width: `${ratio * 100}%`, background: ratio > 0.5 ? '#4caf50' : ratio > 0.25 ? '#f1c40f' : '#e74c3c' }} /></div>
+          <HpBar ratio={ratio} />
           {edit ? (
             <span className="cs-hpfields">
               <Num label="Current hit points" value={cur} min={-999} width={56} onChange={(n) => act({ 'hp.current': Math.min(n, sheet.hp.max) })} />/

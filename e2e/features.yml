@@ -694,6 +694,9 @@ areas:
       - id: sheet.levelup-expertise
         name: "Levelling up asks for expertise where the class gets it (rogue 6, bard, 2024 ranger and wizard) and for the skill a second class gives; attacks say how many the Attack action makes, Rage damage and Sneak Attack, with rolls of their own"
         files: [web/src/lib/levelup.ts, web/src/components/LevelUpPanel.tsx, web/src/lib/derived.ts, web/src/lib/sheet.ts]
+      - id: sheet.class-features
+        name: "The features of the twelve classes from level 1 to 20 without a library (2014 and 2024), texts that follow the level (Sneak Attack, Expertise, a subclass named), always prepared domain and oath spells, Primal Knowledge, more weapon masteries, Feral Instinct on initiative and species traits counted by the proficiency bonus"
+        files: [web/src/lib/classFeatures.ts, web/src/lib/levelup.ts, web/src/lib/builder.ts, web/src/components/LevelUpPanel.tsx, web/src/components/SpellBook.tsx]
       - id: sheet.levelup
         name: "Level up a character with hit points, hit dice, spell slots and class features, and count weight and attunement"
         files: [web/src/components/LevelUpPanel.tsx, web/src/lib/levelup.ts, web/src/components/CharacterSheet.tsx]

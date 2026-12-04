@@ -196,6 +196,13 @@ function PageBody({ page }: { page: FullPage }) {
 
 function EntryPeek({ target, onClose }: { target: Shown; onClose: () => void }) {
   const body = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLDivElement>(null)
+  // the keyboard moves into the window, and back to the link that opened it when it closes
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null
+    box.current?.focus()
+    return () => { if (before?.isConnected) before.focus() }
+  }, [])
   // the text is drawn after it has loaded (a page's text a moment later still), so watch for the section's heading
   useEffect(() => {
     const el = body.current
@@ -232,7 +239,16 @@ function EntryPeek({ target, onClose }: { target: Shown; onClose: () => void }) 
   }
   return (
     <div className="overlay dialog-overlay peek-overlay" onMouseDown={onClose}>
-      <div className="dialog peek" role="dialog" aria-modal="true" aria-label={title || 'Entry'} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="dialog peek" role="dialog" aria-modal="true" aria-label={title || 'Entry'} ref={box} tabIndex={-1} onMouseDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          // Tab stays in the window
+          if (e.key !== 'Tab' || !box.current) return
+          const all = [...box.current.querySelectorAll<HTMLElement>('button, a[href], input, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.hasAttribute('disabled'))
+          if (!all.length) return
+          const first = all[0], last = all[all.length - 1]
+          if (e.shiftKey && (document.activeElement === first || document.activeElement === box.current)) { e.preventDefault(); last.focus() }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+        }}>
         <div className="peek-head">
           <h3>{title || 'Loading…'}</h3>
           <button className="btn sm" title="Open it as a page" onClick={openFull}><ExternalLink size={12} /> Open</button>

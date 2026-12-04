@@ -178,7 +178,8 @@ export function SpellBook({ sheet, edit, canSet, act, roll }: { sheet: Sheet; ed
                     ? <span className="spell-always" title="Always prepared">always</span>
                     : <input type="checkbox" checked={!!s.prepared} disabled={!canSet} aria-label={`Prepared: ${s.name}`} title="Prepared today" onChange={(e) => change(s, { prepared: e.target.checked || undefined })} />)}
                   <EntryLink name={s.name} categories={['spell']} />
-                  {several && s.class && <span className="muted spell-class">{s.class}</span>}
+                  {s.class && (several || !r) ? <span className="muted spell-class">{s.class}</span>
+                    : s.always && s.level === 0 && <span className="muted spell-class" title="From the species or a feat: not counted with the class's cantrips">not counted</span>}
                   {!edit && <CastButton sheet={sheet} spell={s} set={canSet ? act : undefined} roll={roll} />}
                   {edit && prepares && (
                     <label className="tt-check spell-always-toggle" title="Always prepared, and not counted (a domain or oath spell)">

@@ -1,10 +1,11 @@
 import { Check, ChevronLeft, ChevronRight, Dices, Plus, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import {
-  buildCharacter, CLASS_PICKS, CLASSES, expertiseCount, extraSkillCount, finalScores, grantedSkills, kitsOf, languagesOf, LANGUAGES, levelOnePicks, pickProblems, POINT_BUDGET,
+  buildCharacter, CLASS_PICKS, CLASSES, classSkillCount, expertiseCount, extraSkillCount, finalScores, grantedSkills, kitsOf, languagesOf, LANGUAGES, levelOnePicks, pickProblems, POINT_BUDGET,
   POINT_COST, pointsSpent, problems, rollScores, spellPicks, STANDARD_ARRAY, startingGold, suggestedScores, targetLevel, type Choices, type FeaturesAt, type Ruleset,
 } from '../lib/builder'
 import { useLibrary } from '../lib/library'
+import { classFeaturesGained } from '../lib/classFeatures'
 import { featuresAt, open5eClass } from './LevelUpPanel'
 import type { LibraryEntry } from '../types'
 import { api } from '../api'
@@ -123,7 +124,8 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
   const spellsDone = !!library && (!library.length || (chosenSpells.filter((s) => s.level === 0).length === need.cantrips && chosenSpells.filter(counted).length === need.spells && arcanumDone))
 
   const scoresDone = ABILITIES.every((a) => c.base[a] >= 3) && (ruleset !== '5e-2024' || !bg?.abilities?.length || !!c.bonus.spread || (!!c.bonus.plus2 && !!c.bonus.plus1 && c.bonus.plus1 !== c.bonus.plus2))
-  const skillsDone = !!cls && c.skills.length === cls.skills.count && (c.extraSkills ?? []).length === extraCount && (c.expertise ?? []).length === exCount
+  const classSkills = classSkillCount(c, cat)
+  const skillsDone = !!cls && c.skills.length === classSkills && (c.extraSkills ?? []).length === extraCount && (c.expertise ?? []).length === exCount
 
   // ---- the steps ----
   const classStep = (
@@ -135,7 +137,7 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
           <b>{k.name}</b>
           {origin(k.id)}
           <span className="muted">d{k.die} hit die · {k.primary.map((a) => an[a].name).join(' and ')}{k.spell ? ' · casts spells' : ''}</span>
-          <small>{k.features[0] ? `${k.features[0].name}: ${k.features[0].text}` : 'No features yet'}</small>
+          {(() => { const f = (CLASSES.some((x) => x.id === k.id) ? classFeaturesGained(k.name, 1, ruleset) : k.features)[0]; return <small>{f ? `${f.name}: ${f.text}` : 'No features yet'}</small> })()}
         </button>
       ))}
       {canMake && <button className="cb-card hb-new" onClick={() => setMaking('class')}><Plus size={16} /><b>New class</b><small>Make a class of your own, right here.</small></button>}
@@ -262,14 +264,14 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
   const extraFrom = () => [ruleset === '5e' && species?.id === 'half-elf' && 'Skill Versatility', ruleset === '5e-2024' && species?.id === 'human' && 'Skillful', (bg?.feat === 'Skilled' || c.options?.originFeat === 'Skilled') && 'the Skilled feat'].filter(Boolean).join(', ')
   const skillsStep = cls && (
     <div>
-      <p className="muted cb-hint">As a {cls.name.toLowerCase()}, choose {cls.skills.count}. {granted.length ? `You already have ${granted.map(titleCase).join(', ')} from your ${[bg && 'background', species?.skills?.length && 'species'].filter(Boolean).join(' and ')}.` : ''}</p>
+      <p className="muted cb-hint">As a {cls.name.toLowerCase()}, choose {classSkills}{classSkills > cls.skills.count ? ' (one for Primal Knowledge)' : ''}. {granted.length ? `You already have ${granted.map(titleCase).join(', ')} from your ${[bg && 'background', species?.skills?.length && 'species'].filter(Boolean).join(' and ')}.` : ''}</p>
       <div className="cb-skills">
         {Object.keys(SKILLS).map((k) => {
           const has = granted.includes(k), picked = c.skills.includes(k), allowed = choosable.includes(k) && !has
           const bonus = abilityMod(scores[SKILLS[k]]) + (has || picked ? 2 : 0)
           return (
             <label key={k} className={`cb-skill${has ? ' granted' : ''}${!allowed && !has ? ' off' : ''}`}>
-              <input type="checkbox" checked={has || picked} disabled={has || !allowed || (!picked && c.skills.length >= cls.skills.count)} onChange={(e) => set({ skills: e.target.checked ? [...c.skills, k] : c.skills.filter((x) => x !== k), ...(e.target.checked ? {} : { expertise: (c.expertise ?? []).filter((x) => x !== k) }) })} />
+              <input type="checkbox" checked={has || picked} disabled={has || !allowed || (!picked && c.skills.length >= classSkills)} onChange={(e) => set({ skills: e.target.checked ? [...c.skills, k] : c.skills.filter((x) => x !== k), ...(e.target.checked ? {} : { expertise: (c.expertise ?? []).filter((x) => x !== k) }) })} />
               <span className="grow">{titleCase(k)} <small className="muted">{an[SKILLS[k]].short}</small></span>
               <b>{signed(bonus)}</b>
             </label>

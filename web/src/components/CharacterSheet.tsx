@@ -3,7 +3,7 @@ import type { SheetSection } from '../lib/systems'
 import { Heart, ImageIcon, Moon, Plus, Shield, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import {
-  ABILITIES, SKILLS, abilityMod, armorClass, characterLevel, characterSpeedText, checkBonus, initiativeBonus, levelForXp, longRestPatch, passivePerception, patchSheetLocal, proficiency, saveBonus, signed, skillBonus, skillRoll, speedBonus, spellAttack, spellDC, XP_LEVELS,
+  ABILITIES, SKILLS, abilityMod, armorClass, characterLevel, characterSpeedText, checkBonus, initiativeAdvantage, initiativeBonus, levelForXp, longRestPatch, passivePerception, patchSheetLocal, proficiency, saveBonus, signed, skillBonus, skillRoll, speedBonus, spellAttack, spellDC, XP_LEVELS,
   usesLeft, usesOf, type Ability, type Feature, type InventoryItem, type Proficiency, type Sheet,
 } from '../lib/sheet'
 import { acFromGear, characterDerived } from '../lib/derived'
@@ -24,6 +24,7 @@ import { Select } from './Select'
 import { EntryLink, FeatureLink, ListLinks, SheetLinksHost, type Origin } from './SheetLinks'
 import { SpellBook } from './SpellBook'
 import { makeLinker, useAutoLinks } from './useAutoLinks'
+import { HpBar } from './HpBar'
 
 // A player character: the same sheet as a creature, with what a player tracks through a game. Editable by people who can edit the page;
 // everything derived (modifiers, saves, skills, spell save DC) is worked out from the level and the proficiencies.
@@ -208,8 +209,8 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
         <div className="cs-line cs-facts">
           <span className="cs-pill"><b>Level</b> {level}</span><span className="cs-pill"><b>Proficiency</b> {signed(pb)}</span>
           <label className="cs-pill cs-insp"><input type="checkbox" disabled={!canSet} checked={!!sheet.inspiration} onChange={(e) => act({ inspiration: e.target.checked })} />{sheet.ruleset === '5e-2024' ? 'Heroic Inspiration' : 'Inspiration'}</label>
-          <label className="cs-pill" title={level < 20 ? `Level ${level + 1} at ${XP_LEVELS[level].toLocaleString()} XP` : undefined}>XP{canSet ? <Num label="Experience points" value={sheet.xp} width={70} onChange={(n) => act({ xp: n })} /> : <span>{sheet.xp ?? 0}</span>}
-            {level < 20 && <small className="muted">of {XP_LEVELS[level].toLocaleString()}</small>}</label>
+          <label className="cs-pill" title={level < 20 ? `Level ${level + 1} at ${XP_LEVELS[level].toLocaleString('en')} XP` : undefined}>XP{canSet ? <Num label="Experience points" value={sheet.xp} width={70} onChange={(n) => act({ xp: n })} /> : <span>{sheet.xp ?? 0}</span>}
+            {level < 20 && <small className="muted">of {XP_LEVELS[level].toLocaleString('en')}</small>}</label>
           {!!sheet.xp && levelForXp(sheet.xp) > level && <span className="cs-pill cs-xp-ready" role="status">Enough XP for level {levelForXp(sheet.xp)}</span>}
         </div>
         <div className="cs-tools">
@@ -228,7 +229,7 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
         <div className="cs-box"><Shield size={14} /><b>Armor class</b>{edit && !sheet.ac.auto ? <Num label="Armor class" value={sheet.ac.value} max={99} onChange={(n) => act({ 'ac.value': n })} /> : <span title={[sheet.ac.note, armorClass(sheet) !== sheet.ac.value ? `${sheet.ac.value} and ${armorClass(sheet) - sheet.ac.value} from equipped items` : ''].filter(Boolean).join('; ') || undefined}>{armorClass(sheet)}</span>}
           {edit && <label className="tt-check" title="Work the armor class out from the armor and shield equipped, Dexterity and the class"><input type="checkbox" checked={!!sheet.ac.auto} onChange={(e) => act({ ac: e.target.checked ? { ...sheet.ac, ...acFromGear(sheet), auto: true } : { value: sheet.ac.value, note: sheet.ac.note } })} />from armor</label>}
           {!edit && sheet.ac.auto && sheet.ac.note && <small className="muted">{sheet.ac.note}</small>}</div>
-        <button className="cs-box cs-roll" disabled={!roll} title="Roll initiative" onClick={() => check(initiativeBonus(sheet), 'Initiative')}><b>Initiative</b><span>{signed(initiativeBonus(sheet))}</span></button>
+        <button className="cs-box cs-roll" disabled={!roll} title={initiativeAdvantage(sheet) ? 'Roll initiative, with advantage (Feral Instinct)' : 'Roll initiative'} onClick={() => roll?.(`1d20${bonus(initiativeBonus(sheet))}${initiativeAdvantage(sheet) ? ' adv' : ''}`, 'Initiative')}><b>Initiative</b><span>{signed(initiativeBonus(sheet))}</span></button>
         <div className="cs-box"><b>Speed</b>{edit ? (
           <span className="cs-speeds">
             <Num label="Walking speed" value={sheet.speed.walk} width={56} onChange={(n) => act({ 'speed.walk': n })} />
@@ -237,7 +238,7 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
         ) : <span title={speedBonus(sheet).why.join(', ') || undefined}>{characterSpeedText(sheet)}</span>}</div>
         <div className="cs-box cs-hp">
           <Heart size={14} /><b>Hit points</b>
-          <div className="tt-hpbar" aria-hidden><span style={{ width: `${ratio * 100}%`, background: ratio > 0.5 ? '#4caf50' : ratio > 0.25 ? '#f1c40f' : '#e74c3c' }} /></div>
+          <HpBar ratio={ratio} />
           {canSet ? (
             <span className="cs-hpfields">
               <Num label="Current hit points" value={cur} min={-999} width={56} onChange={(n) => act({ 'hp.current': Math.min(n, sheet.hp.max) })} />/

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { Select } from './Select'
 import { useRules } from '../lib/pack'
-import { ABILITIES, FEATURE_GROUPS, PF_SKILLS, multipleAttack, pfLore, pfPerception, pfSave, pfSkill, pfStrike, SKILLS, abilityMod, armorClass, crText, initiativeBonus, isCharacter, passivePerception, rollsIn, saveBonus, sheetOf, signed, skillBonus, skillRoll, speedText, usesLeft, usesOf, checkBonus, characterSpeedText, proficiency, type AttackData, type Sheet } from '../lib/sheet'
+import { ABILITIES, FEATURE_GROUPS, PF_SKILLS, multipleAttack, pfLore, pfPerception, pfSave, pfSkill, pfStrike, SKILLS, abilityMod, armorClass, crText, initiativeAdvantage, initiativeBonus, isCharacter, passivePerception, rollsIn, saveBonus, sheetOf, signed, skillBonus, skillRoll, speedText, usesLeft, usesOf, checkBonus, characterSpeedText, proficiency, type AttackData, type Sheet } from '../lib/sheet'
 import { attackAbilityMod, MASTERY_TEXT } from '../lib/derived'
 
 // The sheet of a creature as a table card: every number that can be rolled is a button.
@@ -78,7 +78,7 @@ function Pf2eCard({ sheet, roll }: { sheet: Sheet; roll: RollFn }) {
       <div className="tt-sheet-sub muted">Creature {p.level}{p.traits.length ? ` · ${p.traits.join(', ')}` : ''}</div>
       <div className="tt-sheet-facts">
         <span><b>AC</b> {armorClass(sheet)}</span><span><b>HP</b> {sheet.hp.max}</span><span><b>Speed</b> {speedText(sheet)}</span>
-        <button className="tt-roll" title="Roll initiative with Perception" onClick={() => check(initiativeBonus(sheet), 'Initiative')}>Initiative {signed(initiativeBonus(sheet))}</button>
+        <button className="tt-roll" title="Roll initiative with Perception" onClick={() => roll(`1d20${bonus(initiativeBonus(sheet))}${initiativeAdvantage(sheet) ? ' adv' : ''}`, 'Initiative')}>Initiative {signed(initiativeBonus(sheet))}</button>
       </div>
       <div className="tt-chips" role="group" aria-label="Checks and saves">
         <button className="tt-roll prof" onClick={() => check(p.char ? pfPerception(sheet) : p.perception, 'Perception')}>Perception {signed(p.char ? pfPerception(sheet) : p.perception)}</button>
@@ -170,7 +170,7 @@ export function SheetCard({ sheet, roll, onPatch, attack }: { sheet: Sheet; roll
         <span><b>HP</b> {isCharacter(sheet) ? `${sheet.hp.current ?? sheet.hp.max} / ${sheet.hp.max}` : `${sheet.hp.max}${sheet.hp.formula ? ` (${sheet.hp.formula})` : ''}`}</span>
         <span><b>Speed</b> {characterSpeedText(sheet)}</span>
         {sheet.cr != null && <span><b>CR</b> {crText(sheet.cr)}</span>}
-        <button className="tt-roll" title="Roll initiative. Shift for advantage, Ctrl for disadvantage." onClick={(e) => check(e, initiativeBonus(sheet), 'Initiative')}>Initiative {signed(initiativeBonus(sheet))}</button>
+        <button className="tt-roll" title="Roll initiative. Shift for advantage, Ctrl for disadvantage." onClick={(e) => roll(`1d20${bonus(initiativeBonus(sheet))}${mode(e) || (initiativeAdvantage(sheet) ? ' adv' : '')}`, 'Initiative')}>Initiative {signed(initiativeBonus(sheet))}</button>
         <span><b>Passive Perception</b> {passivePerception(sheet)}</span>
       </div>
       <div className="tt-abil" role="group" aria-label="Ability checks">

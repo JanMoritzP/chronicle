@@ -60,7 +60,8 @@ export function spellsOf(list: SpellEntry[] | undefined, cls: string, rules: Cla
 export function spellCounts(list: SpellEntry[] | undefined, r: ClassSpellRules): { cantrips: number; spells: number } {
   const mine = list ?? []
   return {
-    cantrips: mine.filter((s) => s.level === 0).length,
+    // a cantrip of the species or a feat is always known and not counted
+    cantrips: mine.filter((s) => s.level === 0 && !s.always).length,
     spells: mine.filter((s) => s.level > 0 && !s.always && (r.mode === 'known' || s.prepared)).length,
   }
 }

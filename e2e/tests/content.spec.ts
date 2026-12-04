@@ -303,6 +303,45 @@ test('a rogue takes expertise when levelling to 6, and the sneak attack shows on
   await expect(cs).toContainText('Sneak Attack: 3d6 once a turn')
 })
 
+test('a 2024 barbarian gets the features of the level without a library, and its texts follow the level', { tag: '@feature:sheet.class-features' }, async ({ app, makePage }) => {
+  const sheet = {
+    v: 1, ruleset: '5e-2024', kind: 'character', name: 'Brakka', size: 'Medium', type: 'humanoid', alignment: '',
+    abilities: { str: 16, dex: 14, con: 15, int: 8, wis: 12, cha: 10 }, ac: { value: 14, note: '' }, hp: { max: 25, formula: '', current: 25, temp: 0 },
+    speed: { walk: 30 }, saves: {}, skills: {}, senses: {}, vulnerabilities: '', resistances: '', immunities: '', conditionImmunities: '', languages: '',
+    features: { traits: [
+      // the texts the builder wrote before: the count of rages in the text is gone after the level up
+      { name: 'Rage', text: 'Bonus action: advantage on Strength checks and saves, extra damage with Strength attacks, resistance to bludgeoning, piercing and slashing damage. Twice per long rest.' },
+      { name: 'Stonecunning', text: 'Tremorsense 60 feet as a bonus action, proficiency bonus times per long rest.' },
+    ], actions: [], bonus: [], reactions: [], legendary: [] },
+    classes: [{ name: 'Barbarian', level: 2 }], hitDice: [{ sides: 12, total: 2, used: 0 }], profs: { saves: ['str', 'con'], skills: { athletics: 'p', survival: 'p' } },
+  }
+  await makePage('Brakka', { props: { type: 'pc', sheet } })
+  await app.reload()
+  await openPage(app, 'Brakka')
+  await app.getByRole('button', { name: 'Edit sheet' }).click()
+  await app.getByRole('button', { name: 'Level up', exact: true }).click()
+  const panel = app.getByRole('dialog', { name: 'Level up' })
+  // Primal Knowledge: one more skill from the barbarian list
+  const primal = panel.getByRole('group', { name: 'Primal Knowledge' })
+  await expect(primal.getByRole('button', { name: 'arcana' })).toHaveCount(0)
+  await primal.getByRole('button', { name: 'intimidation' }).click()
+  await panel.getByLabel('Subclass', { exact: true }).fill('Path of the Berserker')
+  const changes = panel.getByRole('list', { name: 'What changes' })
+  await expect(changes).toContainText('New: Primal Knowledge')
+  await expect(changes).toContainText('Proficient in intimidation')
+  await panel.getByRole('button', { name: /^Level up to 3$/ }).click()
+  await expect(panel).toHaveCount(0)
+  await app.getByRole('button', { name: 'Done editing' }).click()
+  const cs = app.getByLabel('Character sheet')
+  await expect(cs.getByRole('button', { name: /^Intimidation \+2/ })).toBeVisible()
+  await expect(cs).toContainText('Primal Knowledge')
+  await expect(cs).not.toContainText('Twice per long rest')
+  // the uses that follow the proficiency bonus are counted
+  await expect(cs.getByRole('group', { name: 'Stonecunning uses spent' }).getByRole('button')).toHaveCount(2)
+  // the hit point bar takes its colour from the theme
+  await expect(cs.locator('.tt-hpbar span')).toHaveAttribute('data-level', 'good')
+})
+
 test('a character levels up, and what they carry and are attuned to is counted', { tag: '@feature:sheet.levelup' }, async ({ app, makePage }) => {
   await makePage('Garrick', { props: { type: 'pc' } })
   await app.reload()

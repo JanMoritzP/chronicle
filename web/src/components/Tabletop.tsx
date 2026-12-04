@@ -39,6 +39,7 @@ import { ChatPanel, CombatPanel, LinkPage, PagePicture, SightLight, TokenSheet, 
 import { Select } from './Select'
 import { MoodSelect } from './WorldLook'
 import { blockedPath } from '../tabletop/movement'
+import { HpBar } from './HpBar'
 
 const WALL_HINTS = {
   wall: 'Stops sight, light and tokens',
@@ -538,7 +539,7 @@ function MyStrip() {
   return (
     <div className="tt-strip" aria-label={`${mine.name} hit points`}>
       <b className="ellipsis">{mine.name}</b>
-      <div className="tt-hpbar" aria-hidden><span style={{ width: `${ratio * 100}%`, background: ratio > 0.5 ? '#4caf50' : ratio > 0.25 ? '#f1c40f' : '#e74c3c' }} /></div>
+      <HpBar ratio={ratio} />
       <span className="tt-strip-hp">{hp.value ?? 0}/{hp.max}{hp.temp ? ` +${hp.temp}` : ''}</span>
       {can && <><button className="btn sm" onClick={() => change(1)}>Damage</button><button className="btn sm" onClick={() => change(-1)}>Heal</button></>}
     </div>
