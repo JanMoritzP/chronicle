@@ -1,6 +1,6 @@
 {
   "name": "chronicle-desktop",
-  "version": "0.113.1",
+  "version": "0.114.0",
   "private": true,
   "description": "Desktop window for a Chronicle server",
   "main": "main.js",

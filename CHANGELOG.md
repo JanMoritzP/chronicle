@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.114.0 (2026-12-04)
+
+### Features
+- casting spends a slot of the spell's level or higher and rolls its damage there, cantrips grow with the character, exhaustion has levels the table applies, Jack of All Trades, Remarkable Athlete, Reliable Talent and Aura of Protection count, armor class can follow the armor worn, every speed shows with what the class adds, XP says when the next level is reached, armor and weapon training have their own fields (2024 multiclassing too), and the builder makes characters up to level 20 with the 2024 kits, weapon masteries, orders, Magic Initiate spells and the 2014 ranger's choices
+
 ## 0.113.1 (2026-12-04)
 
 ### Bug Fixes
