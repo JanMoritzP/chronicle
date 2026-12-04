@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.116.0 (2026-12-04)
+
+### Features
+- levelling up asks for expertise and a second class's skill, attacks show Extra Attack, Rage damage and Sneak Attack with rolls of their own, the builder takes a feat or an Epic Boon in place of the scores and a warlock's Mystic Arcanum, monk weapons use the Martial Arts die, and exhaustion, grappled, restrained and slowed take a token's speed
+
 ## 0.115.0 (2026-12-04)
 
 ### Features
