@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.113.0 (2026-12-04)
+
+### Features
+- the character builder asks for the level 1 choices (a 2014 cleric's domain, sorcerer's origin and warlock's patron, a fighting style, dragon ancestry, elf, gnome and goliath lineages, tiefling legacy, a human's Origin feat, open languages, extra skills and a rogue's expertise), lets you choose spells from the class list, and starts you with a kit of your choice or gold
+
 ## 0.112.0 (2026-12-03)
 
 ### Features
