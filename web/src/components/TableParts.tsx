@@ -15,7 +15,7 @@ import { LightFields } from './TableLight'
 import { SheetCard, catchRoll, loadSheet, useSheet, type AttackKit } from './TableSheet'
 import { PhoneSheet } from './PhoneSheet'
 import { useNarrow } from '../lib/useNarrow'
-import { armorClass } from '../lib/sheet'
+import { armorClass, walkSpeed } from '../lib/sheet'
 
 const VALUED = new Set(['Clumsy', 'Doomed', 'Drained', 'Dying', 'Enfeebled', 'Frightened', 'Sickened', 'Slowed', 'Stunned', 'Stupefied', 'Wounded'])
 interface Effect { id: string; until?: 'turn'; name: string; rounds: number | null; ac?: number; attack?: string; save?: string; from?: string; concentration?: boolean; condition?: string }
@@ -227,7 +227,7 @@ export function LinkPage({ token }: { token: Token }) {
     // the character's own token picture first, else its portrait
     const picture = [info.token, info.portrait].find((u) => u && /^\/api\/uploads\/[A-Za-z0-9-]+$/.test(u))
     sendTable({ t: 'token.update', id: token.id, patch: { pageId: id, ...(token.name ? {} : { name: title }), ...(!token.image && picture ? { image: picture } : {}) } })
-    if (info.sheet) sendTable({ t: 'token.stat', id: token.id, stat: { hp: { value: info.sheet.hp.current ?? info.sheet.hp.max, max: info.sheet.hp.max, temp: info.sheet.hp.temp ?? 0 }, ac: armorClass(info.sheet), hpPrivate: info.type === 'monster' } })
+    if (info.sheet) sendTable({ t: 'token.stat', id: token.id, stat: { hp: { value: info.sheet.hp.current ?? info.sheet.hp.max, max: info.sheet.hp.max, temp: info.sheet.hp.temp ?? 0 }, ac: armorClass(info.sheet), ...(info.sheet.speed.walk ? { speed: walkSpeed(info.sheet) } : {}), hpPrivate: info.type === 'monster' } })
   }
   return (
     <div className="tt-link">

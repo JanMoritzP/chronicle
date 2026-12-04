@@ -1,7 +1,7 @@
 import { ABILITIES, abilityMod, emptyCharacter, patchSheetLocal, type Ability, type AttackData, type Feature, type InventoryItem, type Proficiency, type Sheet, type SpellEntry } from './sheet'
-import { spellsFromText } from './spells'
+import { spellRules, spellsFromText } from './spells'
 import { CLASS_TRAINING, givesAsi, joinTraining, levelUp, pactSlots, slotsFor, SUBCLASSES, subclassLevel, withResources } from './levelup'
-import { acFromGear, attackText, MASTERY_TEXT, WEAPON_MASTERY } from './derived'
+import { acFromGear, attackText, martialArtsDie, MASTERY_TEXT, WEAPON_MASTERY } from './derived'
 
 // Making a new 5e character step by step: class, species, background, ability scores, skills, equipment. The rules are the
 // System Reference Document's (5.1 for the 2014 rules, 5.2 for 2024), kept short: names, numbers and one line per feature,
@@ -411,18 +411,18 @@ export const MI_CLASSES = ['Cleric', 'Druid', 'Wizard'] as const
 type MiClass = (typeof MI_CLASSES)[number]
 export const MI_SPELLS: Record<MiClass, { cantrips: string[]; spells: string[]; defaults: [string, string, string]; ability: Ability }> = {
   Cleric: {
-    cantrips: ['Guidance', 'Light', 'Mending', 'Resistance', 'Sacred Flame', 'Spare the Dying', 'Thaumaturgy', 'Toll the Dead', 'Word of Radiance'],
+    cantrips: ['Guidance', 'Light', 'Mending', 'Resistance', 'Sacred Flame', 'Spare the Dying', 'Thaumaturgy'],
     spells: ['Bane', 'Bless', 'Command', 'Create or Destroy Water', 'Cure Wounds', 'Detect Evil and Good', 'Detect Magic', 'Detect Poison and Disease', 'Guiding Bolt', 'Healing Word', 'Inflict Wounds', 'Protection from Evil and Good', 'Purify Food and Drink', 'Sanctuary', 'Shield of Faith'],
     defaults: ['Guidance', 'Sacred Flame', 'Healing Word'], ability: 'wis',
   },
   Druid: {
-    cantrips: ['Druidcraft', 'Elementalism', 'Guidance', 'Mending', 'Message', 'Poison Spray', 'Produce Flame', 'Resistance', 'Shillelagh', 'Spare the Dying', 'Starry Wisp', 'Thorn Whip', 'Thunderclap'],
-    spells: ['Animal Friendship', 'Cure Wounds', 'Detect Magic', 'Detect Poison and Disease', 'Entangle', 'Faerie Fire', 'Fog Cloud', 'Goodberry', 'Healing Word', 'Ice Knife', 'Jump', 'Longstrider', 'Protection from Evil and Good', 'Purify Food and Drink', 'Speak with Animals', 'Thunderwave'],
+    cantrips: ['Druidcraft', 'Elementalism', 'Guidance', 'Mending', 'Message', 'Poison Spray', 'Produce Flame', 'Resistance', 'Shillelagh', 'Spare the Dying', 'Starry Wisp'],
+    spells: ['Animal Friendship', 'Charm Person', 'Create or Destroy Water', 'Cure Wounds', 'Detect Magic', 'Detect Poison and Disease', 'Entangle', 'Faerie Fire', 'Fog Cloud', 'Goodberry', 'Healing Word', 'Ice Knife', 'Jump', 'Longstrider', 'Protection from Evil and Good', 'Purify Food and Drink', 'Speak with Animals', 'Thunderwave'],
     defaults: ['Guidance', 'Produce Flame', 'Goodberry'], ability: 'wis',
   },
   Wizard: {
-    cantrips: ['Acid Splash', 'Chill Touch', 'Dancing Lights', 'Elementalism', 'Fire Bolt', 'Light', 'Mage Hand', 'Mending', 'Message', 'Minor Illusion', 'Poison Spray', 'Prestidigitation', 'Ray of Frost', 'Shocking Grasp', 'Thunderclap', 'Toll the Dead', 'True Strike'],
-    spells: ['Alarm', 'Burning Hands', 'Charm Person', 'Color Spray', 'Comprehend Languages', 'Detect Magic', 'Disguise Self', 'Expeditious Retreat', 'False Life', 'Feather Fall', 'Find Familiar', 'Fog Cloud', 'Grease', 'Ice Knife', 'Identify', 'Illusory Script', 'Jump', 'Longstrider', 'Mage Armor', 'Magic Missile', 'Protection from Evil and Good', 'Ray of Sickness', 'Shield', 'Silent Image', 'Sleep', 'Thunderwave', 'Unseen Servant'],
+    cantrips: ['Acid Splash', 'Chill Touch', 'Dancing Lights', 'Elementalism', 'Fire Bolt', 'Light', 'Mage Hand', 'Mending', 'Message', 'Minor Illusion', 'Poison Spray', 'Prestidigitation', 'Ray of Frost', 'Shocking Grasp', 'True Strike'],
+    spells: ['Alarm', 'Burning Hands', 'Charm Person', 'Chromatic Orb', 'Color Spray', 'Comprehend Languages', 'Detect Magic', 'Disguise Self', 'Expeditious Retreat', 'False Life', 'Feather Fall', 'Find Familiar', 'Floating Disk', 'Fog Cloud', 'Grease', 'Hideous Laughter', 'Ice Knife', 'Identify', 'Illusory Script', 'Jump', 'Longstrider', 'Mage Armor', 'Magic Missile', 'Protection from Evil and Good', 'Ray of Sickness', 'Shield', 'Silent Image', 'Sleep', 'Thunderwave', 'Unseen Servant'],
     defaults: ['Fire Bolt', 'Mage Hand', 'Shield'], ability: 'int',
   },
 }
@@ -464,17 +464,54 @@ const SPELL_START: Record<Ruleset, Record<string, { cantrips: number; spells: nu
     sorcerer: { cantrips: 4, spells: 2, prepares: true }, warlock: { cantrips: 2, spells: 2, prepares: true }, wizard: { cantrips: 3, spells: 6, prepares: false },
   },
 }
-/**
- * How many cantrips and level 1 spells the character chooses from their class's list, or null when the builder does not know
- * (a class that casts nothing at level 1, or a homebrew one). A wizard's spells go into the spellbook and are prepared there.
- */
-export function spellPicks(c: Choices, cat: Catalog = catalogFor(c.ruleset)): { cantrips: number; spells: number; prepares: boolean; book: boolean } | null {
+export interface SpellPicks {
+  cantrips: number
+  /** spells known or prepared; a wizard's spellbook */
+  spells: number
+  prepares: boolean
+  book: boolean
+  /** the highest spell level the character can choose */
+  maxLevel: number
+}
+
+/** The final scores at the chosen level: what the ability score improvements the builder gives (see asiFor) add. */
+export function scoresAt(c: Choices, cat: Catalog = catalogFor(c.ruleset)): Record<Ability, number> {
   const cls = cat.classes.find((x) => x.id === c.classId)
-  const start = cls && CLASSES.some((k) => k.id === cls.id) ? SPELL_START[c.ruleset][cls.id] : undefined
-  if (!start) return null
-  const spells = typeof start.spells === 'number' ? start.spells : Math.max(1, abilityMod(finalScores(c, cat)[start.spells]) + 1)
-  const order = c.ruleset === '5e-2024' && ((cls!.id === 'cleric' && (c.options?.divineOrder || 'Protector') === 'Thaumaturge') || (cls!.id === 'druid' && c.options?.primalOrder === 'Magician')) ? 1 : 0
-  return { cantrips: start.cantrips + order, spells, prepares: start.prepares, book: cls!.id === 'wizard' }
+  const out = finalScores(c, cat)
+  if (!cls) return out
+  for (let l = 2; l <= targetLevel(c); l++) {
+    if (!givesAsi(cls.name, l) || (c.ruleset === '5e-2024' && l === 19)) continue
+    for (const [a, n] of Object.entries(asiFor(out, cls)) as [Ability, number][]) out[a] += n
+  }
+  return out
+}
+
+/**
+ * How many cantrips and spells the character chooses from their class's list, and up to which spell level, or null when the
+ * builder does not know (a class that casts nothing at that level, or a homebrew one). At level 1 from the class's start; above
+ * it from the class table (`spellRules`) with the scores at that level. A wizard's spells go into the spellbook (6, and 2 a level
+ * after the first) and are prepared there.
+ */
+export function spellPicks(c: Choices, cat: Catalog = catalogFor(c.ruleset)): SpellPicks | null {
+  const cls = cat.classes.find((x) => x.id === c.classId)
+  if (!cls || !CLASSES.some((k) => k.id === cls.id)) return null
+  const order = c.ruleset === '5e-2024' && ((cls.id === 'cleric' && (c.options?.divineOrder || 'Protector') === 'Thaumaturge') || (cls.id === 'druid' && c.options?.primalOrder === 'Magician')) ? 1 : 0
+  const level = targetLevel(c)
+  if (level <= 1) {
+    const start = SPELL_START[c.ruleset][cls.id]
+    if (!start) return null
+    const spells = typeof start.spells === 'number' ? start.spells : Math.max(1, abilityMod(finalScores(c, cat)[start.spells]) + 1)
+    return { cantrips: start.cantrips + order, spells, prepares: start.prepares, book: cls.id === 'wizard', maxLevel: 1 }
+  }
+  const s = emptyCharacter(c.ruleset)
+  s.abilities = scoresAt(c, cat)
+  const sub = (c.options?.subclass ?? '').trim()
+  const subLevel = subclassLevel(cls.name, c.ruleset, { die: cls.die, caster: cls.caster, subclassLevel: cls.subclassLevel })
+  s.classes = [{ name: cls.name, level, ...(sub && subLevel <= level ? { subclass: sub } : {}) }]
+  const r = spellRules(s)[0]
+  if (!r || (r.maxLevel === 0 && !r.cantrips)) return null
+  const book = cls.id === 'wizard'
+  return { cantrips: (r.cantrips ?? 0) + order, spells: book ? 6 + 2 * (level - 1) : r.spells ?? 0, prepares: r.mode === 'prepared' && !book, book, maxLevel: r.maxLevel }
 }
 
 // ---------- starting equipment ----------
@@ -739,7 +776,7 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset),
   // spells: the chosen ones (or the class's suggestions), and the cantrips the species gives, which do not count against the class's
   const sp = spellPicks(c, cat)
   const chosen: { spells: string; spellList?: SpellEntry[] } = c.spells && sp
-    ? { spells: '', spellList: c.spells.map((s) => ({ name: s.name, level: s.level, ...(s.key ? { key: s.key } : {}), ...(sp.prepares && s.level > 0 ? { prepared: true } : {}) })) }
+    ? { spells: '', spellList: c.spells.filter((s) => s.level <= sp.maxLevel).map((s) => ({ name: s.name, level: s.level, ...(s.key ? { key: s.key } : {}), ...(sp.prepares && s.level > 0 ? { prepared: true } : {}) })) }
     : startingSpells(cls)
   const speciesCantrips = [
     picked('cantrip'), lineage?.cantrip, ...(lineage?.value === 'Rock gnome' ? ['Prestidigitation'] : []),
@@ -813,6 +850,12 @@ function levelTo(sheet: Sheet, c: Choices, cls: ClassDef, subclass: string, subL
   if (s === sheet) return sheet
   s.hp.current = s.hp.max
   if (s.ac.auto) s.ac = { ...s.ac, ...acFromGear(s) }
-  s.features.actions = s.features.actions.map((f) => (f.attack ? { ...f, text: attackText(s, f.attack) } : f))
+  s.features.actions = s.features.actions.map((f) => {
+    if (!f.attack) return f
+    // a monk's unarmed strike with the Martial Arts die of the level
+    const die = /^unarmed strike\b/i.test(f.name) ? martialArtsDie(s) : null
+    const a = die ? { ...f.attack, damage: die } : f.attack
+    return { ...f, attack: a, text: attackText(s, a) }
+  })
   return s
 }

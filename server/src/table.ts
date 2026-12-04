@@ -23,7 +23,7 @@ import { revalidateCollab } from './collab.js'
 const plays = (ws: string, userId: string, wr: WorldRole) => wr === 'viewer' && playsInWorld(W(ws), userId)
 import { advance, delay as delayTurn, marker as lairMarker, emptyCombat, end as endCombat, spoilsOf, start as startCombat, visible as visibleCombat, withList, type Combat, type Spoils } from './combat.js'
 import { cryptoRng, parseRoll } from './dice.js'
-import { DAMAGE_TYPES_PF2E, firstAttack, leftReach, adjustDamage, concentrationDc, deathSave, exhaustionAfterRest, exhaustionOf, exhaustionRoll, longRest, modOf, saveBonusOf, shortRest, type Effect } from './rules5e.js'
+import { DAMAGE_TYPES_PF2E, firstAttack, leftReach, adjustDamage, concentrationDc, deathSave, exhaustionAfterRest, exhaustionOf, exhaustionRoll, longRest, walkSpeedOf, modOf, saveBonusOf, shortRest, type Effect } from './rules5e.js'
 import { parseSheet, type Sheet } from './sheet.js'
 import { cardsText, discardFromHand, drawCards, entriesText, freshDeck, handOf, parseCards, parseEntries, pick, toDiscard, toHand, type DeckState } from './tables.js'
 import { activePack } from './routes/packs.js'
@@ -111,14 +111,15 @@ const CREATURE_SIZE: Record<string, number> = { tiny: 0.5, small: 1, medium: 1, 
 function creaturePage(pageId: string, ws: string) {
   const page = db.prepare('SELECT title, props FROM pages WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL').get(pageId, ws) as { title: string; props: string } | undefined
   if (!page) return null
-  const props = parse<{ sheet?: { kind?: string; size?: string; hp?: { max?: number }; ac?: { value?: number }; speed?: { walk?: number }; inventory?: { equipped?: boolean; acBonus?: number }[] }; portrait?: string }>(page.props, {})
+  const props = parse<{ sheet?: { kind?: string; ruleset?: string; size?: string; hp?: { max?: number }; ac?: { value?: number }; speed?: { walk?: number }; classes?: { name: string; level: number }[]; inventory?: { name: string; equipped?: boolean; acBonus?: number }[] }; portrait?: string }>(page.props, {})
   const sheet = props.sheet
   const image = typeof props.portrait === 'string' && /^\/api\/uploads\/[A-Za-z0-9-]+$/.test(props.portrait) ? props.portrait : ''
   const data: Record<string, unknown> = { hpPrivate: true, group: page.title }
   if (sheet?.hp?.max) data.hp = { value: sheet.hp.max, max: sheet.hp.max }
   // a character's equipped items add to its armor class (a +1 shield), as on the sheet
   if (sheet?.ac?.value != null) data.ac = sheet.ac.value + (sheet.kind === 'character' ? (sheet.inventory ?? []).filter((i) => i.equipped).reduce((n, i) => n + (Number(i.acBonus) || 0), 0) : 0)
-  if (sheet?.speed?.walk) data.speed = sheet.speed.walk
+  // with what the class adds (a monk's Unarmored Movement)
+  if (sheet?.speed?.walk) data.speed = walkSpeedOf(sheet)
   return { id: pageId, title: page.title, size: CREATURE_SIZE[String(sheet?.size ?? '').toLowerCase()] ?? 1, image, data }
 }
 
@@ -1025,6 +1026,7 @@ async function handle(c: Conn, m: ClientMessage) {
         let multiplier = 1
         let crit = false
         let verdict = ''
+        let missed = false
         if (m.attack) {
           const tm = modsOf(effectsOf(target.data))
           const ac = typeof target.data.ac === 'number' ? target.data.ac + tm.ac : undefined
@@ -1038,7 +1040,7 @@ async function handle(c: Conn, m: ClientMessage) {
           parts.push(parsed.parts[0])
           crit = roll.crit === 'hit'
           if (ac == null) { multiplier = 0; verdict = `${target.name} has no armor class set, so the GM decides` }
-          else if (roll.crit === 'miss' || (roll.crit !== 'hit' && roll.total < ac)) { multiplier = 0; verdict = `misses ${target.name}` }
+          else if (roll.crit === 'miss' || (roll.crit !== 'hit' && roll.total < ac)) { multiplier = 0; missed = true; verdict = `misses ${target.name}` }
           else verdict = `${crit ? 'critically hits' : 'hits'} ${target.name}`
         }
         if (m.save) {
@@ -1068,8 +1070,46 @@ async function handle(c: Conn, m: ClientMessage) {
             if (!r.error) dealt.push(`${r.dealt} ${d.type?.trim().toLowerCase() ?? ''}${r.effect ? ` (${r.effect})` : ''}`.replace(/  +/g, ' ').trim())
           }
         }
+        // weapon mastery (2024): Graze on a miss, the others on a hit
+        const notes: string[] = []
+        const hit = !!m.attack && multiplier > 0
+        const mm = m.mastery && m.attack ? m.mastery : undefined
+        if (mm?.name === 'Graze' && missed && mm.mod > 0) {
+          const fresh = tokenRow(id, ws)
+          const type = m.damage?.[0]?.type
+          const r = fresh ? applyStat(ws, c.user.id, fresh, undefined, mm.mod, type, settings, false) : null
+          if (r && !r.error) notes.push(`Graze: ${r.dealt}${type ? ` ${type.trim().toLowerCase()}` : ''} damage all the same`)
+        }
+        if (mm && hit) {
+          const fresh = tokenRow(id, ws)
+          if (fresh && mm.name === 'Topple' && mm.dc) {
+            const ex = exhaustionRoll(exhaustionOf(fresh.data.conditions), system)
+            const parsed = parseChat(`/r 1d20${bonusText(saveBonusOf(tsheet, 'con'))}${modsOf(effectsOf(fresh.data)).save}${ex.minus ? `-${ex.minus}` : ''}${ex.disadvantage ? ' dis' : ''} ${target.name}, CON save against Topple dc ${mm.dc}`, undefined, system)
+            if (!('error' in parsed) && parsed.parts[0].t === 'roll') {
+              const roll = parsed.parts[0].roll
+              parts.push(parsed.parts[0])
+              const saved = roll.degree === 'success' || roll.degree === 'critical success'
+              const conditions = Array.isArray(fresh.data.conditions) ? (fresh.data.conditions as string[]) : []
+              if (!saved && !conditions.includes('Prone')) {
+                db.prepare('UPDATE tokens SET data = ?, updated_at = ? WHERE id = ?').run(JSON.stringify({ ...fresh.data, conditions: [...conditions, 'Prone'].slice(0, 30) }), now(), id)
+                emitToken(ws, fresh, tokenRow(id, ws)!)
+              }
+              notes.push(saved ? `Topple: ${target.name} keeps their feet` : `Topple: ${target.name} falls prone`)
+            }
+          } else if (fresh && (mm.name === 'Sap' || (mm.name === 'Slow' && dealt.length)) && effectsOf(fresh.data).length < MAX_EFFECTS) {
+            const effect = mm.name === 'Sap'
+              ? { name: 'Sapped', note: `Disadvantage on its next attack roll before ${from.name}'s next turn` }
+              : { name: 'Slowed', note: `10 feet less speed until ${from.name}'s next turn` }
+            db.prepare('UPDATE tokens SET data = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(addEffect(fresh.data, { id: uid(), rounds: 1, from: from.id, ...effect })), now(), id)
+            emitToken(ws, fresh, tokenRow(id, ws)!)
+            notes.push(`${mm.name}: ${effect.note[0].toLowerCase()}${effect.note.slice(1)}`)
+          } else if (mm.name === 'Vex' && dealt.length) notes.push(`Vex: advantage on ${from.name}'s next attack roll against ${target.name}`)
+          else if (mm.name === 'Push') notes.push(`Push: ${target.name} can be pushed up to 10 feet away if Large or smaller`)
+          else if (mm.name === 'Cleave') notes.push('Cleave: one more attack against a creature within 5 feet of the target')
+        }
+        if (mm?.name === 'Nick') notes.push('Nick: the light weapon\'s extra attack is part of the Attack action')
         postChat(ws, c.user.id, from.name, kind, [], parts)
-        postChat(ws, c.user.id, from.name, quiet ? 'gmroll' : 'emote', [], [{ t: 'text', text: `${verdict}${dealt.length ? ` for ${dealt.join(' and ')}` : ''}` }])
+        postChat(ws, c.user.id, from.name, quiet ? 'gmroll' : 'emote', [], [{ t: 'text', text: `${verdict}${dealt.length ? ` for ${dealt.join(' and ')}` : ''}${notes.length ? `. ${notes.join('. ')}` : ''}` }])
       }
       return
     }

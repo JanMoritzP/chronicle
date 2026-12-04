@@ -100,18 +100,23 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
 
   // the class's spells from the library, for the spells step; an empty library leaves the class's suggestions on the sheet
   const [library, setLibrary] = useState<ClassSpell[] | null>(null)
-  const spellClass = spellCount && (spellCount.cantrips || spellCount.spells) ? cls?.name ?? '' : ''
+  // an Eldritch Knight or Arcane Trickster chooses from the wizard's list
+  const spellClass = spellCount && (spellCount.cantrips || spellCount.spells) ? (/eldritch knight|arcane trickster/i.test(c.options?.subclass ?? '') ? 'Wizard' : cls?.name ?? '') : ''
+  const maxSpell = spellCount?.maxLevel ?? 1
+  const [allSpells, setAllSpells] = useState<ClassSpell[] | null>(null)
   useEffect(() => {
-    setLibrary(null)
+    setAllSpells(null)
     if (!spellClass) return
     let live = true
-    api.librarySpells(spellClass).then((s) => live && setLibrary(preferEdition(s, ruleset).filter((x) => x.level <= 1))).catch(() => live && setLibrary([]))
+    api.librarySpells(spellClass).then((s) => live && setAllSpells(preferEdition(s, ruleset))).catch(() => live && setAllSpells([]))
     return () => { live = false }
   }, [spellClass, ruleset])
-  const chosenSpells = c.spells ?? []
-  const available = (lvl: 0 | 1) => (library ?? []).filter((s) => (lvl ? s.level === 1 : s.level === 0)).length
+  useEffect(() => setLibrary(allSpells && allSpells.filter((x) => x.level <= maxSpell)), [allSpells, maxSpell])
+  // spells above the levels the character can cast (the level was lowered) are not chosen any more
+  const chosenSpells = (c.spells ?? []).filter((s) => s.level <= maxSpell)
+  const available = (lvl: 0 | 1) => (library ?? []).filter((s) => (lvl ? s.level >= 1 : s.level === 0)).length
   const need = { cantrips: Math.min(spellCount?.cantrips ?? 0, available(0)), spells: Math.min(spellCount?.spells ?? 0, available(1)) }
-  const spellsDone = !!library && (!library.length || (chosenSpells.filter((s) => s.level === 0).length === need.cantrips && chosenSpells.filter((s) => s.level === 1).length === need.spells))
+  const spellsDone = !!library && (!library.length || (chosenSpells.filter((s) => s.level === 0).length === need.cantrips && chosenSpells.filter((s) => s.level >= 1).length === need.spells))
 
   const scoresDone = ABILITIES.every((a) => c.base[a] >= 3) && (ruleset !== '5e-2024' || !bg?.abilities?.length || !!c.bonus.spread || (!!c.bonus.plus2 && !!c.bonus.plus1 && c.bonus.plus1 !== c.bonus.plus2))
   const skillsDone = !!cls && c.skills.length === cls.skills.count && (c.extraSkills ?? []).length === extraCount && (c.expertise ?? []).length === exCount
@@ -333,24 +338,33 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
     const on = chosenSpells.some((x) => x.name === s.name && x.level === s.level)
     set({ spells: on ? chosenSpells.filter((x) => !(x.name === s.name && x.level === s.level)) : [...chosenSpells, { name: s.name, level: s.level, key: s.key }] })
   }
+  /** "level 1 spells", or "spells of level 1 to 3" when the character casts higher ones */
+  const spellWords = maxSpell > 1 ? `spells of level 1 to ${maxSpell}` : 'level 1 spells'
   const spellSection = (lvl: 0 | 1, max: number) => {
-    const list = (library ?? []).filter((s) => s.level === lvl)
-    const count = chosenSpells.filter((s) => s.level === lvl).length
+    const list = (library ?? []).filter((s) => (lvl ? s.level >= 1 : s.level === 0))
+    const count = chosenSpells.filter((s) => (lvl ? s.level >= 1 : s.level === 0)).length
     if (!max) return null
+    const levels = lvl ? [...new Set(list.map((s) => s.level))].sort((a, b) => a - b) : [0]
+    const name = lvl ? (maxSpell > 1 ? `Spells of level 1 to ${maxSpell}` : 'Level 1 spells') : 'Cantrips'
     return (
-      <section className="cb-pick-group" aria-label={lvl ? 'Level 1 spells' : 'Cantrips'}>
-        <h4>{lvl ? (spellCount?.book ? 'Spells for your spellbook' : 'Level 1 spells') : 'Cantrips'} <span className="muted">· {count} of {max}</span></h4>
-        <div className="cb-skills">
-          {list.map((s) => {
-            const on = chosenSpells.some((x) => x.name === s.name && x.level === lvl)
-            return (
-              <label key={s.key} className={`cb-skill${!on && count >= max ? ' off' : ''}`}>
-                <input type="checkbox" checked={on} disabled={!on && count >= max} onChange={() => toggleSpell(s)} />
-                <span className="grow" data-lib-key={s.key}>{s.name} <small className="muted">{[s.school, s.ritual && 'ritual', s.concentration && 'concentration'].filter(Boolean).join(' · ')}</small></span>
-              </label>
-            )
-          })}
-        </div>
+      <section className="cb-pick-group" aria-label={name}>
+        <h4>{lvl && spellCount?.book ? 'Spells for your spellbook' : name} <span className="muted">· {count} of {max}</span></h4>
+        {levels.map((l) => (
+          <div key={l}>
+            {lvl && levels.length > 1 ? <h5 className="muted">Level {l}</h5> : null}
+            <div className="cb-skills">
+              {list.filter((s) => s.level === l).map((s) => {
+                const on = chosenSpells.some((x) => x.name === s.name && x.level === s.level)
+                return (
+                  <label key={s.key} className={`cb-skill${!on && count >= max ? ' off' : ''}`}>
+                    <input type="checkbox" checked={on} disabled={!on && count >= max} onChange={() => toggleSpell(s)} />
+                    <span className="grow" data-lib-key={s.key}>{s.name} <small className="muted">{[s.school, s.ritual && 'ritual', s.concentration && 'concentration'].filter(Boolean).join(' · ')}</small></span>
+                  </label>
+                )
+              })}
+            </div>
+          </div>
+        ))}
       </section>
     )
   }
@@ -361,8 +375,8 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
           : <>
             <p className="muted cb-hint">
               {spellCount.book
-                ? `A wizard writes ${spellCount.spells} level 1 spells in their spellbook and prepares some of them each day on the sheet.`
-                : spellCount.prepares ? `A ${cls.name.toLowerCase()} prepares ${spellCount.spells} level 1 spells; you can change them after a long rest.` : `A ${cls.name.toLowerCase()} knows ${spellCount.spells} level 1 spells.`}
+                ? `A wizard writes ${spellCount.spells} ${spellWords} in their spellbook and prepares some of them each day on the sheet.`
+                : spellCount.prepares ? `A ${cls.name.toLowerCase()} prepares ${spellCount.spells} ${spellWords}; you can change them after a long rest.` : `A ${cls.name.toLowerCase()} knows ${spellCount.spells} ${spellWords}.`}
               {' '}Click a name on the sheet later to read the spell.
             </p>
             {spellSection(0, need.cantrips)}

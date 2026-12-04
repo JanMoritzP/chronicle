@@ -1,4 +1,4 @@
-import { firstAttack, leftReach, adjustDamage, concentrationDc, deathSave, longRest, proficiencyOf, saveBonusOf, shortRest, typesIn } from '../server/src/rules5e'
+import { firstAttack, leftReach, adjustDamage, concentrationDc, deathSave, longRest, proficiencyOf, saveBonusOf, shortRest, typesIn, walkSpeedOf } from '../server/src/rules5e'
 import type { Sheet } from '../server/src/sheet'
 
 let failed = 0
@@ -75,6 +75,16 @@ check('with no melee attack the first of any kind, and none when there is none',
   check('a long rest takes a level away', exhaustionAfterRest(3) === 'Exhaustion 2' && exhaustionAfterRest(1) === null)
   const pal = { kind: 'character', ruleset: '5e', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 16 }, saves: {}, classes: [{ name: 'Paladin', level: 6 }], profs: { saves: [], skills: {} } } as unknown as Sheet
   check('the table counts a paladin\'s Aura of Protection in saves', saveBonusOf(pal, 'dex') === 3)
+}
+
+// ---- a token's speed with what the class adds ----
+{
+  const monk = { kind: 'character', ruleset: '5e', speed: { walk: 30 }, classes: [{ name: 'Monk', level: 6 }], inventory: [] as { name: string; equipped?: boolean }[] }
+  check('a monk 6 token moves 45 feet', walkSpeedOf(monk) === 45)
+  check('not in armor', walkSpeedOf({ ...monk, inventory: [{ name: 'Leather armor', equipped: true }] }) === 30)
+  check('a barbarian 5 out of heavy armor moves 40 feet, in plate 30', walkSpeedOf({ ...monk, classes: [{ name: 'Barbarian', level: 5 }] }) === 40 && walkSpeedOf({ ...monk, classes: [{ name: 'Barbarian', level: 5 }], inventory: [{ name: 'Plate', equipped: true }] }) === 30)
+  check('a 2024 ranger 6 roves, a 2014 one does not', walkSpeedOf({ ...monk, ruleset: '5e-2024', classes: [{ name: 'Ranger', level: 6 }] }) === 40 && walkSpeedOf({ ...monk, classes: [{ name: 'Ranger', level: 6 }] }) === 30)
+  check('a monster keeps its speed', walkSpeedOf({ ...monk, kind: 'monster' }) === 30)
 }
 
 console.log(failed ? `\n${failed} failed` : '\nall passed')

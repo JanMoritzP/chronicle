@@ -673,6 +673,9 @@ areas:
       - id: table.exhaustion
         name: "Exhaustion has six levels on a token, takes its toll on the attack rolls and saves the table makes (2 a level in 2024, disadvantage from level 3 in 2014), and a long rest takes one away"
         files: [web/src/components/TableParts.tsx, server/src/rules5e.ts, server/src/table.ts]
+      - id: table.mastery
+        name: "A 2024 weapon's mastery is applied by the table when it rolls on a target: Graze on a miss, Topple's save and Prone, Sap and Slow as effects, the others named"
+        files: [server/src/table.ts, server/src/tabletop.ts, web/src/components/TableSheet.tsx]
       - id: table.automation
         name: "Rules the GM switches on: damage types with resistance, concentration saves, death saves and rests"
         files: [web/src/components/TableParts.tsx, server/src/rules5e.ts, server/src/table.ts]

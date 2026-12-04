@@ -220,6 +220,8 @@ export const clientMessage = z.discriminatedUnion('t', [
     attack: z.object({ bonus: z.number().int().min(-30).max(60), mode: z.enum(['adv', 'dis']).optional() }).optional(),
     damage: z.array(z.object({ expr: z.string().min(1).max(40), type: z.string().max(30).optional() })).max(4).optional(),
     save: z.object({ ability: z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha']), dc: z.number().int().min(1).max(40), half: z.boolean() }).optional(),
+    /** a 2024 weapon's mastery: the table applies Topple, Graze, Sap, Slow and Vex, and names the others */
+    mastery: z.object({ name: z.enum(['Cleave', 'Graze', 'Nick', 'Push', 'Sap', 'Slow', 'Topple', 'Vex']), mod: z.number().int().min(-5).max(15), dc: z.number().int().min(1).max(40).optional() }).optional(),
   }),
   z.object({ t: z.literal('token.delete'), ids: z.array(id).min(1).max(100) }),
   z.object({ t: z.literal('settings.set'), patch: settingsPatch }),

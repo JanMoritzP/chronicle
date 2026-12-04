@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { Select } from './Select'
 import { useRules } from '../lib/pack'
-import { ABILITIES, FEATURE_GROUPS, PF_SKILLS, multipleAttack, pfLore, pfPerception, pfSave, pfSkill, pfStrike, SKILLS, abilityMod, armorClass, crText, initiativeBonus, isCharacter, passivePerception, rollsIn, saveBonus, sheetOf, signed, skillBonus, skillRoll, speedText, usesLeft, usesOf, checkBonus, characterSpeedText, type Sheet } from '../lib/sheet'
+import { ABILITIES, FEATURE_GROUPS, PF_SKILLS, multipleAttack, pfLore, pfPerception, pfSave, pfSkill, pfStrike, SKILLS, abilityMod, armorClass, crText, initiativeBonus, isCharacter, passivePerception, rollsIn, saveBonus, sheetOf, signed, skillBonus, skillRoll, speedText, usesLeft, usesOf, checkBonus, characterSpeedText, proficiency, type AttackData, type Sheet } from '../lib/sheet'
+import { attackAbilityMod, MASTERY_TEXT } from '../lib/derived'
 
 // The sheet of a creature as a table card: every number that can be rolled is a button.
 // Click rolls it, Shift-click with advantage, Ctrl-click with disadvantage. The roll goes to the table chat.
@@ -132,7 +133,15 @@ export interface AttackKit {
   /** spell areas drawn on the scene, and which tokens stand inside one */
   templates: { id: string; label: string }[]
   inside: (templateId: string) => string[]
-  send: (targets: string[], a: { label: string; attack?: { bonus: number; mode?: 'adv' | 'dis' }; damage?: { expr: string; type?: string }[]; save?: { ability: string; dc: number; half: boolean } }) => void
+  send: (targets: string[], a: { label: string; attack?: { bonus: number; mode?: 'adv' | 'dis' }; damage?: { expr: string; type?: string }[]; save?: { ability: string; dc: number; half: boolean }; mastery?: { name: string; mod: number; dc?: number } }) => void
+}
+
+/** A 2024 weapon's mastery for the table to apply: its ability modifier (Graze) and, for Topple, the save DC. */
+function masteryOf(sheet: Sheet, a: AttackData | undefined): { mastery?: { name: string; mod: number; dc?: number } } {
+  const name = a?.mastery ? a.mastery.trim().replace(/^./, (x) => x.toUpperCase()) : ''
+  if (!a || !(name in MASTERY_TEXT)) return {}
+  const mod = attackAbilityMod(sheet, a)
+  return { mastery: { name, mod, ...(name === 'Topple' ? { dc: 8 + mod + proficiency(sheet) } : {}) } }
 }
 
 export function SheetCard({ sheet, roll, onPatch, attack }: { sheet: Sheet; roll: RollFn; /** changes a field of the sheet by path (only given where the person may edit it) */ onPatch?: (patch: Record<string, unknown>) => void; /** when the table rolls attacks against targets */ attack?: AttackKit }) {
@@ -239,6 +248,7 @@ export function SheetCard({ sheet, roll, onPatch, attack }: { sheet: Sheet; roll
                         ...(r.attack != null ? { attack: { bonus: r.attack, ...(e.shiftKey ? { mode: 'adv' as const } : e.ctrlKey || e.metaKey ? { mode: 'dis' as const } : {}) } } : {}),
                         ...(r.attack == null && r.save ? { save: { ability: r.save.ability.slice(0, 3).toLowerCase(), dc: r.save.dc, half: /half as much|half damage/i.test(f.text) } } : {}),
                         damage: r.damage.map((d) => ({ expr: d.expr, ...(d.type ? { type: d.type } : {}) })),
+                        ...(r.attack != null ? masteryOf(sheet, f.attack) : {}),
                       })}>Roll on target</button>
                     )}
                   </div>

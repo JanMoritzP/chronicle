@@ -142,6 +142,28 @@ export function exhaustionRoll(level: number, system: string): { minus: number; 
 }
 
 /** The condition after a long rest: one level less, gone after level 1. */
+/** Armor by name and its kind, as the sheet reads it from equipped items (web/src/lib/sheet.ts `ARMOR`). */
+const HEAVY = ['chain mail', 'ring mail', 'splint', 'plate']
+const ANY_ARMOR = [...HEAVY, 'studded leather', 'half plate', 'chain shirt', 'scale mail', 'breastplate', 'padded', 'leather', 'hide']
+type SpeedSheet = { kind?: string; ruleset?: string; speed?: { walk?: number }; classes?: { name: string; level: number }[]; inventory?: { name: string; equipped?: boolean }[] }
+/**
+ * A character's walking speed with what its class adds, as on the sheet (`speedBonus` in web/src/lib/sheet.ts): a monk's
+ * Unarmored Movement without armor or shield, a barbarian's Fast Movement (5) and a 2024 ranger's Roving (6) out of heavy armor.
+ */
+export function walkSpeedOf(sheet: SpeedSheet | undefined): number {
+  const walk = Number(sheet?.speed?.walk) || 0
+  if (!sheet || sheet.kind !== 'character' || sheet.ruleset === 'pf2e') return walk
+  const on = (sheet.inventory ?? []).filter((i) => i.equipped).map((i) => i.name.toLowerCase()).filter((n) => !/\b(pouch|bag|case|gloves|boots|cap|hat|tools?|kit)\b/.test(n))
+  const wears = (list: string[]) => on.some((n) => list.some((a) => new RegExp(`\\b${a}\\b`).test(n)))
+  const armor = wears(ANY_ARMOR), heavy = wears(HEAVY), shield = on.some((n) => /\bshield\b/.test(n))
+  const lvl = (name: string) => (sheet.classes ?? []).filter((c) => c.name.trim().toLowerCase() === name).reduce((n, c) => n + c.level, 0)
+  let add = 0
+  const monk = lvl('monk')
+  if (monk >= 2 && !armor && !shield) add += [2, 6, 10, 14, 18].filter((l) => monk >= l).length * 5 + 5
+  if (lvl('barbarian') >= 5 && !heavy) add += 10
+  if (sheet.ruleset === '5e-2024' && lvl('ranger') >= 6 && !heavy) add += 10
+  return walk + add
+}
 export const exhaustionAfterRest = (level: number) => (level <= 1 ? null : `Exhaustion ${level - 1}`)
 
 // ---------- opportunity attacks ----------

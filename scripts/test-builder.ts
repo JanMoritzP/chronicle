@@ -1,4 +1,4 @@
-import { buildCharacter, CLASSES, extraSkillCount, finalScores, grantedSkills, languagesOf, levelOnePicks, pointsSpent, problems, rollScores, spellPicks, startingGold, suggestedScores, type Choices } from '../web/src/lib/builder'
+import { buildCharacter, CLASSES, scoresAt, extraSkillCount, finalScores, grantedSkills, languagesOf, levelOnePicks, pointsSpent, problems, rollScores, spellPicks, startingGold, suggestedScores, type Choices } from '../web/src/lib/builder'
 import { homebrewCatalog, type HomebrewOption } from '../web/src/lib/homebrew'
 import { characterLevel, initiativeBonus, proficiency, saveBonus, skillBonus, spellDC } from '../web/src/lib/sheet'
 
@@ -192,6 +192,44 @@ check('without chosen spells the suggestions stay', (buildCharacter({ ...pick, s
   check('the features found for each level', lv5.features.traits.some((t) => t.name === 'Extra Attack') && lv5.features.traits.some((t) => t.name === 'Improved Critical'))
   check('and the attack at the new proficiency bonus', proficiency(lv5) === 3 && /^Weapon attack: \+\d+ to hit/.test(lv5.features.actions[0].text) && lv5.features.actions[0].text !== old.features.actions[0].text)
   check('a subclass after level 1 is asked for only when the level reaches it', !levelOnePicks({ ...base, classId: 'fighter' }).some((p) => p.id === 'subclass') && levelOnePicks({ ...base, classId: 'fighter', level: 3 }).some((p) => p.id === 'subclass'))
+}
+
+// ---- spells above level 1 ----
+{
+  const sc = (id: string) => suggestedScores(CLASSES.find((c) => c.id === id)!)
+  const wiz = spellPicks({ ...base, classId: 'wizard', base: sc('wizard'), level: 5 })!
+  check('a 2014 wizard 5 has four cantrips and a spellbook of 14 up to level 3', wiz.cantrips === 4 && wiz.spells === 14 && wiz.maxLevel === 3 && wiz.book, JSON.stringify(wiz))
+  const sor = spellPicks({ ...base, classId: 'sorcerer', base: sc('sorcerer'), level: 5 })!
+  check('a 2014 sorcerer 5 knows five cantrips and six spells', sor.cantrips === 5 && sor.spells === 6 && sor.maxLevel === 3 && !sor.prepares, JSON.stringify(sor))
+  const pal = { ...base, classId: 'paladin', base: sc('paladin'), level: 5 }
+  const pp = spellPicks(pal)!
+  check('a 2014 paladin 5 prepares Charisma + 2 of level 1 and 2', pp.cantrips === 0 && pp.maxLevel === 2 && pp.prepares && pp.spells === Math.max(1, Math.floor((scoresAt(pal).cha - 10) / 2) + 2), JSON.stringify(pp))
+  const cl5 = spellPicks({ ...modern, classId: 'cleric', level: 5 })!
+  check('a 2024 cleric 5 prepares nine spells and knows four cantrips', cl5.cantrips === 4 && cl5.spells === 9 && cl5.maxLevel === 3, JSON.stringify(cl5))
+  check('a 2014 warlock 5 casts up to level 3', spellPicks({ ...base, classId: 'warlock', base: sc('warlock'), level: 5 })!.maxLevel === 3)
+  check('a 2014 fighter 3 without a subclass casts nothing, an Eldritch Knight does', spellPicks({ ...base, classId: 'fighter', level: 3 }) === null && spellPicks({ ...base, classId: 'fighter', level: 3, options: { subclass: 'Eldritch Knight' } })?.cantrips === 2)
+  const w3 = buildCharacter({ ...base, classId: 'wizard', base: sc('wizard'), skills: ['arcana', 'history'], level: 3, spells: [{ name: 'Fire Bolt', level: 0 }, { name: 'Shield', level: 1 }, { name: 'Misty Step', level: 2 }, { name: 'Fireball', level: 3 }] })
+  check('the chosen spells keep their levels, and none above what the character casts', ['Shield:1', 'Misty Step:2'].every((x) => (w3.spellList ?? []).some((s) => `${s.name}:${s.level}` === x)) && !(w3.spellList ?? []).some((s) => s.name === 'Fireball'))
+}
+
+// ---- a monk's unarmed strike follows Martial Arts ----
+{
+  const { characterDerived } = await import('../web/src/lib/derived')
+  const { levelUp } = await import('../web/src/lib/levelup')
+  const { patchSheetLocal } = await import('../web/src/lib/sheet')
+  const sc = suggestedScores(CLASSES.find((c) => c.id === 'monk')!)
+  const unarmed = (s: ReturnType<typeof buildCharacter>) => s.features.actions.find((a) => /^Unarmed strike/.test(a.name))
+  const m5 = buildCharacter({ ...base, classId: 'monk', base: sc, skills: ['acrobatics', 'insight'], level: 5 })
+  check('a 2014 monk built at 5 strikes with 1d6', unarmed(m5)?.attack?.damage === '1d6' && /1d6/.test(unarmed(m5)!.text), unarmed(m5)?.text)
+  const m4 = buildCharacter({ ...base, classId: 'monk', base: sc, skills: ['acrobatics', 'insight'], level: 4 })
+  const r = levelUp(m4, 'Monk')
+  if ('error' in r) check('level up a monk', false, r.error)
+  else {
+    const after = patchSheetLocal(m4, r.patch)
+    const d = characterDerived(m4, after) as Record<string, any>
+    const u = (d['features.actions'] ?? []).find((a: any) => /^Unarmed strike/.test(a.name))
+    check('levelling a monk to 5 raises the unarmed strike to 1d6 and keeps its numbers', u?.attack?.damage === '1d6' && /1d6/.test(u.text), JSON.stringify(u))
+  }
 }
 
 if (failed) { console.log(`${failed} failed`); process.exit(1) }

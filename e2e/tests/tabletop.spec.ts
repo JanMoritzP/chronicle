@@ -745,6 +745,46 @@ test('with attacks switched on, a feature can be rolled against a target and the
   await expect(chat.getByText('Longbow, attack on Archer 1')).toBeVisible()
 })
 
+test('the table applies a weapon mastery: Sap leaves an effect on the target', { tag: '@feature:table.mastery' }, async ({ app, makePage }) => {
+  const sheet = {
+    v: 1, ruleset: '5e-2024', kind: 'character', name: 'Brakka', size: 'Medium', type: 'humanoid', alignment: '',
+    abilities: { str: 16, dex: 10, con: 14, int: 10, wis: 10, cha: 10 }, ac: { value: 16, note: '' }, hp: { max: 12, formula: '', current: 12, temp: 0 },
+    speed: { walk: 30 }, saves: {}, skills: {}, senses: {}, vulnerabilities: '', resistances: '', immunities: '', conditionImmunities: '', languages: '',
+    classes: [{ name: 'Fighter', level: 1 }], hitDice: [{ sides: 10, total: 1, used: 0 }], profs: { saves: ['str', 'con'], skills: {} },
+    features: { traits: [], actions: [{ name: 'Flail', text: 'Weapon attack: +55 to hit. Hit: 7 (1d8+3) bludgeoning damage. Mastery: Sap.', attack: { ability: 'str', damage: '1d8', note: 'bludgeoning', toHit: 10, mastery: 'Sap' } }], bonus: [], reactions: [], legendary: [] },
+  }
+  await makePage('Brakka', { props: { type: 'pc', sheet } })
+  await app.reload()
+  await openTable(app)
+  await makeScene(app, 'Yard')
+  await makeToken(app, 'Post')
+  await app.getByLabel('Maximum hit points').fill('80')
+  await app.getByLabel('Maximum hit points').press('Enter')
+  await app.getByLabel('Hit points', { exact: true }).fill('80')
+  await app.getByLabel('Hit points', { exact: true }).press('Enter')
+  await app.getByLabel('Armor class').fill('10')
+  await app.getByLabel('Armor class').press('Enter')
+  await makeToken(app, 'Brakka')
+  await app.getByRole('button', { name: 'Link a page' }).click()
+  await app.getByPlaceholder('Find a monster or character…').fill('Brakka')
+  await app.getByPlaceholder('Find a monster or character…').press('Enter')
+  await expect(app.locator('.tt-sheet')).toContainText('Flail')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Table', exact: true }).click()
+  await app.getByLabel('Attacks and saves rolled against targets, with the damage applied').click()
+  await expect(app.getByLabel('Attacks and saves rolled against targets, with the damage applied')).toBeChecked()
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Token', exact: true }).click()
+  await expect(async () => {
+    await app.getByTitle('Target of attacks').click()
+    await expect(app.getByRole('option', { name: 'Post' })).toBeVisible({ timeout: 1500 })
+  }).toPass()
+  await app.getByRole('option', { name: 'Post' }).click()
+  await app.locator('.tt-sheet').getByText('Flail').click()
+  await app.getByRole('button', { name: 'Use Flail on the target' }).click()
+  await app.locator('.tt-tabs').getByRole('button', { name: /Chat/ }).click()
+  // +55 hits unless the die shows 1
+  await expect(app.getByRole('list', { name: 'Chat' })).toContainText(/Sap: disadvantage on its next attack roll before Brakka's next turn|misses Post/)
+})
+
 test('spell effects with a duration go on a token and can be ended', { tag: '@feature:table.effects' }, async ({ app }) => {
   await openTable(app)
   await makeScene(app, 'Hall')

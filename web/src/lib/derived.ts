@@ -88,6 +88,15 @@ export function attackFromText(f: Feature, s: Sheet): AttackData | null {
  * so the player's text wins. A warlock whose Pact Magic slots were still counted among the other slots gets them apart.
  * Returns the extra fields for the patch, or an empty object.
  */
+/** A monk's Martial Arts die at their monk level (2014: 1d4 to 1d10, 2024: 1d6 to 1d12), or null for a character who is no monk. */
+export function martialArtsDie(s: Sheet): string | null {
+  const l = (s.classes ?? []).filter((c) => c.name.trim().toLowerCase() === 'monk').reduce((n, c) => n + c.level, 0)
+  if (l < 1) return null
+  const dice = s.ruleset === '5e-2024' ? MA_2024 : MA_2014
+  return dice[[5, 11, 17].filter((x) => l >= x).length]
+}
+const MA_2014 = ['1d4', '1d6', '1d8', '1d10'], MA_2024 = ['1d6', '1d8', '1d10', '1d12']
+
 export function characterDerived(before: Sheet, after: Sheet): Record<string, unknown> {
   if (!isCharacter(after) || after.ruleset === 'pf2e') return {}
   const out: Record<string, unknown> = {}
@@ -105,10 +114,13 @@ export function characterDerived(before: Sheet, after: Sheet): Record<string, un
         const { attack: _gone, ...rest } = f
         return rest
       }
-      const a = f.attack ?? attackFromText(f, before)
+      let a = f.attack ?? attackFromText(f, before)
       if (!a) return f
+      // a monk's unarmed strike grows with Martial Arts (a die typed by hand that is not a Martial Arts die stays)
+      const die = /^unarmed strike\b/i.test(f.name) ? martialArtsDie(after) : null
+      if (die && a.damage !== die && [...MA_2014, ...MA_2024].includes(a.damage)) a = { ...a, damage: die }
       const text = attackText(after, a)
-      if (f.attack && f.text === text) return f
+      if (f.attack === a && f.text === text) return f
       changed = true
       return { ...f, attack: a, text }
     })
