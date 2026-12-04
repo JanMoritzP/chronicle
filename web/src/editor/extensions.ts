@@ -6,7 +6,7 @@ import TaskList from '@tiptap/extension-task-list'
 import TaskItem from '@tiptap/extension-task-item'
 import { TableKit } from '@tiptap/extension-table'
 import UniqueID from '@tiptap/extension-unique-id'
-import { Placeholder } from '@tiptap/extensions'
+import { Focus, Placeholder } from '@tiptap/extensions'
 import type { CollabProvider } from '../lib/collab'
 import { Aside, Callout, Column, Columns, Fold, Toc } from './blocks'
 import { Infobox } from './Infobox'
@@ -17,12 +17,18 @@ import { Mentions } from './mention'
 import { Embed } from './Embed'
 import { SlashCommands } from './slash'
 import { StatBlock } from './StatBlock'
+import { BlockFont } from './blockFont'
+import { DiceRoll } from './dice'
+import { MarkdownPaste } from './markdownPaste'
+import { FindReplace } from './find'
+import { LinkHints } from './linkHints'
 import { Todo } from './Todo'
 import { WikiLinking, Wikilink } from './wikilink'
 
 export interface CollabOptions { provider: CollabProvider; user: { name: string; color: string } }
 
-export function buildExtensions(opts: { readOnly?: boolean; collab?: CollabOptions } = {}) {
+/** `pageId`: the page being written, so its own name is not offered as a link. */
+export function buildExtensions(opts: { readOnly?: boolean; collab?: CollabOptions; pageId?: string } = {}) {
   const base = [
     // with a shared document the collaboration extension keeps the undo history (so undo never reverts someone else's typing)
     StarterKit.configure({ heading: { levels: [1, 2, 3, 4] }, ...(opts.collab ? { undoRedo: false } : {}) }),
@@ -45,6 +51,9 @@ export function buildExtensions(opts: { readOnly?: boolean; collab?: CollabOptio
     Wikilink,
     Embed,
     StatBlock,
+    BlockFont,
+    DiceRoll,
+    FindReplace,
   ]
   if (opts.readOnly) return base
   return [
@@ -54,6 +63,10 @@ export function buildExtensions(opts: { readOnly?: boolean; collab?: CollabOptio
     SlashCommands,
     Mentions,
     BlockMove,
+    MarkdownPaste,
+    // marks the block being written, for the focus mode of zen writing
+    Focus.configure({ className: 'has-focus', mode: 'shallowest' }),
+    LinkHints.configure({ pageId: opts.pageId ?? null }),
     ...(opts.collab ? [
       Collaboration.configure({ document: opts.collab.provider.doc }),
       CollaborationCaret.configure({ provider: opts.collab.provider, user: opts.collab.user }),

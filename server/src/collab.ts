@@ -9,11 +9,11 @@ import { worldRole } from './access.js'
 import { derivedFor, hidesSecretFrom, levelOnPage } from './pageAccess.js'
 import { userFromCookieHeader, type AuthUser } from './auth.js'
 import { db, now } from './db.js'
-import { ensureHeadingIds } from './doc.js'
+import { ensureHeadingIds, type DocNode } from './doc.js'
 import { publishWorldTo } from './live.js'
 import { applyContent, contentHooks, pageDerived, type Author, type PageRow } from './pages.js'
 import { presenceChanged } from './presence.js'
-import { editTodoIn, fragmentToDoc, seedFragment } from './ydoc.js'
+import { appendIn, editTodoIn, fragmentToDoc, seedFragment } from './ydoc.js'
 
 /**
  * Live co-editing. Each open page has one room holding the shared document (a Yjs CRDT), so everyone's keystrokes merge
@@ -268,6 +268,17 @@ export function editTodoLive(pageId: string, todoId: string, change: Record<stri
   if (hit) { room.writer = author; persist(room) }
   if (!room.conns.size) disposeRoom(room)
   return hit ? 'ok' : 'missing'
+}
+
+/** Adds blocks at the end of a page through its shared document, so people editing it see them at once. False when the page is gone. */
+export function appendLive(pageId: string, nodes: DocNode[], author: Author | null = null): boolean {
+  const room = openRoom(pageId)
+  if (!room) return false
+  appendIn(room.doc, nodes)
+  room.writer = author
+  persist(room)
+  if (!room.conns.size) disposeRoom(room)
+  return true
 }
 
 /** After access changed: drop editing sessions of people who lost the world or the page, and make people who may only read it read-only. */

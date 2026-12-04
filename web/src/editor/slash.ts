@@ -10,6 +10,8 @@ import { fuzzy } from '../lib/fuzzy'
 import { currentTemplates } from './useTemplates'
 import { CHAIN_TAGS, PRESETS, imagePlaceholder, isChainSource, runChain, trailingToken, type ChainExtras } from './chain'
 import { suggestRender, type SuggestItem } from './suggest'
+import { parseDice } from './dice'
+import { alertDialog, askText } from '../lib/dialog'
 import { useStore } from '../store'
 
 interface Cmd {
@@ -64,6 +66,13 @@ const COMMANDS: Cmd[] = [
   { id: 'sidebox', label: 'Side box', sub: 'A box beside the text, like an infobox. The text flows around it.', keywords: 'aside infobox float sidebar facts wrap', icon: PanelRight, run: (e, r) => e.chain().focus().deleteRange(r).insertContent({ type: 'aside', attrs: { side: 'right', size: 'm' }, content: [{ type: 'paragraph' }] }).run() },
   { id: 'toc', label: 'Table of contents', sub: 'Links to the headings of this page', keywords: 'outline contents headings', icon: ListTree, run: viaChain('toc') },
   { id: 'date', label: 'Date today', sub: 'The real date, e.g. for session notes', keywords: 'day time now', icon: CalendarClock, run: viaChain('date') },
+  { id: 'dice', label: 'Dice roll', sub: 'A chip that rolls when clicked, e.g. 2d6+3 Damage. Or type [[2d6+3]].', keywords: 'dice roll d20 check attack damage', icon: Dices, run: async (e, r) => {
+    e.chain().focus().deleteRange(r).run()
+    const text = await askText('Dice roll', { label: 'Dice, and a name if you like', placeholder: '1d20+5 Stealth', okLabel: 'Insert' })
+    const d = text ? parseDice(text) : null
+    if (text && !d) alertDialog('That is not a roll. Write dice and numbers, such as 2d6+3, 1d20+5 adv or 4d6.')
+    if (d) e.chain().focus().insertContent({ type: 'diceRoll', attrs: d }).insertContent(' ').run()
+  } },
   { id: 'roll', label: 'Roll table', sub: 'A d6 table to fill in (roll20 for a d20)', keywords: 'random dice table', icon: Dices, run: viaChain('roll') },
   ...Object.entries(PRESETS).map<Cmd>(([id, p]) => ({ id, label: p.label, sub: p.sub, keywords: 'preset starter structure', icon: PRESET_ICONS[id], run: viaChain(id) })),
   { id: 'relation', label: 'Relation', sub: 'Link to a parent, spouse, sibling or custom relationship', keywords: 'family tree parent child spouse sibling rival ally', icon: Users, run: (e, r) => { e.chain().focus().deleteRange(r).run(); worldPicker.relation?.(e, r) } },
@@ -142,11 +151,56 @@ function chainItems(editor: Editor, query: string): SuggestItem[] {
   return out
 }
 
+/** Where a command sits in the menu when nothing is typed yet. */
+const GROUPS: [string, string[]][] = [
+  ['Text', ['text', 'h1', 'h2', 'h3', 'bullet', 'number', 'checklist', 'quote', 'code', 'divider', 'table']],
+  ['Boxes and layout', ['callout', 'warning', 'aloud', 'secret', 'fold', 'columns', 'sidebox', 'toc']],
+  ['Pictures and pages', ['image', 'imgframe', 'embed']],
+  ['At the table', ['dice', 'roll', 'stat-']],
+  ['World', ['pin', 'teven', 'relation', 'todo', 'date']],
+  ['Starters', Object.keys(PRESETS)],
+  ['More', ['chain', 'help']],
+]
+const groupOf = (id: string) => GROUPS.find(([, ids]) => ids.some((x) => (x.endsWith('-') ? id.startsWith(x) : x === id)))?.[0] ?? 'Your templates'
+const GROUP_ORDER = ['Your templates', ...GROUPS.map(([g]) => g)]
+
+/** What can be typed instead of the command, shown at its right. */
+const HINTS: Record<string, string> = {
+  h1: '#', h2: '##', h3: '###', bullet: '-', number: '1.', checklist: '[ ]', quote: '>', code: '```', divider: '---', dice: '[[ ]]',
+}
+
+const RECENT_KEY = 'slash-recent'
+function recentIds(): string[] {
+  try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [] } catch { return [] }
+}
+function remember(id: string) {
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...recentIds().filter((x) => x !== id)].slice(0, 5))) } catch { /* private window */ }
+}
+
+function toItem(editor: Editor, cmd: Cmd, indices: number[] = [], group?: string, keyPrefix = ''): SuggestItem {
+  return {
+    key: keyPrefix + cmd.id,
+    label: cmd.label,
+    sub: cmd.sub,
+    indices,
+    group,
+    hint: HINTS[cmd.id],
+    icon: createElement(cmd.icon, { size: 16 }),
+    run: (range) => { remember(cmd.id); cmd.run(editor, range) },
+  }
+}
+
 function items(editor: Editor, query: string): SuggestItem[] {
   if (isChainSource(query)) return chainItems(editor, query)
   if (/\s/.test(query)) return []
-  const out: { cmd: Cmd; score: number; indices: number[] }[] = []
   const all = [...templateCommands(), ...COMMANDS, ...statCommands()]
+  // a bare "/": the last used first, then everything by group
+  if (!query) {
+    const recent = recentIds().map((id) => all.find((c) => c.id === id)).filter((c): c is Cmd => !!c)
+    const grouped = GROUP_ORDER.flatMap((g) => all.filter((c) => groupOf(c.id) === g).map((c) => toItem(editor, c, [], g)))
+    return [...recent.map((c) => toItem(editor, c, [], 'Recent', 'recent-')), ...grouped]
+  }
+  const out: { cmd: Cmd; score: number; indices: number[] }[] = []
   for (const [order, cmd] of all.entries()) {
     const hit = fuzzy(query, cmd.label)
     const kw = query && cmd.keywords ? fuzzy(query, cmd.keywords) : null
@@ -156,15 +210,7 @@ function items(editor: Editor, query: string): SuggestItem[] {
     if (best) out.push({ cmd, score: best.score + (best === idHit ? 20 : 0) + (all.length - order) * 2, indices: best === hit ? hit!.indices : [] })
   }
   out.sort((a, b) => b.score - a.score)
-  // a bare "/" lists everything in declared order; the popup scrolls
-  return (query ? out.slice(0, 12) : out).map(({ cmd, indices }) => ({
-    key: cmd.id,
-    label: cmd.label,
-    sub: cmd.sub,
-    indices,
-    icon: createElement(cmd.icon, { size: 16 }),
-    run: (range) => cmd.run(editor, range),
-  }))
+  return out.slice(0, 12).map(({ cmd, indices }) => toItem(editor, cmd, indices))
 }
 
 export const SlashCommands = Extension.create({

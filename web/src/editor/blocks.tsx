@@ -1,5 +1,6 @@
 import { Node, mergeAttributes } from '@tiptap/core'
 import { Plugin, type Transaction } from '@tiptap/pm/state'
+import { fontStyle } from './blockFont'
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react'
 import { ChevronDown, ChevronRight, Eye, Lock, PanelLeft, PanelRight } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -61,7 +62,7 @@ function CalloutView({ node, updateAttributes, editor }: NodeViewProps) {
         {kind === 'secret' && editor.isEditable && gm && <RevealPicker reveal={reveal} onChange={(ids) => updateAttributes({ reveal: ids })} />}
         {kind === 'secret' && !gm && <span className="muted">A GM shows you this</span>}
       </div>
-      <NodeViewContent className="callout-body" />
+      <NodeViewContent className="callout-body" style={fontStyle(node.attrs.font)} />
     </NodeViewWrapper>
   )
 }
@@ -125,7 +126,7 @@ function FoldView({ node, updateAttributes, editor }: NodeViewProps) {
           <button type="button" className="fold-title" onClick={() => setOpen(!open)}>{title || 'Section'}</button>
         )}
       </div>
-      <NodeViewContent className="fold-body" style={open ? undefined : { display: 'none' }} />
+      <NodeViewContent className="fold-body" style={{ ...fontStyle(node.attrs.font), ...(open ? {} : { display: 'none' }) }} />
     </NodeViewWrapper>
   )
 }
@@ -217,7 +218,7 @@ function AsideView({ node, updateAttributes, editor }: NodeViewProps) {
           ))}
         </div>
       )}
-      <NodeViewContent className="aside-body" />
+      <NodeViewContent className="aside-body" style={fontStyle(node.attrs.font)} />
     </NodeViewWrapper>
   )
 }

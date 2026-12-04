@@ -1,5 +1,5 @@
 export type Action =
-  | 'search' | 'newPage' | 'capture' | 'zen' | 'back' | 'forward' | 'closeTab' | 'toggleSidebar' | 'graph' | 'zettels' | 'todos' | 'library'
+  | 'search' | 'newPage' | 'capture' | 'zen' | 'back' | 'forward' | 'closeTab' | 'toggleSidebar' | 'graph' | 'zettels' | 'todos' | 'library' | 'find' | 'sessionNote'
 
 export const ACTION_LABELS: Record<Action, string> = {
   search: 'Quick search / commands',
@@ -14,6 +14,8 @@ export const ACTION_LABELS: Record<Action, string> = {
   zettels: 'Open zettelkasten',
   todos: 'Open todos',
   library: 'Add from the library',
+  find: 'Find and replace in the page',
+  sessionNote: 'Quick note to the session page',
 }
 
 export const DEFAULT_BINDINGS: Record<Action, string[]> = {
@@ -29,6 +31,8 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   zettels: ['Alt+Y'],
   todos: ['Alt+T'],
   library: ['Alt+L'],
+  find: ['Ctrl+F'],
+  sessionNote: ['Alt+S'],
 }
 
 const MODIFIER_KEYS = new Set(['Control', 'Alt', 'Shift', 'Meta', 'AltGraph'])

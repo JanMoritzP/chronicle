@@ -1,8 +1,8 @@
 import { expect, grantAccess, test, unique } from '../fixtures'
 import { answerPrompt, confirmDialog, dialog, openPage, openSettings, openView } from '../lib/ui'
 
-const THEMES = ['Parchment', 'Linen', 'Sage', 'Tide', 'Rosewood', 'Tavern', 'Ink', 'Forest', 'Dusk', 'Slate']
-const DARK = ['Tavern', 'Ink', 'Forest', 'Dusk', 'Slate']
+const THEMES = ['Parchment', 'Linen', 'Sage', 'Tide', 'Rosewood', 'Feywild', 'Sepia', 'Clear', 'Tavern', 'Ink', 'Forest', 'Dusk', 'Slate', 'Crypt', 'Underdark', 'Void', 'High contrast']
+const DARK = ['Tavern', 'Ink', 'Forest', 'Dusk', 'Slate', 'Crypt', 'Underdark', 'Void', 'High contrast']
 
 /** The contrast of two #rrggbb colours, as WCAG counts it. */
 function contrast(a: string, b: string) {
@@ -25,9 +25,101 @@ test('every theme can be picked and is remembered', { tag: '@feature:settings.th
     const v = await app.evaluate(() => { const cs = getComputedStyle(document.documentElement); return { scheme: cs.colorScheme, accent: cs.getPropertyValue('--accent').trim(), fg: cs.getPropertyValue('--accent-fg').trim() } })
     expect(v.scheme, name).toBe(DARK.includes(name) ? 'dark' : 'light')
     expect(contrast(full(v.accent), full(v.fg)), `${name}: ${v.accent} on ${v.fg}`).toBeGreaterThanOrEqual(4.5)
+    // secondary text stays readable on the background and on a hovered row
+    const t = await app.evaluate(() => { const cs = getComputedStyle(document.documentElement); return ['--muted', '--bg', '--bg-hover', '--text'].map((k) => cs.getPropertyValue(k).trim()) })
+    expect(contrast(full(t[0]), full(t[1])), `${name}: muted on bg`).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(full(t[0]), full(t[2])), `${name}: muted on hover`).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(full(t[3]), full(t[1])), `${name}: text on bg`).toBeGreaterThanOrEqual(7)
+    // each card shows a small page in its own theme
+    await expect(app.locator(`.theme-card[aria-pressed="true"] .theme-preview`)).toBeVisible()
   }
   await app.reload()
-  await expect(app.getByRole('button', { name: 'Selected: Slate' })).toBeVisible()
+  await expect(app.getByRole('button', { name: 'Selected: High contrast' })).toBeVisible()
+})
+
+test('Auto follows the device between a light and a dark theme', { tag: '@feature:settings.theme-auto' }, async ({ app }) => {
+  const theme = () => app.evaluate(() => document.documentElement.dataset.theme)
+  await app.emulateMedia({ colorScheme: 'light' })
+  await openSettings(app, 'Appearance')
+  await app.getByRole('button', { name: 'Switch to Auto theme' }).click()
+  await expect.poll(theme).toBe('parchment')
+  await app.emulateMedia({ colorScheme: 'dark' })
+  await expect.poll(theme).toBe('tavern')
+  await app.getByRole('combobox', { name: 'Theme in dark mode' }).click()
+  await app.getByRole('option', { name: 'Crypt' }).click()
+  await expect.poll(theme).toBe('crypt')
+  // the right one from the first paint on
+  await app.reload()
+  await expect.poll(theme).toBe('crypt')
+  await app.emulateMedia({ colorScheme: 'light' })
+  await expect.poll(theme).toBe('parchment')
+})
+
+test('a person makes a theme of their own colours', { tag: '@feature:settings.theme-editor' }, async ({ app }) => {
+  await openSettings(app, 'Appearance')
+  await app.getByRole('button', { name: 'New theme' }).click()
+  const ed = app.getByRole('dialog', { name: 'New theme' })
+  await ed.getByLabel('Name').fill('Sea witch')
+  await ed.getByLabel('Background colour code').fill('#10202a')
+  await ed.getByLabel('Text colour code').fill('#e6f0f2')
+  await ed.getByLabel('Accent colour code').fill('#4fd1a5')
+  await expect(ed).toContainText('easy to read')
+  await ed.getByLabel('Text colour code').fill('#1a2a33')
+  await expect(ed).toContainText('too faint')
+  await ed.getByLabel('Text colour code').fill('#e6f0f2')
+  await ed.getByRole('button', { name: 'Save theme' }).click()
+  await expect(app.getByRole('button', { name: 'Selected: Sea witch' })).toBeVisible()
+  const vars = () => app.evaluate(() => { const cs = getComputedStyle(document.documentElement); return [cs.getPropertyValue('--bg').trim(), cs.colorScheme] })
+  await expect.poll(vars).toEqual(['#10202a', 'dark'])
+  await app.reload()
+  await expect.poll(vars).toEqual(['#10202a', 'dark'])
+  await openSettings(app, 'Appearance')
+  await app.getByRole('button', { name: 'Delete Sea witch' }).click()
+  await confirmDialog(app)
+  await expect(app.getByRole('button', { name: /Sea witch/ })).toHaveCount(0)
+  await expect(app.getByRole('button', { name: 'Selected: Parchment' })).toBeVisible()
+})
+
+test('a GM gives the world its own colours and fonts', { tag: '@feature:settings.world-fonts' }, async ({ app }) => {
+  await openSettings(app, 'Worlds')
+  await expect(async () => {
+    await app.getByRole('combobox', { name: 'Look of this world' }).click()
+    await app.getByRole('option', { name: "Make the world's own colours…" }).click({ timeout: 1500 })
+  }).toPass()
+  const ed = app.getByRole('dialog', { name: "The world's colours" })
+  await ed.getByLabel('Name').fill('Stormreach')
+  await ed.getByLabel('Background colour code').fill('#1b1530')
+  await ed.getByLabel('Text colour code').fill('#efe9ff')
+  await ed.getByLabel('Accent colour code').fill('#ff9a4a')
+  await ed.getByRole('button', { name: 'Save theme' }).click()
+  await expect.poll(() => app.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()])).toEqual(['world-custom', '#1b1530'])
+  await app.getByRole('combobox', { name: 'Font of the page text' }).click()
+  await app.getByRole('option', { name: 'Lora' }).click()
+  await app.getByRole('combobox', { name: 'Font of titles and headings' }).click()
+  await app.getByRole('option', { name: 'Cinzel', exact: true }).click()
+  const fonts = () => app.evaluate(() => { const cs = getComputedStyle(document.documentElement); return [cs.getPropertyValue('--font-body'), cs.getPropertyValue('--font-display')].join(' | ') })
+  await expect.poll(fonts).toMatch(/"Lora".*\|.*"Cinzel"/)
+  // a person's own page text font wins
+  await openSettings(app, 'Appearance')
+  await app.getByRole('combobox', { name: 'Page text' }).click()
+  await app.getByRole('option', { name: 'Merriweather' }).click()
+  await expect.poll(fonts).toMatch(/"Merriweather".*\|.*"Merriweather"/)
+})
+
+test('a GM gives one page a mood of its own', { tag: '@feature:settings.page-mood' }, async ({ app, makePage }) => {
+  await makePage('Crypt entrance')
+  await makePage('Market')
+  await app.reload()
+  await openPage(app, 'Crypt entrance')
+  const mood = () => app.evaluate(() => document.documentElement.dataset.mood)
+  await expect.poll(mood).toBe('none')
+  await app.getByTitle('More actions').click()
+  await app.getByRole('button', { name: 'Mist' }).click()
+  await expect.poll(mood).toBe('mist')
+  await openPage(app, 'Market')
+  await expect.poll(mood).toBe('none')
+  await openPage(app, 'Crypt entrance')
+  await expect.poll(mood).toBe('mist')
 })
 
 test('every theme has an atmosphere, which can be stilled or turned off', { tag: '@feature:settings.atmosphere' }, async ({ app }) => {

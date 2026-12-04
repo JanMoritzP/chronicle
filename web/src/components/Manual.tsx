@@ -52,7 +52,7 @@ const SECTIONS: Section[] = [
     ),
   },
   {
-    id: 'writing', title: 'Writing and linking', text: 'wikilink link backlink mention embed heading list table image',
+    id: 'writing', title: 'Writing and linking', text: 'wikilink link backlink mention embed heading list table image dice roll markdown paste find replace underline names session note zen typewriter focus',
     body: () => (
       <>
         <p>Format text with the usual keys, such as <K>Ctrl + B</K> for bold and <K>Ctrl + I</K> for italic. Paste or drop an image into a page to add it.</p>
@@ -62,6 +62,14 @@ const SECTIONS: Section[] = [
         <Example code="{{Mira Vale#Secrets}}" result="Links to the Secrets section of that page." />
         <p>Hover over a link to preview the page. At the bottom of a page you find its backlinks, and names that appear in the text without a link yet.</p>
         <p>Use <b>Embed page</b> from the slash menu to show another page, or one of its sections, inside this one.</p>
+        <p>Names of other pages written without a link get a faint underline. Click one to link it, or every mention of it. <b>Link page names</b> in the page menu links them all at once. The first letter has to be written as in the name, so “the market” is not the page Market. A box under Writing in Appearance turns the underline off.</p>
+        <p>Double square brackets are for dice, as in the chat. In a page they become a button that rolls:</p>
+        <Example code="[[2d6+3]]" result="A dice chip. Click it to roll and see the total." />
+        <Example code="[[1d20+5 Stealth]]" result="The same, with a name in front." />
+        <p>Paste Markdown from another app and it arrives formatted: headings, lists, bold, links, quotes and <Code>{'> [!warning]'}</Code> boxes, with <Code>[[Page]]</Code> as a link and <Code>[[1d20]]</Code> as a dice chip.</p>
+        <p><K>Ctrl + F</K> in a page finds text in it. <K>Enter</K> and <K>Shift + Enter</K> go through the matches, <b>Aa</b> matches capitals, and the arrows button shows replace, for one match or all of them.</p>
+        <p>During play, <K>Alt + S</K> adds a note with the time to the end of the newest session's page, without leaving the page you are on. Pick another page in the note if you like.</p>
+        <p>Zen mode (<K>Alt + Z</K>) hides everything but the page. In its bar, <b>Typewriter</b> keeps the line you write in the middle of the screen and <b>Focus</b> fades the other paragraphs.</p>
       </>
     ),
   },
@@ -72,7 +80,7 @@ const SECTIONS: Section[] = [
         <p>Click a picture to change how it sits in the text: on the left or right with the text flowing beside it, centred, or across the full width. <b>S</b>, <b>M</b> and <b>L</b> set its size, or drag its corner. A picture can have a caption. Drop several pictures at once and they land where you let go.</p>
         <p>To leave room for a picture you do not have yet, use <Code>/placeholder</Code> or write <Code>/image{'{The old mill}'}</Code>: an empty frame that says what it will show. Upload into it later, or let the image administration plugin ask for it.</p>
         <p>A <b>Side box</b> (<Code>/sidebox</Code>) is a box beside the text, like the infobox of a wiki: put a picture, a few facts or a quote in it and the text flows around it. Hover over it to move it to the other side or change its width. A divider (<Code>/divider</Code>) always starts below pictures and boxes.</p>
-        <p>Hover left of any block to see its handle. Drag the handle to move the block, click it to select the whole block, or press <b>+</b> to add a block below with the slash menu open. <K>Alt + ↑</K> and <K>Alt + ↓</K> move the block the cursor is in, or the list item.</p>
+        <p>Hover left of any block to see its handle. Drag the handle to move the block, or press <b>+</b> to add a block below with the slash menu open. Click the handle for the block menu: turn the block into another kind (text, a heading, a list, a quote, a box, a secret), give it a font of its own, duplicate it, copy a link to a heading, move it to the end of another page, or delete it. <K>Alt + ↑</K> and <K>Alt + ↓</K> move the block the cursor is in, or the list item.</p>
         <p>Select text to format it, make it a heading or link it to a web address. The arrows button at the top of a page switches between normal, wide and full width. Pages with a side column, such as people, are drawn wider.</p>
       </>
     ),
@@ -81,7 +89,7 @@ const SECTIONS: Section[] = [
     id: 'slash', title: 'The slash menu', text: 'slash commands menu insert block',
     body: () => (
       <>
-        <p>Type <K>/</K> at the start of a line or after a space to open the menu. A bare <K>/</K> lists everything. Keep typing to narrow it: <Code>/warn</Code> finds the warning box. Use <K>↑</K> <K>↓</K> to move, <K>Enter</K> or <K>Tab</K> to insert and <K>Esc</K> to close.</p>
+        <p>Type <K>/</K> at the start of a line or after a space to open the menu. A bare <K>/</K> lists everything in groups, with the five you used last at the top and the typed shortcut beside an item where there is one (<Code>##</Code> for a heading). Keep typing to narrow it: <Code>/warn</Code> finds the warning box. Use <K>↑</K> <K>↓</K> to move, <K>Enter</K> or <K>Tab</K> to insert and <K>Esc</K> to close.</p>
         <p>Your own templates and stat block forms appear in the same menu, with the templates first.</p>
         <table className="man-table">
           <tbody>
@@ -211,6 +219,17 @@ const SECTIONS: Section[] = [
           <li>Comments never appear on shared pages and are left out of templates. A Markdown export keeps them as <Code>Comment for @name</Code>.</li>
         </ul>
         <p>Comments are different from todos: a todo is a reminder for whoever opens the page, a comment is addressed to one person.</p>
+      </>
+    ),
+  },
+  {
+    id: 'look', title: 'Themes and fonts', text: 'theme colour color dark light auto font typeface atmosphere mood world look custom',
+    body: () => (
+      <>
+        <p>Settings, Appearance shows each theme as a small page in its own colours. <b>Auto</b> follows your device: pick one theme for light mode and one for dark mode. <b>New theme</b> makes one of your own from three colours (background, text and accent) and the texture of a built-in theme; it tells you when the text gets too faint to read. Your themes stay on this device.</p>
+        <p>Pick a font for the interface and one for the page text, from book faces, fantasy faces, handwriting, clean faces, typewriters and more. Each is shown in itself. They come with the app, so they work offline and look the same for everyone.</p>
+        <p>A single block can have a font of its own: click the handle beside it and pick one under <b>Font of this block</b>. Good for a letter in a hand, a secret in an odd face or a sign over a tavern door.</p>
+        <p>A GM can give the whole world a look in Settings, Worlds: a built-in theme or the world's own colours, a font for the page text and one for titles. A person who picked their own page text font keeps it. A GM can also lay a mood (storm, night, fire, mist, snow) over the world, or give one page its own mood from its <b>…</b> menu.</p>
       </>
     ),
   },

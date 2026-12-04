@@ -43,6 +43,15 @@ export function seedFragment(doc: Y.Doc, json: DocNode) {
   })
 }
 
+/** Adds blocks at the end of a shared document. */
+export function appendIn(doc: Y.Doc, nodes: DocNode[]) {
+  const frag = doc.getXmlFragment(FRAGMENT)
+  doc.transact(() => {
+    const kids = toY(nodes)
+    if (kids.length) frag.insert(frag.length, kids)
+  })
+}
+
 function fromY(parent: Y.XmlFragment | Y.XmlElement): DocNode[] {
   const out: DocNode[] = []
   for (const c of parent.toArray()) {

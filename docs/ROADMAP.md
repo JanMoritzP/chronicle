@@ -14,7 +14,7 @@ A World Anvil-style worldbuilding notebook. Self-hosted, React frontend, Node + 
 | Workspaces | A workspace is a **world**. Cross-workspace copy: unresolved "ghost" links (A) plus a prompt to also copy linked pages (B). |
 | Stat blocks | Template-driven (data in `web/src/editor/templates.ts`), no computed fields. 5e templates first. |
 | Calendar | Custom: year, up to two optional named sub-levels (e.g. season, month), days. User-defined lengths, no leap years. |
-| Themes | Picker only, 10 themes. CSS variables in `styles.css` + list in `themes.ts`. Each theme sets `color-scheme` (light or dark, for the browser's own checkboxes and scroll bars) and the hit point bar colours (`--hp-good`, `--hp-mid`, `--hp-low`, drawn by `HpBar`); text on the accent reaches 4.5:1 in every theme (the e2e test checks it). |
+| Themes | 17 built-in themes, Auto (a light and a dark one that follow the device) and themes of one's own made of three colours. CSS variables in `styles.css` + list in `themes.ts`. Each theme sets `color-scheme` (light or dark, for the browser's own checkboxes and scroll bars) and the hit point bar colours (`--hp-good`, `--hp-mid`, `--hp-low`, drawn by `HpBar`); text on the accent reaches 4.5:1 in every theme (the e2e test checks it). |
 
 ## Status
 
@@ -26,7 +26,7 @@ A World Anvil-style worldbuilding notebook. Self-hosted, React frontend, Node + 
 - Tabs, split view, per-tab back/forward (Ctrl+Alt+←/→, Alt+←/→, mouse buttons 4/5), zen mode, rebindable shortcuts.
 - Graph, tag tree (nested tags), folders with drag and drop, backlinks, unlinked mentions.
 - Zettelkasten: quick capture (Alt+C), PWA share target, "make page" links the zettel and marks it processed, processed ones hidden by default.
-- Mobile layout, 10 themes, each with an atmosphere (see "Atmospheres").
+- Mobile layout, 17 themes, each with an atmosphere (see "Atmospheres").
 - Maps and timeline (phase 3), see below.
 
 ### Not done yet
@@ -568,7 +568,7 @@ What it does: the owner can add behaviour to the server with plugins, and turns 
 
 What it does: a calmer, easier to read shell. No data or API changed.
 
-- **Type.** Titles and headings (page title, editor headings, view titles, the world name) use a book serif; body text stays on the reading font chosen in Settings. `--font-display` is set in `fonts.ts`: a book serif by default, the user's reading font when they picked one. Only fonts that ship with the OS are used, so the app still works offline.
+- **Type.** Titles and headings (page title, editor headings, view titles, the world name) use a book serif; body text stays on the reading font chosen in Settings. `--font-display` is set in `fonts.ts`: a book serif by default, the user's reading font when they picked one. The fonts that are not on every device are bundled with the app (see "Themes and fonts"), so it still works offline.
 - **Contrast.** The muted text colour of the light themes was darkened to reach 4.5:1 on its background. Small uppercase labels (sidebar and section headings) became sentence case.
 - **Sidebar.** A world header at the top shows the current world and opens a menu to switch worlds, go Home or create a world (before, switching worlds was only in Settings and the command palette). The twelve views are grouped by use (Zettelkasten, Sessions, Todos, Comments; Graph, Maps, Timeline, Relations; Library, Templates, Special pages, Stat block forms) and the open view is highlighted. The "New page" button no longer wraps onto two lines.
 - **Home.** The most recently edited page leads as a large card, followed by the rest with how long ago they changed. Shortcuts for writing a page, capturing a thought and searching sit under the world name, and the zettel and todo counts link to their views.
@@ -606,6 +606,13 @@ What it does: a theme is more than colours. Every theme has an atmosphere, on by
 | Forest | moss | fireflies |
 | Dusk | vellum | stars, aurora, shooting stars |
 | Slate | stone | slanting rain |
+| Feywild | paper | fireflies |
+| Sepia | plain | none |
+| Clear | plain | none |
+| Crypt | stone | embers |
+| Underdark | stone | fireflies |
+| Void | scan (a faint scan line grid) | stars |
+| High contrast | plain | none |
 
 - **Layers.** A theme's `look` in `web/src/themes.ts` names three layers, each a data attribute on `<html>` that the "atmospheres" block at the end of `styles.css` hangs on: `data-material`, `data-ornament` and `data-ambience`. With the atmosphere off they are `plain`, `none`, `none`.
 - **Materials** only set `--m-*` variables (body background, panel surface, sidebar, shadows, title glow); one set of shared rules applies them, so a new material is a block of variables. `paper`: fine grain, edges darkened like an old page, a gutter shadow along the sidebar. `cloth`: a woven weave, embroidered stitches on cards and the sidebar edge. `leather`: grain, a warm glow from below, a stitched sidebar edge. `moss`: light falling through a canopy onto a dark floor. `stone`: layered rock, bevelled panels. `wash`: pools of ink across a dark page. `vellum`: a night sky behind softly lit, slightly see-through panels. Every material raises primary buttons, marks the open sidebar item and lifts cards on hover.
@@ -619,6 +626,33 @@ What it does: a theme is more than colours. Every theme has an atmosphere, on by
 - **The mood.** A GM lays weather over everyone's app in the world: Storm (rain), Night (stars), Fire (embers), Mist (fog) or Snow (`MOODS` in `themes.ts`, `settings.mood`). It is set from a picker in the tabletop bar, in Settings → Worlds, or the command palette (GMs only), and reaches everyone at once through the live stream (`{k: 'look'}` from `PATCH /api/workspaces/:id`, handled in `lib/live.ts`). It is a second canvas (`<Ambience layer="mood" />`) above the app, clear in the middle and tinted at the edges in the mood's own colours (`[data-mood]` in `styles.css`), whatever the theme. Unlike the ambience it stays on the tabletop, where it frames the map. Off removes it; Still draws one frame. It stays until a GM clears it.
 - **Who may.** Only a GM of the world may change `look` or `mood` (403 otherwise); other world settings are unchanged. `scripts/smoke-access.mjs` tests this.
 - **Tests.** `settings.atmosphere` and `settings.world-look` in `e2e/tests/settings.spec.ts`, `table.mood` (a GM and a player) in `e2e/tests/tabletop.spec.ts`; the card text in `shell.home` (`e2e/tests/shell.spec.ts`).
+
+## Themes and fonts (built)
+
+What it does: more themes and fonts, themes of one's own, and a world's own colours and fonts.
+
+- **Themes.** Seven more: Feywild, Sepia and Clear (light), Crypt, Underdark, Void and High contrast (dark). Each card in Appearance is a small page in its own theme (a title, a rule, a drop cap, a link, a button and secondary text; `ThemePreview` in `ThemeEditor.tsx`), grouped Light, Dark and Your themes. The secondary text (`--muted`) of the light themes was darkened again so it reads at 4.5:1 on the background and on a hovered row; the e2e test checks every theme.
+- **Auto.** The Auto card follows the device between two themes the person picks (Parchment and Tavern unless changed), stored as `theme-auto`. `index.html` picks the right one before the first paint (`shown-auto`).
+- **Themes of one's own.** "New theme" opens an editor: a name, three colours (background, text, accent), and the texture and background of a built-in theme, with a live preview and the contrast of the text and the accent. `customCss` in `themes.ts` derives the other variables with `color-mix`. They are stored on the device (`custom-themes`) and their CSS too (`custom-css`), so the first paint is right.
+- **A world's colours and fonts.** A GM can make the world's own colours with the same editor ("Make the world's own colours…" in Look of this world) and pick a font for the page text and one for titles (`settings.customLook`, `settings.font`, GM only, checked by the server and sent to everyone on the live stream). A person's own page text font, when they chose one, wins.
+- **A mood per page.** A GM can give one page a mood of its own from the page menu (`props.mood`); it covers the world's mood while the page is open.
+- **Fonts.** 43 fonts in groups (On this device, Book, Fantasy, Handwriting, Clean, Typewriter and code, Sci-fi and horror), each shown in itself in the picker (`FontSelect.tsx`). The web fonts are open-licence `@fontsource` packages, imported in `fontfaces.ts` (Latin, regular and bold, with italics where they exist), so they work offline and look the same for everyone.
+- **A font per block.** The block menu gives any paragraph, heading, list, quote, box, fold, secret or columns block a font of its own (the `font` attribute, `blockFont.ts`), for a letter in a hand, a secret in a cipher-like face or a sign in a fantasy face.
+- **Tests.** `settings.themes`, `settings.theme-auto`, `settings.theme-editor`, `settings.world-fonts`, `settings.page-mood`, `settings.font` in `e2e/tests/settings.spec.ts`; the block font in `editor.block-menu`.
+
+## Writing in pages (built)
+
+What it does: faster writing during prep and play. `[[` stays the dice syntax, as in chat and roll tables; `{{` stays the link syntax.
+
+- **Dice chips.** `[[2d6+3]]` or `[[1d20+5 Stealth]]` typed or pasted in a page becomes a chip that rolls with a click and shows the total (`dice.tsx`, also `/dice`). Text in `[[ ]]` that is not a roll stays text. Markdown export writes `[[expr]]` back.
+- **Markdown paste.** Plain text that looks like Markdown is pasted formatted: headings, lists, bold, links, quotes, callouts (`> [!warning]`), `[[Page]]` as a link and `[[1d20]]` as a dice chip (`markdownPaste.ts`, reusing the importer). Formatted HTML, files and code blocks paste as before.
+- **Find and replace.** Ctrl+F in a page opens a bar: matches are marked, Enter steps through them, "Aa" matches capitals, and editors can replace one or all (`find.ts`, `FindBar.tsx`). Outside a page Ctrl+F is the browser's own.
+- **Slash menu.** In groups (Text, Boxes and layout, Pictures and pages, At the table, World, Starters, More, Your templates), with the Markdown shortcut beside each item and the five last used first. It opens above the line when there is no room below.
+- **Block menu.** A click on the handle beside a block opens: turn into (text, headings, lists, quote, code, boxes, secret for GMs), a font, duplicate, copy a link to a heading, move to another page, delete. Moving appends the block to the other page through `POST /api/pages/:id/append` (into the live room when someone has it open, `appendLive` in `collab.ts`); people who are not GMs cannot add secrets this way.
+- **Page names.** Names and aliases of other pages written without a link get a faint underline; a click offers to link it or every mention (`linkHints.ts`). The first letter must be written as in the name, so "the market" is not "Market", and a title starting with "The" also counts without it. "Link page names" in the page menu links them all. A box under Writing in Appearance turns it off.
+- **Session note.** Alt+S (or the command palette) adds a line with the time to the end of the newest session's page without leaving the open page; another page can be picked.
+- **Zen modes.** In zen mode, Typewriter keeps the line being written in the middle of the screen and Focus fades the other paragraphs. Both are remembered on the device.
+- **Tests.** `e2e/tests/writing.spec.ts`.
 
 ## Printing (built)
 

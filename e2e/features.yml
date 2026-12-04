@@ -97,8 +97,20 @@ areas:
         name: "Settings split into sections"
         files: [web/src/components/Views.tsx]
       - id: settings.themes
-        name: "Ten themes"
-        files: [web/src/themes.ts, web/src/components/Views.tsx]
+        name: "Seventeen themes, each card a small page in its own colours, with readable secondary text"
+        files: [web/src/themes.ts, web/src/components/Views.tsx, web/src/components/ThemeEditor.tsx]
+      - id: settings.theme-auto
+        name: "Auto theme: a light and a dark theme that follow the device"
+        files: [web/src/themes.ts, web/src/components/Views.tsx, web/index.html]
+      - id: settings.theme-editor
+        name: "Themes of one's own: three colours, a texture, live preview and a contrast check"
+        files: [web/src/themes.ts, web/src/components/ThemeEditor.tsx, web/src/components/Views.tsx]
+      - id: settings.world-fonts
+        name: "A world's own colours and fonts, set by the GM"
+        files: [web/src/components/WorldLook.tsx, web/src/fonts.ts, web/src/components/FontSelect.tsx, server/src/routes/content.ts]
+      - id: settings.page-mood
+        name: "A mood for one page"
+        files: [web/src/components/PageView.tsx, web/src/themes.ts]
       - id: settings.atmosphere
         name: "Atmospheres for every theme: textures, ornaments and a moving background (full, still, off)"
         files: [web/src/themes.ts, web/src/components/Ambience.tsx, web/src/components/Views.tsx]
@@ -106,8 +118,8 @@ areas:
         name: "A GM gives a world its own look; each person can keep their own theme there"
         files: [web/src/themes.ts, web/src/components/WorldLook.tsx, web/src/components/Views.tsx, server/src/routes/content.ts]
       - id: settings.font
-        name: "Fonts and text size"
-        files: [web/src/components/Views.tsx]
+        name: "Fonts and text size, from 43 fonts in groups"
+        files: [web/src/components/Views.tsx, web/src/fonts.ts, web/src/fontfaces.ts, web/src/components/FontSelect.tsx]
       - id: worlds
         name: "Create, switch and delete worlds"
         files: [web/src/components/Views.tsx, web/src/store.ts]
@@ -255,9 +267,29 @@ areas:
       - id: comments.filters
         name: "Comment filters and resolving"
       - id: editor.autolinks
-        name: "Automatic links to page names"
-        files: [web/src/components/useAutoLinks.tsx, web/src/lib/autolink.ts]
-        status: planned
+        name: "Page names in the text are underlined and link with a click"
+        files: [web/src/editor/linkHints.ts, web/src/editor/LinkHintPopup.tsx]
+      - id: editor.dice
+        name: "Dice chips: [[2d6+3]] in a page rolls with a click"
+        files: [web/src/editor/dice.tsx, server/src/doc.ts, server/src/markdown.ts]
+      - id: editor.markdown-paste
+        name: "Pasted Markdown arrives formatted"
+        files: [web/src/editor/markdownPaste.ts]
+      - id: editor.find
+        name: "Find and replace in a page"
+        files: [web/src/editor/find.ts, web/src/components/FindBar.tsx]
+      - id: editor.slash-groups
+        name: "Slash menu in groups, with shortcuts and the last used first"
+        files: [web/src/editor/slash.ts, web/src/editor/SuggestPopup.tsx]
+      - id: editor.block-menu
+        name: "Block menu: turn into, a font per block, duplicate, copy link, delete"
+        files: [web/src/editor/BlockHandle.tsx, web/src/editor/blockFont.ts]
+      - id: editor.block-move-page
+        name: "Move a block to another page"
+        files: [web/src/editor/BlockHandle.tsx, server/src/routes/content.ts, server/src/collab.ts]
+      - id: editor.zen-modes
+        name: "Zen writing: typewriter scrolling and paragraph focus"
+        files: [web/src/components/PageView.tsx]
       - id: editor.tables
         name: "Edit table rows and columns"
 
@@ -364,6 +396,9 @@ areas:
       - id: sessions.edit
         name: "Add more sessions"
         files: [web/src/components/Sessions.tsx]
+      - id: sessions.quick-note
+        name: "Alt+S adds a note with the time to the session page"
+        files: [web/src/components/Capture.tsx, server/src/routes/content.ts]
       - id: relations
         name: "Family trees and diagram"
         files: [web/src/components/Relations.tsx, web/src/lib/family.ts]

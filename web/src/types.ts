@@ -60,12 +60,18 @@ export interface Folder { id: string; parentId: string | null; name: string; sor
 export interface LinkRow { sourceId: string; targetId: string | null; targetName: string; anchor: string | null; embed: number; /** set when the link points into the Open5e library */ libKey?: string | null }
 export interface Zettel { id: string; body: string; tags: string[]; createdAt: number; pageId: string | null; processedAt: number | null }
 export type RuleSystem = '5e' | '5e-2024' | 'pf2e'
+/** Colours a person or a GM made in the theme editor; the rest of the look (texture, ornament, ambience) comes from `base`. */
+export interface CustomLook { name: string; base: string; bg: string; text: string; accent: string }
 export interface WorldSettings {
   newPageTodo: string; system?: RuleSystem; invites?: boolean; /** id of the installed system pack the world plays by */ pack?: string
   /** the theme everyone in the world sees, or null for each person's own */
   look?: string | null
   /** the weather the GM laid over everyone's app */
   mood?: Mood | null
+  /** the world's own colours from the theme editor, shown when look is "custom" */
+  customLook?: CustomLook | null
+  /** the fonts of the world's page text and titles (ids from fonts.ts) */
+  font?: { body?: string | null; display?: string | null } | null
   /** players see only what is shared with them, what they play and what they made */
   sharedOnly?: boolean
 }

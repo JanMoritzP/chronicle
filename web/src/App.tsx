@@ -1,11 +1,12 @@
 import { ArrowLeft, ArrowRight, Menu, Plus, SplitSquareHorizontal, X } from 'lucide-react'
 import { canNow } from './lib/access'
 import { useEffect, useState } from 'react'
-import { CaptureDialog } from './components/Capture'
+import { CaptureDialog, SessionNoteDialog } from './components/Capture'
 import { CopyDialog } from './components/CopyDialog'
 import { ImportDialog } from './components/ImportDialog'
 import { GraphView } from './components/Graph'
 import { Ambience } from './components/Ambience'
+import { setWorldFonts } from './fonts'
 import { setWorldLook } from './themes'
 import { HoverPreview } from './components/HoverPreview'
 import { MapView } from './components/MapView'
@@ -159,6 +160,11 @@ function Shell() {
       const st = useStore.getState()
       const action = matchAction(combo, st.bindings)
       if (!action) return
+      // finding is the page's: away from a page the browser's own find stays
+      if (action === 'find') {
+        if (document.querySelector('.article .ProseMirror')) { e.preventDefault(); window.dispatchEvent(new Event('chronicle-find')) }
+        return
+      }
       const readOnly = st.user?.role === 'viewer'
       e.preventDefault()
       switch (action) {
@@ -166,6 +172,7 @@ function Shell() {
         // players make notes and quick notes of their own
         case 'newPage': if (canNow('pages')) st.createPage().catch(() => {}); break
         case 'capture': if (canNow('quicknotes')) st.setUi({ captureOpen: true }); break
+        case 'sessionNote': if (!readOnly && st.wsId) st.setUi({ sessionNoteOpen: true }); break
         case 'zen': st.setUi({ zen: !st.zen }); break
         case 'back': st.back(); break
         case 'forward': st.forward(); break
@@ -250,6 +257,7 @@ function Shell() {
       </main>
       <SearchDialog />
       <CaptureDialog />
+      <SessionNoteDialog />
       <LibraryDialog />
       <CopyDialog />
       <ImportDialog />
@@ -264,7 +272,11 @@ export function App() {
   const world = useStore((s) => s.workspaces.find((w) => w.id === s.wsId))
   useEffect(() => { useStore.getState().init() }, [])
   // the open world's look and the mood its GM set
-  useEffect(() => setWorldLook(user ? world?.id ?? null : null, world?.settings?.look ?? null, world?.settings?.mood ?? null), [user, world?.id, world?.settings?.look, world?.settings?.mood])
+  const custom = world?.settings?.customLook ?? null
+  const font = world?.settings?.font ?? null
+  useEffect(() => setWorldLook(user ? world?.id ?? null : null, world?.settings?.look ?? null, world?.settings?.mood ?? null, custom), [user, world?.id, world?.settings?.look, world?.settings?.mood, JSON.stringify(custom)])
+  // the fonts its GM chose
+  useEffect(() => setWorldFonts(user ? font : null), [user, font?.body, font?.display])
   useEffect(() => { if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('/sw.js').catch(() => {}) }, [])
   if (!authChecked) return null
   if (!user) return <><Ambience /><Login /><DialogHost /></>

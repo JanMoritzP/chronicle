@@ -43,6 +43,8 @@ export const api = {
   deleteWorkspace: (id: string) => req('DELETE', `/api/workspaces/${id}`),
   bootstrap: (ws: string) => req<Bootstrap>('GET', `/api/workspaces/${ws}/bootstrap`),
   createPage: (ws: string, b: any) => req<any>('POST', `/api/workspaces/${ws}/pages`, b),
+  /** Adds blocks at the end of a page (through its shared document when someone is writing in it). */
+  appendToPage: (id: string, content: any[]) => req<{ ok: true }>('POST', `/api/pages/${id}/append`, { content }),
   patchPage: async (id: string, b: any) => {
     const r = await req<any>('PATCH', `/api/pages/${id}`, b)
     pageCache.delete(id)

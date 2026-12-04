@@ -6,6 +6,8 @@ export interface SuggestItem {
   label: string
   sub?: string
   group?: string
+  /** what can be typed instead, shown at the right (a Markdown shortcut) */
+  hint?: string
   indices?: number[]
   icon?: ReactNode
   /** Shown but not selectable, e.g. the reason a chain cannot be inserted yet. */

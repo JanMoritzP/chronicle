@@ -1,4 +1,4 @@
-import { Check, Download, FilePlus2, UserPlus, RotateCcw, Search, Trash2, Upload, X, Zap } from 'lucide-react'
+import { Check, Download, FilePlus2, Pencil, Plus, UserPlus, RotateCcw, Search, Trash2, Upload, X, Zap } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { BackupsSection } from './Backups'
@@ -6,8 +6,11 @@ import { ago, unresolvedByName } from '../lib/data'
 import { ACTION_LABELS, DEFAULT_BINDINGS, eventToCombo, prettyCombo, type Action } from '../lib/keys'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { FONTS, loadFonts, saveFonts, type FontPrefs } from '../fonts'
+import { FontSelect } from './FontSelect'
+import { linkHintsOn, setLinkHints } from '../editor/linkHints'
 import { useStore } from '../store'
-import { ATMOSPHERES, THEMES, applyAtmosphere, applyTheme, atmosphereLevel, followWorldLook, ownTheme, worldLook } from '../themes'
+import { ATMOSPHERES, THEMES, allThemes, applyAtmosphere, applyAutoPair, applyTheme, atmosphereLevel, autoPair, customThemes, deleteCustomTheme, followWorldLook, ownTheme, saveCustomTheme, themeChoice, worldLook, type OwnCustom } from '../themes'
+import { ThemeEditor, ThemePreview } from './ThemeEditor'
 import { WorldLookOptions } from './WorldLook'
 import { PageIcon } from './TypeIcon'
 import { InviteLinks } from './InviteLinks'
@@ -271,19 +274,15 @@ function PasswordForm() {
   )
 }
 
-function FontPicker({ label, value, extra, onChange }: { label: string; value: string; extra?: { id: string; name: string }[]; onChange: (v: string) => void }) {
-  const known = FONTS.some((f) => f.id === value) || extra?.some((e) => e.id === value)
+function FontPicker({ label, value, first, omit, onChange }: { label: string; value: string; first?: { id: string; name: string }[]; omit?: string[]; onChange: (v: string) => void }) {
+  const known = FONTS.some((f) => f.id === value) || first?.some((e) => e.id === value)
   const [custom, setCustom] = useState(!known)
   return (
     <div className="field" style={{ minWidth: 230 }}>
       <span>{label}</span>
-      <Select className="input" value={custom ? '__custom' : value} onChange={(v) => {
+      <FontSelect label={label} value={custom ? '__custom' : value} first={first} omit={omit} custom onChange={(v) => {
         if (v === '__custom') { setCustom(true); onChange(known ? '' : value) } else { setCustom(false); onChange(v) }
-      }} aria-label={label} title={label}>
-        {extra?.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-        {FONTS.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-        <option value="__custom">Custom font name…</option>
-      </Select>
+      }} />
       {custom && <input className="input" style={{ marginTop: 4 }} value={value} placeholder='e.g. "Fira Sans", Arial' onChange={(e) => onChange(e.target.value)} />}
     </div>
   )
@@ -291,20 +290,26 @@ function FontPicker({ label, value, extra, onChange }: { label: string; value: s
 
 function FontSettings() {
   const [p, setP] = useState<FontPrefs>(loadFonts)
+  const [hints, setHints] = useState(linkHintsOn)
   const set = (patch: Partial<FontPrefs>) => { const n = { ...p, ...patch }; setP(n); saveFonts(n) }
   return (
     <>
       <h3 className="muted" style={{ marginTop: 28 }}>Font</h3>
       <div className="row" style={{ flexWrap: 'wrap', alignItems: 'flex-start', gap: 16 }}>
         <FontPicker label="Interface" value={p.ui} onChange={(v) => set({ ui: v })} />
-        <FontPicker label="Page text" value={p.body} extra={[{ id: 'same', name: 'Same as interface' }]} onChange={(v) => set({ body: v })} />
+        <FontPicker label="Page text" value={p.body} first={[{ id: 'system', name: "Default (the world's font)" }, { id: 'same', name: 'Same as interface' }]} omit={['system']} onChange={(v) => set({ body: v })} />
         <label className="field" style={{ width: 200 }}>
           <span>Text size: {p.size}%</span>
           <input type="range" min={80} max={140} step={5} value={p.size} onChange={(e) => set({ size: Number(e.target.value) })} />
         </label>
       </div>
       <p className="font-sample muted">The quick brown fox jumps over the lazy dog. 0123456789</p>
-      <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>Custom names must be installed on this device. Stored per device, not per account.</p>
+      <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>The fonts in the groups come with Chronicle and work offline. Custom names must be installed on this device. Stored per device, not per account. A GM can give a world its own fonts (World settings); the default page text follows them.</p>
+      <h3 className="muted" style={{ marginTop: 28 }}>Writing</h3>
+      <label className="row" style={{ gap: 8 }}>
+        <input type="checkbox" checked={hints} onChange={(e) => { setLinkHints(e.target.checked); setHints(e.target.checked) }} />
+        Underline the names of other pages that are not linked yet (click one to link it). Takes effect when a page is opened again.
+      </label>
     </>
   )
 }
@@ -406,13 +411,15 @@ function AccountsSection() {
 }
 
 function AppearanceSection() {
-  const [theme, setTheme] = useState(ownTheme)
+  const [choice, setChoice] = useState(themeChoice)
+  const [pair, setPair] = useState(autoPair)
+  const [editing, setEditing] = useState<OwnCustom | null>(null)
   const [level, setLevel] = useState(atmosphereLevel)
   const [wl, setWl] = useState(worldLook)
   const worldName = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.name)
   const wsId = useStore((s) => s.wsId)
   useEffect(() => {
-    const update = () => { setWl(worldLook()); setTheme(ownTheme()) }
+    const update = () => { setWl(worldLook()); setChoice(themeChoice()) }
     window.addEventListener('chronicle-look', update)
     return () => window.removeEventListener('chronicle-look', update)
   }, [])
@@ -428,13 +435,53 @@ function AppearanceSection() {
       )}
       <h3 className="muted">Theme</h3>
       <div className="swatches">
-        {THEMES.map((t) => (
-          <button key={t.id} className={`theme-card ${theme === t.id ? 'on' : ''}`} onClick={() => { applyTheme(t.id); setTheme(t.id) }} aria-label={theme === t.id ? `Selected: ${t.name}` : `Switch to ${t.name} theme`} aria-pressed={theme === t.id}>
-            <div className="bars" style={{ background: t.swatch[0] }}><i style={{ background: t.swatch[0] }} /><i style={{ background: t.swatch[1] }} /><i style={{ background: t.swatch[2] }} /></div>
-            <span>{t.name}</span>
-          </button>
-        ))}
+        <button className={`theme-card auto ${choice === 'auto' ? 'on' : ''}`} onClick={() => { applyTheme('auto'); setChoice('auto') }} aria-label={choice === 'auto' ? 'Selected: Auto' : 'Switch to Auto theme'} aria-pressed={choice === 'auto'}>
+          <div className="tp-split"><ThemePreview id={pair.light} /><ThemePreview id={pair.dark} /></div>
+          <span>Auto</span><small className="muted">Light or dark, as the device is set</small>
+        </button>
       </div>
+      {choice === 'auto' && (
+        <div className="row" style={{ flexWrap: 'wrap', gap: 16, marginTop: 10 }}>
+          {(['light', 'dark'] as const).map((k) => (
+            <label key={k} className="field" style={{ minWidth: 200 }}>
+              <span>{k === 'light' ? 'Theme in light mode' : 'Theme in dark mode'}</span>
+              <Select className="input" value={pair[k]} aria-label={k === 'light' ? 'Theme in light mode' : 'Theme in dark mode'} onChange={(v) => { const n = { ...pair, [k]: v }; setPair(n); applyAutoPair(n) }}>
+                {allThemes().map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </Select>
+            </label>
+          ))}
+        </div>
+      )}
+      {([['Light', allThemes().filter((t) => !t.dark && THEMES.includes(t))], ['Dark', allThemes().filter((t) => t.dark && THEMES.includes(t))], ['Your themes', allThemes().filter((t) => !THEMES.includes(t))]] as const).map(([group, list]) => (list.length || group === 'Your themes') && (
+        <div key={group}>
+          <h4 className="muted theme-group">{group}</h4>
+          <div className="swatches">
+            {list.map((t) => (
+              <div key={t.id} className="theme-card-wrap">
+                <button className={`theme-card ${choice === t.id ? 'on' : ''}`} onClick={() => { applyTheme(t.id); setChoice(t.id) }} aria-label={choice === t.id ? `Selected: ${t.name}` : `Switch to ${t.name} theme`} aria-pressed={choice === t.id} title={t.about}>
+                  <ThemePreview id={t.id} />
+                  <span>{t.name}</span>
+                </button>
+                {group === 'Your themes' && (
+                  <span className="theme-card-tools">
+                    <button className="icon-btn" title={`Change ${t.name}`} aria-label={`Change ${t.name}`} onClick={() => setEditing(customThemes().find((c) => c.id === t.id) ?? null)}><Pencil size={14} /></button>
+                    <button className="icon-btn" title={`Delete ${t.name}`} aria-label={`Delete ${t.name}`} onClick={async () => { if (await confirmDialog(`Delete the theme “${t.name}”? It is only on this device and cannot be brought back.`, { okLabel: 'Delete theme', danger: true })) { deleteCustomTheme(t.id); setChoice(themeChoice()) } }}><Trash2 size={14} /></button>
+                  </span>
+                )}
+              </div>
+            ))}
+            {group === 'Your themes' && (
+              <button className="theme-card new" onClick={() => { const t = THEMES.find((x) => x.id === ownTheme()) ?? THEMES[0]; setEditing({ id: `custom-${Math.random().toString(36).slice(2, 10)}`, name: '', base: t.id, bg: t.swatch[0], accent: t.swatch[1], text: t.swatch[2] }) }}>
+                <span className="tp-new"><Plus size={20} /></span><span>New theme</span>
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+      {editing && (
+        <ThemeEditor title={customThemes().some((c) => c.id === editing.id) ? 'Change theme' : 'New theme'} start={editing} onClose={() => setEditing(null)}
+          onSave={(c) => { saveCustomTheme({ ...c, id: editing.id }); applyTheme(editing.id); setChoice(editing.id); setEditing(null) }} />
+      )}
       <h3 className="muted" style={{ marginTop: 28 }}>Atmosphere</h3>
       <p className="muted" style={{ fontSize: 13, margin: '0 0 8px', maxWidth: '62ch' }}>
         Every theme comes with textured surfaces, ornaments on pages and a moving background, and a GM's mood shows over it. Still keeps the look without the movement. Off shows every theme in flat colours, with no mood.

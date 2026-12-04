@@ -1,6 +1,7 @@
 import { EditorContent, useEditor } from '@tiptap/react'
-import { BookMarked, BookUp, Clock, Copy, Globe, ImagePlus, LayoutTemplate, Lock, Maximize2, MoreHorizontal, MoveHorizontal, PanelRightOpen, Printer, Trash2, Users } from 'lucide-react'
+import { BookMarked, BookUp, Check, Clock, CloudSun, Link2, Copy, Globe, ImagePlus, LayoutTemplate, Lock, Maximize2, MoreHorizontal, MoveHorizontal, PanelRightOpen, Printer, Trash2, Users } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { MOODS, setPageMood, type Mood } from '../themes'
 import { api, ApiError } from '../api'
 import { buildExtensions } from '../editor/extensions'
 import { embedPicker, imagePicker, worldPicker } from '../editor/slash'
@@ -38,6 +39,9 @@ import { PlayedBy } from './PlayedBy'
 import type { FullPage, PageVersion } from '../types'
 import { ReadOnlyDoc } from '../editor/Embed'
 import { BlockHandle } from '../editor/BlockHandle'
+import { FindBar } from './FindBar'
+import { LinkHintPopup } from '../editor/LinkHintPopup'
+import { linkAllMentions } from '../editor/linkHints'
 import { FormatBubble } from '../editor/FormatBubble'
 import { PAGE_WIDTHS, setPageWidth, usePageWidth } from '../lib/pageWidth'
 
@@ -52,6 +56,10 @@ function boxesOf(doc: PMNode): string {
   })
   return [...out].sort().join(',')
 }
+
+/** Zen writing options, kept on this device. */
+const readZenPref = (key: string) => { try { return localStorage.getItem(key) === 'on' } catch { return false } }
+const setZenPref = (key: string, on: boolean, set: (v: boolean) => void) => { try { localStorage.setItem(key, on ? 'on' : 'off') } catch { /* private window */ } set(on) }
 
 export function PageView({ id, anchor }: { id: string; anchor?: string }) {
   const [page, setPage] = useState<FullPage | null>(null)
@@ -70,7 +78,7 @@ export function PageView({ id, anchor }: { id: string; anchor?: string }) {
   return <PageEditor key={`${id}:${epoch}`} page={page} anchor={anchor} onReload={() => setEpoch((e) => e + 1)} />
 }
 
-type PropsPatch = { data?: Record<string, any>; portrait?: string | null; type?: string | null; sheet?: Record<string, unknown>; players?: string[]; rules?: Record<string, any> | null; library?: string | null }
+type PropsPatch = { data?: Record<string, any>; portrait?: string | null; type?: string | null; sheet?: Record<string, unknown>; players?: string[]; rules?: Record<string, any> | null; library?: string | null; mood?: Mood | null }
 type Pending = { title?: string; tags?: string[]; propsPatch?: PropsPatch }
 
 function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: string; onReload: () => void }) {
@@ -106,6 +114,10 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
   const players: string[] = Array.isArray(props.players) ? props.players : []
   const readOnly = pageReads || (accountReads && !own && page.level !== 'edit' && !players.includes(user.id))
   const setPlayers = (next: string[]) => { setProps({ ...props, players: next }); schedule({ propsPatch: { players: next } }, 100) }
+  const pageMood: Mood | null = MOODS.some((m) => m.id === props.mood) ? props.mood : null
+  const setMood = (mood: Mood | null) => { setProps({ ...props, mood }); schedule({ propsPatch: { mood } }, 100) }
+  // the page's own weather shows while it is open
+  useEffect(() => { setPageMood(pageMood); return () => setPageMood(null) }, [pageMood])
   const types = useTypes()
   const pageType = typeOf(types, { type: props.type ?? null })
   const timer = useRef<number | undefined>(undefined)
@@ -189,7 +201,7 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
   }, [page.id])
 
   const collab = live && provider ? { provider, user: { name: user.username, color: colorFor(user.username) } } : undefined
-  const extensions = useMemo(() => buildExtensions({ collab }), [collab?.provider])
+  const extensions = useMemo(() => buildExtensions({ collab, pageId: page.id }), [collab?.provider, page.id])
   const countWords = (text: string) => text.trim().split(/\s+/).filter(Boolean).length
   const editor = useEditor({
     extensions,
@@ -424,7 +436,8 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
   const surface = (
     <InfoboxContext.Provider value={host}>
       <div className="editor-surface">
-        <BlockHandle editor={editor} />
+        <BlockHandle editor={editor} pageId={page.id} title={title} />
+        <LinkHintPopup editor={editor} />
         <EditorContent editor={editor} />
         {!readOnly && <FormatBubble editor={editor} />}
       </div>
@@ -439,6 +452,35 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
   }, [folders, meta?.folderId])
   const articleRef = useRef<HTMLDivElement>(null)
   const size = useArticleSize(articleRef)
+  const [finding, setFinding] = useState(false)
+  const [typewriter, setTypewriter] = useState(() => readZenPref('zen-typewriter'))
+  const [focusMode, setFocusMode] = useState(() => readZenPref('zen-focus'))
+  // typewriter scrolling: in zen mode the line being written stays in the middle of the screen
+  useEffect(() => {
+    if (!editor || !zen || !typewriter) return
+    const centre = () => {
+      if (!editor.isFocused) return
+      let at: { top: number }
+      try { at = editor.view.coordsAtPos(editor.state.selection.head) } catch { return }
+      let box: HTMLElement | null = editor.view.dom.parentElement
+      while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement
+      const r = box ? box.getBoundingClientRect() : { top: 0, height: window.innerHeight }
+      const by = at.top - (r.top + r.height / 2)
+      if (Math.abs(by) > 4) (box ?? window).scrollBy({ top: by, behavior: 'smooth' })
+    }
+    editor.on('selectionUpdate', centre)
+    editor.on('update', centre)
+    return () => { editor.off('selectionUpdate', centre); editor.off('update', centre) }
+  }, [editor, zen, typewriter])
+  // Ctrl+F (App.tsx) finds in the page that has the focus, or in the first page shown
+  useEffect(() => {
+    const on = () => {
+      const focused = document.activeElement?.closest('.article')
+      if ((focused ?? document.querySelector('.article')) === articleRef.current) setFinding(true)
+    }
+    window.addEventListener('chronicle-find', on)
+    return () => window.removeEventListener('chronicle-find', on)
+  }, [])
   const isCharacter = sheetOf(props)?.kind === 'character' || pageType?.id === 'pc'
   // the picture across the top: a layout's banner when its top zone is just that, otherwise a cover any page can have
   const typeCover = pageType && !boxZones.has('top') ? coverBlock(pageType.layout) : null
@@ -450,7 +492,7 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
   const state = readOnly ? (conn === 'offline' ? 'offline' : 'readonly') : conn === 'offline' || save === 'error' ? 'offline' : !live ? 'connecting' : save
 
   return (
-    <div ref={articleRef} className={`article${zen ? ' zen' : ''}`} data-size={size}>
+    <div ref={articleRef} className={`article${zen ? ' zen' : ''}${zen && focusMode ? ' zen-focus' : ''}`} data-size={size}>
       {!zen && (
         <div className="toolbar page-toolbar">
           <nav className="crumbs grow" aria-label="Where this page is">
@@ -507,8 +549,22 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
                     editor.chain().setContent(doc, { emitUpdate: true }).run()
                     alertDialog(`${count === 1 ? '1 name is' : `${count} names are`} now linked to the library.`, 'Links added')
                   }}><BookMarked size={15} /> Link library terms</button>
+                  <button title="Turns the names of other pages written in the text (underlined with dots) into links" onClick={() => {
+                    setShowMenu(false)
+                    if (!editor) return
+                    const n = linkAllMentions(editor)
+                    alertDialog(n ? `${n === 1 ? '1 page name is' : `${n} page names are`} now linked.` : 'Every page name in the text is linked already.', n ? 'Links added' : 'Nothing to link')
+                  }}><Link2 size={15} /> Link page names</button>
                   <button title="Copies the page into one of your libraries, so every world on this server can add it" onClick={async () => { setShowMenu(false); await flush(); setPushing(true) }}><BookUp size={15} /> {isHomebrewKey(meta?.library) ? 'Update in the library…' : 'Put in a library…'}</button>
                   <button onClick={() => { setShowMenu(false); setShowShare(true) }}><Globe size={15} /> Share publicly…</button>
+                  {gm && <>
+                    <div className="menu-label">Mood of this page</div>
+                    {[null, ...MOODS.map((m) => m.id)].map((m) => (
+                      <button key={m ?? 'none'} aria-pressed={pageMood === m} onClick={() => { setShowMenu(false); setMood(m) }}>
+                        <CloudSun size={15} /> {m ? MOODS.find((x) => x.id === m)!.name : "The world's mood"}{pageMood === m && <Check size={14} style={{ marginLeft: 'auto' }} />}
+                      </button>
+                    ))}
+                  </>}
                   <button onClick={async () => { await flush(); await useStore.getState().deletePage(page.id) }}><Trash2 size={15} /> Move to trash</button>
                   </>}
                 </div>
@@ -517,10 +573,13 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
           )}
         </div>
       )}
+      {finding && editor && <FindBar key={page.id} editor={editor} canReplace={!readOnly} onClose={() => setFinding(false)} />}
       {zen && (
         <div className="zen-bar">
           <button className="btn sm" onClick={() => useStore.getState().setUi({ searchOpen: true })}>Search</button>
           <button className="btn sm" onClick={() => useStore.getState().createPage()}>New page</button>
+          <button className={`btn sm${typewriter ? ' on' : ''}`} aria-pressed={typewriter} title="Keep the line being written in the middle of the screen" onClick={() => setZenPref('zen-typewriter', !typewriter, setTypewriter)}>Typewriter</button>
+          <button className={`btn sm${focusMode ? ' on' : ''}`} aria-pressed={focusMode} title="Fade every paragraph but the one being written" onClick={() => setZenPref('zen-focus', !focusMode, setFocusMode)}>Focus</button>
           <button className="btn sm" onClick={() => useStore.getState().setUi({ zen: false })}>Exit (Esc)</button>
         </div>
       )}

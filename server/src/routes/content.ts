@@ -5,7 +5,7 @@ import { hidesSecretFrom, mayHoldSecret, parseRule, readerView, revealToWriter, 
 import { requireEditor, requireOwner, requireUser } from '../auth.js'
 import { db, now } from '../db.js'
 import { publishWorld } from '../live.js'
-import { revalidateCollab } from '../collab.js'
+import { appendLive, revalidateCollab } from '../collab.js'
 import { may, permissionLabel, permissionsOf } from '../permissions.js'
 import { emptyDoc, ensureHeadingIds, type DocNode } from '../doc.js'
 import { parseSheet, patchSheet } from '../sheet.js'
@@ -44,6 +44,8 @@ function validSheetProps(props: Record<string, any>) {
 const MOODS = ['storm', 'night', 'fire', 'mist', 'snow'] as const
 type Mood = typeof MOODS[number]
 
+const HEX = /^#[0-9a-f]{6}$/i
+const FONT_ID = /^[a-z][a-z0-9-]{0,39}$/
 const settingsSchema = z.object({
   /** Text of the todo every new page starts with; empty turns it off. */
   newPageTodo: z.string().max(200),
@@ -57,6 +59,14 @@ const settingsSchema = z.object({
   look: z.string().regex(/^[a-z][a-z0-9-]{0,29}$/).nullable(),
   /** What the GM has set the mood to for the whole table, or null for none. */
   mood: z.enum(MOODS).nullable(),
+  /** The world's own colours, made in the theme editor: shown when the look is "custom". */
+  customLook: z.object({
+    name: z.string().max(40),
+    base: z.string().regex(/^[a-z][a-z0-9-]{0,29}$/),
+    bg: z.string().regex(HEX), text: z.string().regex(HEX), accent: z.string().regex(HEX),
+  }).nullable(),
+  /** The fonts of the world's page text and titles (ids from web/src/fonts.ts); a person's own choice wins. */
+  font: z.object({ body: z.string().regex(FONT_ID).nullable(), display: z.string().regex(FONT_ID).nullable() }).partial().nullable(),
   /** Players see only what is shared with them (and what they play or made themselves): a page or folder without a rule is for GMs. */
   sharedOnly: z.boolean(),
 }).partial()
@@ -64,6 +74,8 @@ const settingsSchema = z.object({
 export const DEFAULT_WORLD_SETTINGS = {
   newPageTodo: 'Fill me', system: '5e' as '5e' | '5e-2024' | 'pf2e', invites: false, pack: null as string | null,
   look: null as string | null, mood: null as Mood | null, sharedOnly: false,
+  customLook: null as { name: string; base: string; bg: string; text: string; accent: string } | null,
+  font: null as { body?: string | null; display?: string | null } | null,
 }
 
 export function worldSettings(raw: string | null | undefined) {
@@ -78,6 +90,8 @@ export function worldSettings(raw: string | null | undefined) {
     ...(typeof saved.look === 'string' && saved.look ? { look: saved.look as string } : {}),
     ...((MOODS as readonly string[]).includes(saved.mood) ? { mood: saved.mood as Mood } : {}),
     ...(saved.sharedOnly === true ? { sharedOnly: true } : {}),
+    ...(saved.customLook && typeof saved.customLook === 'object' ? { customLook: saved.customLook } : {}),
+    ...(saved.font && typeof saved.font === 'object' ? { font: saved.font } : {}),
   }
 }
 
@@ -140,7 +154,7 @@ export async function contentRoutes(app: FastifyInstance) {
     if (!b.success) return reply.code(400).send({ error: 'bad request' })
     const row = db.prepare('SELECT settings FROM workspaces WHERE id = ? AND deleted_at IS NULL').get(id) as { settings: string } | undefined
     if (!row) return reply.code(404).send({ error: 'world not found' })
-    const look = b.data.settings && ('look' in b.data.settings || 'mood' in b.data.settings)
+    const look = b.data.settings && ['look', 'mood', 'customLook', 'font'].some((k) => k in b.data.settings!)
     // the world's look and the table's mood are for everyone, so only a GM sets them
     if (look && worldRole(req.user!, id) !== 'gm') return reply.code(403).send({ error: 'Only a GM can change how the world looks.' })
     const sharing = b.data.settings?.sharedOnly !== undefined
@@ -159,11 +173,11 @@ export async function contentRoutes(app: FastifyInstance) {
         // choosing one of the built-in rules leaves any pack
         next.pack = null
       }
-      for (const k of ['pack', 'look', 'mood']) if (next[k] === null) delete next[k]
+      for (const k of ['pack', 'look', 'mood', 'customLook', 'font']) if (next[k] === null) delete next[k]
       db.prepare('UPDATE workspaces SET settings = ? WHERE id = ?').run(JSON.stringify(next), id)
     }
     const settings = worldSettings((db.prepare('SELECT settings FROM workspaces WHERE id = ?').get(id) as { settings: string }).settings)
-    if (look) publishWorld(id, { k: 'look', look: settings.look, mood: settings.mood })
+    if (look) publishWorld(id, { k: 'look', look: settings.look, mood: settings.mood, customLook: settings.customLook, font: settings.font })
     // who sees what changed for everyone: their lists reload and live editors are checked again
     if (sharing) { revalidateCollab(); publishWorld(id, { k: 'refresh', area: 'access' }) }
     return { ok: true, settings }
@@ -364,6 +378,24 @@ export async function contentRoutes(app: FastifyInstance) {
     }
   })
 
+  // Blocks added at the end of a page: a block moved from another page, a line of quick capture. Goes through the shared
+  // document, so people writing in the page at the time see them come in.
+  app.post('/api/pages/:id/append', { preHandler: requireEditor }, async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const b = z.object({ content: z.array(z.custom<DocNode>((v) => typeof v === 'object' && v !== null && typeof (v as DocNode).type === 'string')).min(1).max(200) }).safeParse(req.body)
+    if (!b.success || JSON.stringify(b.data.content).length > 500_000) return reply.code(400).send({ error: 'bad request' })
+    const p = db.prepare('SELECT * FROM pages WHERE id = ? AND deleted_at IS NULL').get(id) as PageRow | undefined
+    if (!p) return reply.code(404).send({ error: 'not found' })
+    const a = accessOf(req, p.workspace_id)
+    const doc: DocNode = { type: 'doc', content: b.data.content }
+    // secrets are the GM's: nobody else brings one into a page
+    if (!a.gm && hidesSecretFrom(doc, req.user!.id, false)) return reply.code(403).send({ error: 'Only a GM can add a secret to a page.' })
+    ensureHeadingIds(doc)
+    ensureBaseline(id)
+    if (!appendLive(id, doc.content!, req.user!)) return reply.code(404).send({ error: 'not found' })
+    return { ok: true }
+  })
+
   app.patch('/api/pages/:id', { preHandler: requireEditor }, async (req, reply) => {
     const { id } = req.params as { id: string }
     const b = z.object({
@@ -387,6 +419,8 @@ export async function contentRoutes(app: FastifyInstance) {
         rules: z.record(z.string(), z.any()).nullable().optional(),
         /** The library entry the page was made from or was put into. */
         library: z.string().max(200).nullable().optional(),
+        /** Weather over the app while this page is open, instead of the world's mood. */
+        mood: z.enum(MOODS).nullable().optional(),
       }).optional(),
       /** the text comes from an import: it does not count as words written */
       imported: z.boolean().optional(),
@@ -438,7 +472,7 @@ export async function contentRoutes(app: FastifyInstance) {
         if (!sheet) return reply.code(400).send({ error: 'bad request' })
         merged.sheet = sheet
       }
-      for (const k of ['portrait', 'type', 'library'] as const) {
+      for (const k of ['portrait', 'type', 'library', 'mood'] as const) {
         if (pp[k] === undefined) continue
         if (pp[k]) merged[k] = pp[k]; else delete merged[k]
       }

@@ -33,6 +33,7 @@ function plain(node: DocNode, skipTodos = false): string {
   if (node.type === 'text') return node.text ?? ''
   if (node.type === 'wikilink') return node.attrs?.alias || node.attrs?.name || ''
   if (node.type === 'hardBreak') return '\n'
+  if (node.type === 'diceRoll') return `[[${node.attrs?.expr ?? ''}]]`
   if (node.type === 'todo') return skipTodos ? '' : String(node.attrs?.message ?? '')
   if (node.type === 'comment') return ''
   return (node.content ?? []).map((c) => plain(c, skipTodos)).join('')

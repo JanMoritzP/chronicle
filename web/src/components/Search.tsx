@@ -38,6 +38,7 @@ export function SearchDialog() {
       const commands: { id: string; label: string; run: () => void; hint?: string }[] = [
         { id: 'new', label: 'New page', hint: bindings.newPage[0], run: () => st.createPage() },
         { id: 'capture', label: 'Quick capture', hint: bindings.capture[0], run: () => st.setUi({ captureOpen: true }) },
+        { id: 'session-note', label: 'Note to the session page', hint: bindings.sessionNote[0], run: () => st.setUi({ sessionNoteOpen: true }) },
         { id: 'zen', label: 'Toggle zen mode', hint: bindings.zen[0], run: () => st.setUi({ zen: !st.zen }) },
         { id: 'graph', label: 'Open graph', hint: bindings.graph[0], run: () => st.navigate({ type: 'graph' }) },
         { id: 'zettel', label: 'Open zettelkasten', hint: bindings.zettels[0], run: () => st.navigate({ type: 'zettels' }) },
