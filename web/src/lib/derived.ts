@@ -1,8 +1,9 @@
-import { abilityMod, FEATURE_GROUPS, isCharacter, proficiency, signed, spellAbilityMod, type AttackData, type Feature, type Sheet } from './sheet'
+import { abilityMod, acFromGear, FEATURE_GROUPS, isCharacter, proficiency, signed, spellAbilityMod, type AttackData, type Feature, type Sheet } from './sheet'
 import { allSlots, pactSlots, slotsFor } from './levelup'
 
 // What a 5e character's sheet works out from its own numbers after every change, so nothing written on it goes stale as the
-// character levels up or its scores change: the text of its weapon attacks, and (once) Pact Magic slots split from the other slots.
+// character levels up or its scores change: the text of its weapon attacks, its armor class when it follows the armor it wears,
+// and (once) Pact Magic slots split from the other slots.
 
 const DAMAGE_TYPES = new Set(['acid', 'bludgeoning', 'cold', 'fire', 'force', 'lightning', 'necrotic', 'piercing', 'poison', 'psychic', 'radiant', 'slashing', 'thunder'])
 
@@ -32,8 +33,32 @@ export function attackText(s: Sheet, a: AttackData): string {
   const average = Math.max(1, (dice ? Math.floor((Number(dice[1]) * (Number(dice[2]) + 1)) / 2) : Number(a.damage) || 0) + damage)
   const expr = dice ? `${a.damage.trim()}${damage ? ` ${damage > 0 ? '+' : '−'} ${Math.abs(damage)}` : ''}` : ''
   const props = parts.length ? ` ${parts.join(', ').replace(/^./, (c) => c.toUpperCase())}.` : ''
-  return `Weapon attack: ${signed(hit)} to hit. Hit: ${average}${expr ? ` (${expr})` : ''}${type ? ` ${type}` : ''} damage.${props}`
+  const mastery = a.mastery ? ` Mastery: ${a.mastery}${/^topple$/i.test(a.mastery) ? ` (DC ${8 + attackAbilityMod(s, a) + proficiency(s)} Constitution save or prone)` : ''}.` : ''
+  return `Weapon attack: ${signed(hit)} to hit. Hit: ${average}${expr ? ` (${expr})` : ''}${type ? ` ${type}` : ''} damage.${props}${mastery}`
 }
+
+/** What the 2024 weapon mastery properties do, one line each. */
+export const MASTERY_TEXT: Record<string, string> = {
+  Cleave: 'Hit a creature with a melee attack: make one more attack against another creature within 5 feet of it, once a turn, without the ability modifier on its damage.',
+  Graze: 'Miss with an attack: the target still takes damage equal to the ability modifier.',
+  Nick: 'The extra attack of a light weapon is part of the Attack action, once a turn.',
+  Push: 'Hit: push a Large or smaller creature up to 10 feet away.',
+  Sap: 'Hit: the target has disadvantage on its next attack roll before your next turn.',
+  Slow: 'Hit and deal damage: the target loses 10 feet of speed until the start of your next turn.',
+  Topple: 'Hit: the target makes a Constitution save (DC 8 + the ability modifier + proficiency bonus) or falls prone.',
+  Vex: 'Hit and deal damage: advantage on your next attack roll against the target before the end of your next turn.',
+}
+
+/** The weapon mastery properties of the 2024 weapons, by weapon name. */
+export const WEAPON_MASTERY: Record<string, string> = {
+  battleaxe: 'Topple', club: 'Slow', dagger: 'Nick', greatclub: 'Push', handaxe: 'Vex', javelin: 'Slow', 'light hammer': 'Nick', mace: 'Sap',
+  quarterstaff: 'Topple', sickle: 'Nick', spear: 'Sap', dart: 'Vex', 'light crossbow': 'Slow', shortbow: 'Vex', sling: 'Slow', flail: 'Sap',
+  glaive: 'Graze', greataxe: 'Cleave', greatsword: 'Graze', halberd: 'Cleave', lance: 'Topple', longsword: 'Sap', maul: 'Topple', morningstar: 'Sap',
+  pike: 'Push', rapier: 'Vex', scimitar: 'Nick', shortsword: 'Vex', trident: 'Topple', warhammer: 'Push', 'war pick': 'Sap', whip: 'Slow',
+  blowgun: 'Vex', 'hand crossbow': 'Vex', 'heavy crossbow': 'Push', longbow: 'Slow', musket: 'Slow', pistol: 'Vex',
+}
+
+export { acFromGear } from './sheet'
 
 // the text the character builder wrote before attacks kept their numbers: "Weapon attack: +4 to hit. Hit: 1d8+2 damage (slashing, versatile (1d10))."
 const OLD_TEXT = /^Weapon attack: ([+\-−]\d+) to hit\. Hit: (\d+d\d+|\d+)([+\-−]\d+)? damage(?: \((.*)\))?\.$/
@@ -66,6 +91,11 @@ export function attackFromText(f: Feature, s: Sheet): AttackData | null {
 export function characterDerived(before: Sheet, after: Sheet): Record<string, unknown> {
   if (!isCharacter(after) || after.ruleset === 'pf2e') return {}
   const out: Record<string, unknown> = {}
+  // armor class that follows the gear: worked out again whenever the armor, a shield, a score or the class changes
+  if (after.ac.auto) {
+    const ac = acFromGear(after)
+    if (ac.value !== after.ac.value || ac.note !== after.ac.note) out.ac = { ...after.ac, ...ac }
+  }
   for (const g of FEATURE_GROUPS) {
     const list = after.features[g] ?? []
     let changed = false

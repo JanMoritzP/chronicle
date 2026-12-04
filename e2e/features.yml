@@ -523,6 +523,15 @@ areas:
       - id: sheet.pact-slots
         name: "Pact Magic slots kept apart from other spell slots and back after a short rest"
         files: [web/src/lib/levelup.ts, server/src/rules5e.ts, web/src/components/CharacterSheet.tsx]
+      - id: sheet.casting
+        name: "Casting a spell spends a slot of its level or a higher one (chosen from a menu), rolls its attack and damage at that level, and cantrips grow at 5, 11 and 17"
+        files: [web/src/lib/casting.ts, web/src/components/CastButton.tsx, web/src/components/SpellBook.tsx, web/src/components/PhoneSheet.tsx]
+      - id: sheet.derived-rules
+        name: "Armor class from the armor worn, other speeds and what the class adds, experience for the next level, Jack of All Trades, Remarkable Athlete, Reliable Talent, Aura of Protection, armor and weapon training"
+        files: [web/src/lib/sheet.ts, web/src/lib/derived.ts, web/src/components/CharacterSheet.tsx, server/src/dice.ts]
+      - id: sheet.builder-levels
+        name: "The builder makes a character above level 1, gives 2024 characters the 2024 kits and weapon masteries, and asks for Magic Initiate spells, the 2024 orders and the 2014 ranger's enemy and terrain"
+        files: [web/src/lib/builder.ts, web/src/components/CharacterBuilder.tsx]
       - id: sheet.builder-library
         name: "The builder offers Open5e classes, species and backgrounds it does not have, and every homebrew one, with or without rules"
         files: [web/src/lib/open5eRules.ts, web/src/lib/homebrew.ts, web/src/components/CharacterBuilder.tsx]
@@ -661,6 +670,9 @@ areas:
       - id: table.stats
         name: "Hit points, damage, healing and conditions on a token, with a linked page's sheet"
         files: [web/src/components/TableParts.tsx, web/src/components/TableSheet.tsx]
+      - id: table.exhaustion
+        name: "Exhaustion has six levels on a token, takes its toll on the attack rolls and saves the table makes (2 a level in 2024, disadvantage from level 3 in 2014), and a long rest takes one away"
+        files: [web/src/components/TableParts.tsx, server/src/rules5e.ts, server/src/table.ts]
       - id: table.automation
         name: "Rules the GM switches on: damage types with resistance, concentration saves, death saves and rests"
         files: [web/src/components/TableParts.tsx, server/src/rules5e.ts, server/src/table.ts]

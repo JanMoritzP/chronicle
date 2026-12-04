@@ -1,16 +1,19 @@
 import { Check, ChevronLeft, ChevronRight, Dices, Plus, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import {
-  buildCharacter, expertiseCount, extraSkillCount, finalScores, grantedSkills, kitsOf, languagesOf, LANGUAGES, levelOnePicks, pickProblems, POINT_BUDGET,
-  POINT_COST, pointsSpent, problems, rollScores, spellPicks, STANDARD_ARRAY, startingGold, suggestedScores, type Choices, type Ruleset,
+  buildCharacter, CLASS_PICKS, CLASSES, expertiseCount, extraSkillCount, finalScores, grantedSkills, kitsOf, languagesOf, LANGUAGES, levelOnePicks, pickProblems, POINT_BUDGET,
+  POINT_COST, pointsSpent, problems, rollScores, spellPicks, STANDARD_ARRAY, startingGold, suggestedScores, targetLevel, type Choices, type FeaturesAt, type Ruleset,
 } from '../lib/builder'
+import { useLibrary } from '../lib/library'
+import { featuresAt, open5eClass } from './LevelUpPanel'
+import type { LibraryEntry } from '../types'
 import { api } from '../api'
 import { preferEdition } from '../lib/library'
 import type { ClassSpell } from '../types'
 import { classDef, homebrewCatalog, loadHomebrew, type HomebrewOption, type RulesCategory } from '../lib/homebrew'
 import { useStore } from '../store'
 import { HomebrewDialog } from './Homebrew'
-import { ABILITIES, abilityMod, signed, SKILLS, type Ability, type Sheet } from '../lib/sheet'
+import { ABILITIES, abilityMod, characterSpeedText, initiativeBonus, proficiency, signed, SKILLS, type Ability, type Sheet } from '../lib/sheet'
 import { useRules } from '../lib/pack'
 import { Select } from './Select'
 import { LibraryInput } from './LibraryInput'
@@ -62,7 +65,23 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
   const granted = grantedSkills(c, cat)
   const scores = finalScores(c, cat)
   const issues = problems(c, cat)
-  const preview = useMemo(() => (issues.length ? null : buildCharacter(c, cat)), [c, cat, issues.length])
+  // above level 1 the class's features of each level come from the library's class and subclass entries, when it has them
+  const level = targetLevel(c)
+  const index = useLibrary((s) => s.index)
+  const [entries, setEntries] = useState<{ cls: LibraryEntry | null; sub: LibraryEntry | null }>({ cls: null, sub: null })
+  const subclassName = c.options?.subclass?.trim() ?? ''
+  useEffect(() => {
+    setEntries({ cls: null, sub: null })
+    if (level <= 1 || !cls || !CLASSES.some((k) => k.id === cls.id)) return
+    let live = true
+    Promise.all([open5eClass(index, cls.name, ruleset).catch(() => null), subclassName ? open5eClass(index, subclassName, ruleset, cls.name).catch(() => null) : Promise.resolve(null)])
+      .then(([e, s]) => live && setEntries({ cls: e, sub: s }))
+    return () => { live = false }
+  }, [level > 1, cls?.id, subclassName, index, ruleset])
+  const found = useMemo<FeaturesAt | undefined>(() => (entries.cls || entries.sub
+    ? (l, sub) => [...(entries.cls ? featuresAt(entries.cls, l) : []), ...(entries.sub && sub ? featuresAt(entries.sub, l) : [])].map((f) => ({ name: f.name, text: f.detail && !/^\d+$/.test(f.detail) ? `${cls?.name} level ${l}: ${f.detail}.\n${f.text}` : f.text }))
+    : undefined), [entries, cls?.name])
+  const preview = useMemo(() => (issues.length ? null : buildCharacter(c, cat, found)), [c, cat, issues.length, found])
 
   useEffect(() => { const on = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on) }, [onClose])
 
@@ -71,8 +90,8 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
     // the scores follow the class until the person places them by hand
     set({ classId: id, skills: [], expertise: [], spells: undefined, kit: undefined, options: keepOptions('species'), ...(method === 'standard' && !c.classId ? { base: suggestedScores(k) } : {}) })
   }
-  /** The picks that belong to the class (kept when the species changes) or to the species (kept when the class changes). */
-  const keepOptions = (of: 'class' | 'species') => Object.fromEntries(Object.entries(c.options ?? {}).filter(([k]) => (of === 'class' ? ['subclass', 'fightingStyle'] : ['ancestry', 'lineage', 'legacy', 'cantrip', 'originFeat']).includes(k)))
+  /** The picks that belong to the class (kept when the species changes) or to the species and background (kept when the class changes). */
+  const keepOptions = (of: 'class' | 'species') => Object.fromEntries(Object.entries(c.options ?? {}).filter(([k]) => CLASS_PICKS.includes(k) === (of === 'class')))
   const picks = levelOnePicks(c, cat)
   const langs = languagesOf(c, cat)
   const extraCount = extraSkillCount(c, cat)
@@ -111,6 +130,12 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
         </button>
       ))}
       {canMake && <button className="cb-card hb-new" onClick={() => setMaking('class')}><Plus size={16} /><b>New class</b><small>Make a class of your own, right here.</small></button>}
+    </div>
+    <div className="cb-row cb-level">
+      <label className="cb-field">Level
+        <input className="input" type="number" min={1} max={20} aria-label="Level" value={level} onChange={(e) => set({ level: Math.max(1, Math.min(20, Number(e.target.value) || 1)) })} />
+      </label>
+      <p className="muted cb-hint">{level > 1 ? `Built at level 1 and levelled up to ${level}: average hit points, the subclass at its level, ability score improvements on the class's main scores${cls && !CLASSES.some((k) => k.id === cls.id) ? '' : ', and the class features the library has'}. Choose the spells above level 1 on the sheet.` : 'Most games start at level 1. A higher level is reached by levelling up from there.'}</p>
     </div>
     </>
   )
@@ -273,7 +298,7 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
         const typed = p.free && value && !p.options.some((o) => o.value === value)
         return (
           <section key={p.id} className="cb-pick-group" aria-label={p.label}>
-            <h4>{p.label}{p.default && !value ? <span className="muted"> · {p.default} unless you choose another</span> : null}</h4>
+            <h4>{p.label}{p.default && !value ? <span className="muted"> · {p.options.find((o) => o.value === p.default)?.label ?? p.default} unless you choose another</span> : null}</h4>
             <p className="muted cb-hint">{p.hint}</p>
             <div className="cb-cards small" role="radiogroup" aria-label={p.label}>
               {p.options.map((o) => {
@@ -353,13 +378,13 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
     <div>
       <p className="muted cb-hint">Start with a ready kit, or take gold and buy your own gear from the equipment list with your GM.</p>
       <div className="cb-cards" role="radiogroup" aria-label="Equipment">
-        {kitsOf(cls).map((k) => {
+        {kitsOf(cls, ruleset).map((k) => {
           const ac = k.ac(finalMods)
           return (
             <button key={k.id} role="radio" aria-checked={kitId === k.id} className={`cb-card${kitId === k.id ? ' on' : ''}`} onClick={() => set({ kit: k.id })}>
               <b>{k.id === 'kit' ? 'The usual kit' : k.label.split(':')[0]}</b>
               <span className="muted">Armor class {ac.value} ({ac.note})</span>
-              <small>{k.kit.map((i) => (i.qty && i.qty > 1 ? `${i.qty} ${i.name.toLowerCase()}` : i.name)).join(', ')}</small>
+              <small>{k.kit.map((i) => (i.qty && i.qty > 1 ? `${i.qty} ${i.name.toLowerCase()}` : i.name)).join(', ')}{k.gold ? `, ${k.gold} gp` : ''}</small>
             </button>
           )
         })}
@@ -382,16 +407,17 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
       {preview && (
         <div className="cb-summary" aria-label="The finished character">
           <h3>{preview.name}</h3>
-          <p className="muted">Level 1 {species?.name.toLowerCase()} {cls?.name.toLowerCase()}, {bg?.name.toLowerCase()}</p>
+          <p className="muted">Level {level} {species?.name.toLowerCase()} {cls?.name.toLowerCase()}, {bg?.name.toLowerCase()}</p>
           <div className="cb-stats">
             <span><b>{preview.hp.max}</b>hit points</span>
             <span><b>{preview.ac.value}</b>armor class<small>{preview.ac.note}</small></span>
-            <span><b>{preview.speed.walk}</b>ft speed</span>
-            <span><b>{signed(preview.initiative ?? abilityMod(preview.abilities.dex))}</b>initiative</span>
-            <span><b>+2</b>proficiency</span>
+            <span><b>{characterSpeedText(preview)}</b>speed</span>
+            <span><b>{signed(initiativeBonus(preview))}</b>initiative</span>
+            <span><b>{signed(proficiency(preview))}</b>proficiency</span>
           </div>
           <div className="cb-stats">{ABILITIES.map((a) => <span key={a}><b>{preview.abilities[a]}</b>{an[a].short} {signed(abilityMod(preview.abilities[a]))}</span>)}</div>
           <p><b>Saves:</b> {preview.profs!.saves.map((a) => an[a].name).join(', ')}. <b>Skills:</b> {Object.keys(preview.profs!.skills).map(titleCase).join(', ')}.</p>
+          {(preview.profs!.armor || preview.profs!.weapons) && <p><b>Training:</b> {[preview.profs!.armor, preview.profs!.weapons].filter(Boolean).join('; ')}.</p>}
           {preview.classes?.[0]?.subclass && <p><b>{picks.find((p) => p.id === 'subclass')?.label ?? 'Subclass'}:</b> {preview.classes[0].subclass}.</p>}
           <p><b>Features:</b> {preview.features.traits.map((f) => f.name).join(', ')}.</p>
           <p><b>Languages:</b> {preview.languages}.</p>

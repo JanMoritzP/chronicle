@@ -53,5 +53,14 @@ const seen = new Set<number>()
 for (let i = 0; i < 400; i++) seen.add(parseRoll('1d6')!.total)
 check('real dice show every face', seen.size === 6)
 
+
+{
+  const r = parseRoll('1d20min10+5 stealth', fixed(3))!
+  check('a minimum raises a low die (Reliable Talent)', r.total === 15 && r.label === 'stealth' && describe(r) === '1d20min10+5 = [3→10] + 5 = 15', describe(r))
+  check('a high die stays', parseRoll('1d20min10+5', fixed(14))!.total === 19)
+  const a = parseRoll('1d20min10+5 adv', fixed(2, 4))!
+  check('with advantage both dice keep the minimum', a.total === 15 && a.expr.endsWith('adv'), describe(a))
+}
+
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

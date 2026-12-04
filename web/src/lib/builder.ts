@@ -1,11 +1,12 @@
-import { ABILITIES, abilityMod, emptyCharacter, type Ability, type AttackData, type Feature, type InventoryItem, type Proficiency, type Sheet, type SpellEntry } from './sheet'
+import { ABILITIES, abilityMod, emptyCharacter, patchSheetLocal, type Ability, type AttackData, type Feature, type InventoryItem, type Proficiency, type Sheet, type SpellEntry } from './sheet'
 import { spellsFromText } from './spells'
-import { pactSlots, slotsFor, SUBCLASSES, subclassLevel, withResources } from './levelup'
-import { attackText } from './derived'
+import { CLASS_TRAINING, givesAsi, joinTraining, levelUp, pactSlots, slotsFor, SUBCLASSES, subclassLevel, withResources } from './levelup'
+import { acFromGear, attackText, MASTERY_TEXT, WEAPON_MASTERY } from './derived'
 
 // Making a new 5e character step by step: class, species, background, ability scores, skills, equipment. The rules are the
 // System Reference Document's (5.1 for the 2014 rules, 5.2 for 2024), kept short: names, numbers and one line per feature,
-// so the sheet that comes out is right at level 1 and can be levelled up from there. Pure functions, no page or server.
+// so the sheet that comes out is right at level 1. A higher level is reached by levelling that sheet up (average hit points,
+// ability score improvements on the class's main scores), with class features the caller finds in the library. Pure functions, no page or server.
 
 export type Ruleset = '5e' | '5e-2024'
 
@@ -236,7 +237,12 @@ export interface Choices {
   spells?: { name: string; level: number; key?: string }[]
   /** the starting equipment: the class's kit (missing or 'kit'), another kit of the class by id, or 'gold' to buy your own */
   kit?: string
+  /** the level to build at, 1 when missing */
+  level?: number
 }
+
+/** The level the character is built at. */
+export const targetLevel = (c: Pick<Choices, 'level'>) => Math.max(1, Math.min(20, Math.floor(c.level ?? 1)))
 
 // ---------- level 1 picks ----------
 
@@ -349,12 +355,32 @@ export function levelOnePicks(c: Choices, cat: Catalog = catalogFor(c.ruleset)):
   const out: LevelPick[] = []
   const cls = cat.classes.find((x) => x.id === c.classId)
   const r = c.ruleset
-  if (cls && subclassLevel(cls.name, r, { die: cls.die, caster: cls.caster, subclassLevel: cls.subclassLevel }) <= 1) {
-    const what = /cleric/i.test(cls.name) ? 'divine domain' : /sorcerer/i.test(cls.name) ? 'sorcerous origin' : /warlock/i.test(cls.name) ? 'otherworldly patron' : 'subclass'
+  const subLevel = cls ? subclassLevel(cls.name, r, { die: cls.die, caster: cls.caster, subclassLevel: cls.subclassLevel }) : 99
+  if (cls && subLevel <= targetLevel(c)) {
+    const what = /cleric/i.test(cls.name) && r === '5e' ? 'divine domain' : /sorcerer/i.test(cls.name) && r === '5e' ? 'sorcerous origin' : /warlock/i.test(cls.name) && r === '5e' ? 'otherworldly patron' : 'subclass'
     const known = SUBCLASSES[r][cls.id] ?? []
-    out.push({ id: 'subclass', label: titleWord(what), hint: `A ${cls.name.toLowerCase()} chooses their ${what} at level 1. The rules here have ${known.length ? known.join(', ') : 'none'}; type the name of one from another book.`, options: known.map((v) => ({ value: v, label: v })), free: true })
+    out.push({ id: 'subclass', label: titleWord(what), hint: `A ${cls.name.toLowerCase()} chooses their ${what} at level ${subLevel}. The rules here have ${known.length ? known.join(', ') : 'none'}; type the name of one from another book.`, options: known.map((v) => ({ value: v, label: v })), free: true })
   }
   if (c.classId === 'fighter') out.push({ id: 'fightingStyle', label: 'Fighting style', hint: 'A fighting style is your specialty in combat.', options: FIGHTING_STYLES[r], default: 'Defense' })
+  if (r === '5e-2024' && c.classId === 'cleric') out.push({ id: 'divineOrder', label: 'Divine order', hint: 'Your role in your faith.', options: DIVINE_ORDERS, default: 'Protector' })
+  if (r === '5e-2024' && c.classId === 'druid') out.push({ id: 'primalOrder', label: 'Primal order', hint: 'Your role in the druidic circles.', options: PRIMAL_ORDERS, default: 'Warden' })
+  if (r === '5e' && c.classId === 'ranger') {
+    out.push({ id: 'favoredEnemy', label: 'Favored enemy', hint: 'A type of creature you know well, or type two humanoid races ("gnolls and orcs").', options: FAVORED_ENEMIES.map((v) => ({ value: v, label: v })), free: true })
+    out.push({ id: 'terrain', label: 'Favored terrain', hint: 'The land you know best, for Natural Explorer.', options: TERRAINS.map((v) => ({ value: v, label: v })) })
+  }
+  // Magic Initiate: the class whose spells it gives (when the feat does not name one), the ability, two cantrips and a level 1 spell
+  originFeats(c, cat).forEach((f, i) => {
+    if (featName(f) !== 'Magic Initiate') return
+    const named = miClassOf(f)
+    if (!named) out.push({ id: `mi${i}Class`, label: 'Magic Initiate class', hint: 'Whose spells the feat gives.', options: MI_CLASSES.map((v) => ({ value: v, label: v })), default: 'Wizard' })
+    const k = named ?? miClassOf(`(${c.options?.[`mi${i}Class`] || 'Wizard'})`)!
+    const list = MI_SPELLS[k]
+    const where = named ? `Magic Initiate (${k})` : 'Magic Initiate'
+    out.push({ id: `mi${i}Ability`, label: `${where}: spellcasting ability`, hint: 'The ability you cast these spells with.', options: (['int', 'wis', 'cha'] as Ability[]).map((a) => ({ value: a, label: ABILITY_NAMES[a] })), default: list.ability })
+    out.push({ id: `mi${i}Cantrip1`, label: `${where}: first cantrip`, hint: `A ${k.toLowerCase()} cantrip you always know.`, options: list.cantrips.map((v) => ({ value: v, label: v })), default: list.defaults[0] })
+    out.push({ id: `mi${i}Cantrip2`, label: `${where}: second cantrip`, hint: 'Another one, not the same.', options: list.cantrips.map((v) => ({ value: v, label: v })), default: list.defaults[1] })
+    out.push({ id: `mi${i}Spell`, label: `${where}: level 1 spell`, hint: 'Always prepared; cast it once without a slot, back after a long rest.', options: list.spells.map((v) => ({ value: v, label: v })), default: list.defaults[2] })
+  })
   if (c.speciesId === 'dragonborn') out.push({ id: 'ancestry', label: 'Draconic ancestry', hint: 'The dragon you descend from sets the damage of your breath weapon and your resistance.', options: DRAGON_ANCESTRIES.map(([d, t]) => ({ value: d, label: `${d} dragon`, text: `${t[0].toUpperCase()}${t.slice(1)} damage` })) })
   if (r === '5e' && c.speciesId === 'elf') out.push({ id: 'cantrip', label: 'High elf cantrip', hint: 'One wizard cantrip, cast with Intelligence.', options: WIZARD_CANTRIPS.map((v) => ({ value: v, label: v })) })
   if (r === '5e-2024') {
@@ -367,11 +393,51 @@ export function levelOnePicks(c: Choices, cat: Catalog = catalogFor(c.ruleset)):
   return out
 }
 const titleWord = (s: string) => s[0].toUpperCase() + s.slice(1)
+const ABILITY_NAMES: Record<Ability, string> = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' }
+
+const DIVINE_ORDERS: PickOption[] = [
+  { value: 'Protector', label: 'Protector', text: 'Training with martial weapons and heavy armor.' },
+  { value: 'Thaumaturge', label: 'Thaumaturge', text: 'One more cleric cantrip, and your Wisdom modifier (at least +1) on Arcana and Religion checks.' },
+]
+const PRIMAL_ORDERS: PickOption[] = [
+  { value: 'Magician', label: 'Magician', text: 'One more druid cantrip, and your Wisdom modifier (at least +1) on Arcana and Nature checks.' },
+  { value: 'Warden', label: 'Warden', text: 'Training with martial weapons and medium armor.' },
+]
+export const FAVORED_ENEMIES = ['Aberrations', 'Beasts', 'Celestials', 'Constructs', 'Dragons', 'Elementals', 'Fey', 'Fiends', 'Giants', 'Monstrosities', 'Oozes', 'Plants', 'Undead']
+export const TERRAINS = ['Arctic', 'Coast', 'Desert', 'Forest', 'Grassland', 'Mountain', 'Swamp', 'Underdark']
+
+/** The spells Magic Initiate offers, from the System Reference Document 5.2 lists, with the ones picked when nothing is chosen. */
+export const MI_CLASSES = ['Cleric', 'Druid', 'Wizard'] as const
+type MiClass = (typeof MI_CLASSES)[number]
+export const MI_SPELLS: Record<MiClass, { cantrips: string[]; spells: string[]; defaults: [string, string, string]; ability: Ability }> = {
+  Cleric: {
+    cantrips: ['Guidance', 'Light', 'Mending', 'Resistance', 'Sacred Flame', 'Spare the Dying', 'Thaumaturgy', 'Toll the Dead', 'Word of Radiance'],
+    spells: ['Bane', 'Bless', 'Command', 'Create or Destroy Water', 'Cure Wounds', 'Detect Evil and Good', 'Detect Magic', 'Detect Poison and Disease', 'Guiding Bolt', 'Healing Word', 'Inflict Wounds', 'Protection from Evil and Good', 'Purify Food and Drink', 'Sanctuary', 'Shield of Faith'],
+    defaults: ['Guidance', 'Sacred Flame', 'Healing Word'], ability: 'wis',
+  },
+  Druid: {
+    cantrips: ['Druidcraft', 'Elementalism', 'Guidance', 'Mending', 'Message', 'Poison Spray', 'Produce Flame', 'Resistance', 'Shillelagh', 'Spare the Dying', 'Starry Wisp', 'Thorn Whip', 'Thunderclap'],
+    spells: ['Animal Friendship', 'Cure Wounds', 'Detect Magic', 'Detect Poison and Disease', 'Entangle', 'Faerie Fire', 'Fog Cloud', 'Goodberry', 'Healing Word', 'Ice Knife', 'Jump', 'Longstrider', 'Protection from Evil and Good', 'Purify Food and Drink', 'Speak with Animals', 'Thunderwave'],
+    defaults: ['Guidance', 'Produce Flame', 'Goodberry'], ability: 'wis',
+  },
+  Wizard: {
+    cantrips: ['Acid Splash', 'Chill Touch', 'Dancing Lights', 'Elementalism', 'Fire Bolt', 'Light', 'Mage Hand', 'Mending', 'Message', 'Minor Illusion', 'Poison Spray', 'Prestidigitation', 'Ray of Frost', 'Shocking Grasp', 'Thunderclap', 'Toll the Dead', 'True Strike'],
+    spells: ['Alarm', 'Burning Hands', 'Charm Person', 'Color Spray', 'Comprehend Languages', 'Detect Magic', 'Disguise Self', 'Expeditious Retreat', 'False Life', 'Feather Fall', 'Find Familiar', 'Fog Cloud', 'Grease', 'Ice Knife', 'Identify', 'Illusory Script', 'Jump', 'Longstrider', 'Mage Armor', 'Magic Missile', 'Protection from Evil and Good', 'Ray of Sickness', 'Shield', 'Silent Image', 'Sleep', 'Thunderwave', 'Unseen Servant'],
+    defaults: ['Fire Bolt', 'Mage Hand', 'Shield'], ability: 'int',
+  },
+}
+const miClassOf = (feat: string) => MI_CLASSES.find((k) => new RegExp(`\\(${k}\\)`, 'i').test(feat))
+
+/** The picks a class's level 1 choices belong to, kept when the species or background changes. */
+export const CLASS_PICKS = ['subclass', 'fightingStyle', 'divineOrder', 'primalOrder', 'favoredEnemy', 'terrain']
 
 /** What is still open in the level 1 picks, skills, expertise and languages, as sentences. */
 export function pickProblems(c: Choices, cat: Catalog = catalogFor(c.ruleset)): string[] {
   const out: string[] = []
   for (const p of levelOnePicks(c, cat)) if (!p.default && !c.options?.[p.id]?.trim()) out.push(`Choose a ${p.label.toLowerCase()}.`)
+  const picks = levelOnePicks(c, cat)
+  const val = (id: string) => c.options?.[id]?.trim() || picks.find((p) => p.id === id)?.default
+  for (const p of picks) if (/^mi\d+Cantrip1$/.test(p.id) && val(p.id) === val(p.id.replace('1', '2'))) out.push('Choose two different Magic Initiate cantrips.')
   const open = languagesOf(c, cat).open
   if ((c.languages ?? []).length !== open) out.push(`Choose ${open} more language${open === 1 ? '' : 's'}.`)
   return out
@@ -407,7 +473,8 @@ export function spellPicks(c: Choices, cat: Catalog = catalogFor(c.ruleset)): { 
   const start = cls && CLASSES.some((k) => k.id === cls.id) ? SPELL_START[c.ruleset][cls.id] : undefined
   if (!start) return null
   const spells = typeof start.spells === 'number' ? start.spells : Math.max(1, abilityMod(finalScores(c, cat)[start.spells]) + 1)
-  return { cantrips: start.cantrips, spells, prepares: start.prepares, book: cls!.id === 'wizard' }
+  const order = c.ruleset === '5e-2024' && ((cls!.id === 'cleric' && (c.options?.divineOrder || 'Protector') === 'Thaumaturge') || (cls!.id === 'druid' && c.options?.primalOrder === 'Magician')) ? 1 : 0
+  return { cantrips: start.cantrips + order, spells, prepares: start.prepares, book: cls!.id === 'wizard' }
 }
 
 // ---------- starting equipment ----------
@@ -417,6 +484,8 @@ export interface KitDef {
   ac: (m: Record<Ability, number>) => { value: number; note: string }
   kit: ClassDef['kit']
   attacks: ClassDef['attacks']
+  /** the gold that comes with it (the 2024 kits) */
+  gold?: number
 }
 const leather = (m: Record<Ability, number>) => ({ value: 11 + m.dex, note: 'leather armor' })
 /** Other kits a class may start with, besides its first one. */
@@ -455,8 +524,73 @@ const STARTING_GOLD: Record<Ruleset, Record<string, number>> = {
 }
 /** The gold a character buys their own equipment with: the class's, or 4d4 × 10 on average for a homebrew class. */
 export const startingGold = (c: Pick2<'ruleset' | 'classId'>) => STARTING_GOLD[c.ruleset][c.classId] ?? (c.ruleset === '5e-2024' ? 150 : 100)
-/** The kits to choose from for the class: its own first. */
-export const kitsOf = (cls: ClassDef): KitDef[] => [{ id: 'kit', label: 'The usual kit', ac: cls.ac, kit: cls.kit, attacks: cls.attacks }, ...(OTHER_KITS[cls.id] ?? [])]
+// the weapons of the 2024 kits
+const W = {
+  greataxe: { name: 'Greataxe', ability: 'str', damage: '1d12', note: 'slashing, heavy, two-handed' },
+  handaxe: { name: 'Handaxe', ability: 'str', damage: '1d6', note: 'slashing, light, thrown 20/60' },
+  dagger: { name: 'Dagger', ability: 'finesse', damage: '1d4', note: 'piercing, finesse, light, thrown 20/60' },
+  mace: { name: 'Mace', ability: 'str', damage: '1d6', note: 'bludgeoning' },
+  sickle: { name: 'Sickle', ability: 'str', damage: '1d4', note: 'slashing, light' },
+  quarterstaff: { name: 'Quarterstaff', ability: 'str', damage: '1d6', note: 'bludgeoning, versatile (1d8)' },
+  greatsword: { name: 'Greatsword', ability: 'str', damage: '2d6', note: 'slashing, heavy, two-handed' },
+  flail: { name: 'Flail', ability: 'str', damage: '1d8', note: 'bludgeoning' },
+  javelin: { name: 'Javelin', ability: 'str', damage: '1d6', note: 'piercing, thrown 30/120' },
+  longbow: { name: 'Longbow', ability: 'dex', damage: '1d8', note: 'piercing, range 150/600, heavy, two-handed' },
+  scimitar: { name: 'Scimitar', ability: 'finesse', damage: '1d6', note: 'slashing, finesse, light' },
+  shortsword: { name: 'Shortsword', ability: 'finesse', damage: '1d6', note: 'piercing, finesse, light' },
+  shortbow: { name: 'Shortbow', ability: 'dex', damage: '1d6', note: 'piercing, range 80/320, two-handed' },
+  longsword: { name: 'Longsword', ability: 'str', damage: '1d8', note: 'slashing, versatile (1d10)' },
+  spear: { name: 'Spear', ability: 'str', damage: '1d6', note: 'piercing, thrown 20/60, versatile (1d8)' },
+} satisfies Record<string, ClassDef['attacks'][number]>
+const EXPLORER = { name: "Explorer's pack", weight: 55 }, DUNGEONEER = { name: "Dungeoneer's pack", weight: 55 }, PRIEST = { name: "Priest's pack", weight: 29 }
+const SCHOLAR = { name: "Scholar's pack", weight: 22 }, ARROWS = [{ name: 'Arrows', qty: 20, weight: 0.05 }, { name: 'Quiver', weight: 1 }]
+/** The starting equipment of the 2024 classes (their option A), with the gold that comes with it. */
+export const KITS_2024: Record<string, KitDef[]> = {
+  barbarian: [{ id: 'kit', label: 'The usual kit', ac: (m) => ({ value: 10 + m.dex + m.con, note: 'Unarmored Defense' }), gold: 15,
+    kit: [{ name: 'Greataxe', weight: 7, equipped: true }, { name: 'Handaxe', qty: 4, weight: 2 }, EXPLORER], attacks: [W.greataxe, W.handaxe] }],
+  bard: [{ id: 'kit', label: 'The usual kit', ac: (m) => ({ value: 11 + m.dex, note: 'leather armor' }), gold: 19,
+    kit: [{ name: 'Leather armor', weight: 10, equipped: true }, { name: 'Dagger', qty: 2, weight: 1, equipped: true }, { name: 'Lute', weight: 2 }, { name: "Entertainer's pack", weight: 58.5 }], attacks: [W.dagger] }],
+  cleric: [{ id: 'kit', label: 'The usual kit', ac: (m) => ({ value: 15 + Math.min(2, m.dex), note: 'chain shirt and shield' }), gold: 7,
+    kit: [{ name: 'Chain shirt', weight: 20, equipped: true }, { name: 'Shield', weight: 6, equipped: true }, { name: 'Mace', weight: 4, equipped: true }, { name: 'Holy symbol', weight: 1 }, PRIEST], attacks: [W.mace] }],
+  druid: [{ id: 'kit', label: 'The usual kit', ac: (m) => ({ value: 13 + m.dex, note: 'leather armor and shield' }), gold: 9,
+    kit: [{ name: 'Leather armor', weight: 10, equipped: true }, { name: 'Shield', weight: 6, equipped: true }, { name: 'Sickle', weight: 2, equipped: true }, { name: 'Quarterstaff (druidic focus)', weight: 4 }, EXPLORER, { name: 'Herbalism kit', weight: 3 }], attacks: [W.sickle, W.quarterstaff] }],
+  fighter: [
+    { id: 'kit', label: 'The usual kit', ac: () => ({ value: 16, note: 'chain mail' }), gold: 4,
+      kit: [{ name: 'Chain mail', weight: 55, equipped: true }, { name: 'Greatsword', weight: 6, equipped: true }, { name: 'Flail', weight: 2 }, { name: 'Javelin', qty: 8, weight: 2 }, DUNGEONEER], attacks: [W.greatsword, W.flail, W.javelin] },
+    { id: 'archer', label: 'Archer: studded leather, longbow, scimitar and shortsword', ac: (m) => ({ value: 12 + m.dex, note: 'studded leather armor' }), gold: 11,
+      kit: [{ name: 'Studded leather armor', weight: 13, equipped: true }, { name: 'Scimitar', weight: 3, equipped: true }, { name: 'Shortsword', weight: 2 }, { name: 'Longbow', weight: 2, equipped: true }, ...ARROWS, DUNGEONEER], attacks: [W.longbow, W.scimitar, W.shortsword] },
+  ],
+  monk: [{ id: 'kit', label: 'The usual kit', ac: (m) => ({ value: 10 + m.dex + m.wis, note: 'Unarmored Defense' }), gold: 11,
+    kit: [{ name: 'Spear', weight: 3, equipped: true }, { name: 'Dagger', qty: 5, weight: 1 }, { name: "Artisan's tools", weight: 5 }, EXPLORER],
+    attacks: [{ ...W.spear, ability: 'finesse' }, W.dagger, { name: 'Unarmed strike', ability: 'finesse', damage: '1d6', note: 'bludgeoning' }] }],
+  paladin: [{ id: 'kit', label: 'The usual kit', ac: () => ({ value: 18, note: 'chain mail and shield' }), gold: 9,
+    kit: [{ name: 'Chain mail', weight: 55, equipped: true }, { name: 'Shield', weight: 6, equipped: true }, { name: 'Longsword', weight: 3, equipped: true }, { name: 'Javelin', qty: 6, weight: 2 }, { name: 'Holy symbol', weight: 1 }, PRIEST], attacks: [W.longsword, W.javelin] }],
+  ranger: [{ id: 'kit', label: 'The usual kit', ac: (m) => ({ value: 12 + m.dex, note: 'studded leather armor' }), gold: 7,
+    kit: [{ name: 'Studded leather armor', weight: 13, equipped: true }, { name: 'Scimitar', weight: 3, equipped: true }, { name: 'Shortsword', weight: 2 }, { name: 'Longbow', weight: 2, equipped: true }, ...ARROWS, { name: 'Druidic focus', weight: 0 }, EXPLORER], attacks: [W.longbow, W.scimitar, W.shortsword] }],
+  rogue: [{ id: 'kit', label: 'The usual kit', ac: (m) => ({ value: 11 + m.dex, note: 'leather armor' }), gold: 8,
+    kit: [{ name: 'Leather armor', weight: 10, equipped: true }, { name: 'Dagger', qty: 2, weight: 1 }, { name: 'Shortsword', weight: 2, equipped: true }, { name: 'Shortbow', weight: 2 }, ...ARROWS, { name: "Thieves' tools", weight: 1 }, { name: "Burglar's pack", weight: 42 }], attacks: [W.shortsword, W.dagger, W.shortbow] }],
+  sorcerer: [{ id: 'kit', label: 'The usual kit', ac: unarmored, gold: 28,
+    kit: [{ name: 'Spear', weight: 3, equipped: true }, { name: 'Dagger', qty: 2, weight: 1 }, { name: 'Arcane focus (crystal)', weight: 1 }, DUNGEONEER], attacks: [W.spear, W.dagger] }],
+  warlock: [{ id: 'kit', label: 'The usual kit', ac: (m) => ({ value: 11 + m.dex, note: 'leather armor' }), gold: 15,
+    kit: [{ name: 'Leather armor', weight: 10, equipped: true }, { name: 'Sickle', weight: 2, equipped: true }, { name: 'Dagger', qty: 2, weight: 1 }, { name: 'Arcane focus (orb)', weight: 3 }, { name: 'Book (occult lore)', weight: 5 }, SCHOLAR], attacks: [W.sickle, W.dagger] }],
+  wizard: [{ id: 'kit', label: 'The usual kit', ac: unarmored, gold: 5,
+    kit: [{ name: 'Dagger', qty: 2, weight: 1 }, { name: 'Quarterstaff (arcane focus)', weight: 4, equipped: true }, { name: 'Robe', weight: 4 }, { name: 'Spellbook', weight: 3 }, SCHOLAR], attacks: [W.quarterstaff, W.dagger] }],
+}
+/** The kits to choose from for the class: its own first; the 2024 rules have kits of their own. */
+export const kitsOf = (cls: ClassDef, ruleset: Ruleset = '5e'): KitDef[] => (ruleset === '5e-2024' && KITS_2024[cls.id])
+  || [{ id: 'kit', label: 'The usual kit', ac: cls.ac, kit: cls.kit, attacks: cls.attacks }, ...(OTHER_KITS[cls.id] ?? [])]
+/** How many weapons a 2024 class masters at level 1. */
+const MASTERIES_2024: Record<string, number> = { barbarian: 2, fighter: 3, paladin: 2, ranger: 2, rogue: 2 }
+/** The two scores an ability score improvement raises when the builder levels a character up: the class's main ones, then Constitution. */
+export function asiFor(scores: Record<Ability, number>, cls: Pick<ClassDef, 'primary'>): Partial<Record<Ability, number>> {
+  const out: Partial<Record<Ability, number>> = {}
+  let left = 2
+  for (const a of [...new Set<Ability>([...cls.primary, 'con', 'dex', ...ABILITIES])]) {
+    while (left > 0 && (out[a] ?? 0) < 2 && scores[a] + (out[a] ?? 0) < 20) { out[a] = (out[a] ?? 0) + 1; left-- }
+    if (!left) break
+  }
+  return out
+}
 
 /** The final scores: the base, plus what the species (2014) or the background (2024) adds. Never above 20. */
 export function finalScores(c: Choices, cat: Catalog = catalogFor(c.ruleset)): Record<Ability, number> {
@@ -517,7 +651,10 @@ function startingSpells(cls: { name: string; spells?: string }): { spells: strin
   return list.length ? { spells: rest, spellList: list } : { spells: cls.spells ?? '' }
 }
 
-export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset)): Sheet {
+/** Class features for the levels above 1, found by the caller (the library's class entry): by class level, with the subclass's from its level. */
+export type FeaturesAt = (level: number, subclass: string) => { name: string; text: string }[]
+
+export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset), featuresAt?: FeaturesAt): Sheet {
   const cls = cat.classes.find((x) => x.id === c.classId)!
   const species = cat.species.find((s) => s.id === c.speciesId)!
   const bg = cat.backgrounds.find((b) => b.id === c.backgroundId)!
@@ -529,6 +666,16 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset))
   const picked = (id: string) => { const p = picks.find((x) => x.id === id); return p ? (opt[id]?.trim() || p.default || '') : '' }
   const feats = originFeats(c, cat)
   const hasFeat = (n: string) => feats.some((f) => featName(f) === n)
+  // Magic Initiate: two cantrips and a level 1 spell, always prepared and not counted against the class's
+  const mi = feats.map((f, i) => {
+    if (featName(f) !== 'Magic Initiate') return null
+    const k = miClassOf(f) ?? miClassOf(`(${picked(`mi${i}Class`) || 'Wizard'})`)!
+    return { k, ability: (picked(`mi${i}Ability`) || MI_SPELLS[k].ability) as Ability, spells: [picked(`mi${i}Cantrip1`), picked(`mi${i}Cantrip2`), picked(`mi${i}Spell`)] }
+  })
+  function miText(i: number) {
+    const m = mi[i]
+    return m ? `${m.spells[0]} and ${m.spells[1]} (cantrips) and ${m.spells[2]} from the ${m.k.toLowerCase()} list, cast with ${ABILITY_NAMES[m.ability]}. ${m.spells[2]} is always prepared and can be cast once without a spell slot, back after a long rest.` : undefined
+  }
   const tough = (species.hpPerLevel ?? 0) + (hasFeat('Tough') ? 2 : 0)
   // a draconic sorcerer's Draconic Resilience: a hit point for every sorcerer level, and 13 + Dexterity without armor
   const draconic = /sorcerer/i.test(cls.name) && /draconic/i.test(picked('subclass'))
@@ -539,14 +686,10 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset))
 
   // the equipment: the class's kit, another of its kits, or gold and nothing but what the class needs no money for
   const gold = c.kit === 'gold'
-  const kitDef = gold ? undefined : kitsOf(cls).find((k) => k.id === (c.kit || 'kit')) ?? kitsOf(cls)[0]
-  const unarmoredAc = /unarmored/i.test(cls.ac(mods).note) ? cls.ac(mods) : unarmored(mods)
-  const ac1 = kitDef ? kitDef.ac(mods) : unarmoredAc
-  const ac0 = draconic && /no armor/i.test(ac1.note) ? { value: 13 + mods.dex, note: 'Draconic Resilience' } : ac1
-  const armored = !/no armor|unarmored/i.test(ac0.note)
+  const kits = kitsOf(cls, c.ruleset)
+  const kitDef = gold ? undefined : kits.find((k) => k.id === (c.kit || 'kit')) ?? kits[0]
   const weapons = kitDef ? kitDef.attacks : cls.attacks.filter((w) => /unarmed/i.test(w.name)).concat(cls.attacks.some((w) => /unarmed/i.test(w.name)) ? [] : [{ name: 'Unarmed strike', ability: 'str', damage: '1', note: 'bludgeoning' }])
   const style = picked('fightingStyle')
-  const defense = style === 'Defense' && armored
   // the attacks keep their numbers, so their text follows the proficiency bonus and the scores later (derived.ts)
   const attacks: Feature[] = weapons.map((w) => {
     const ranged = /\brange\b/.test(w.note ?? '') && w.ability === 'dex'
@@ -554,6 +697,13 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset))
     const attack: AttackData = { ability: w.ability, damage: w.damage, ...(w.note ? { note: w.note } : {}), ...(style === 'Archery' && ranged ? { toHit: 2 } : {}), ...(dueling ? { toDamage: 2 } : {}) }
     return { name: w.name, text: '', attack }
   })
+  // 2024 Weapon Mastery: the first weapons of the kit that have a mastery property, as many as the class masters
+  const masteries = c.ruleset === '5e-2024' ? MASTERIES_2024[cls.id] ?? 0 : 0
+  const mastered: string[] = []
+  for (const a of attacks) {
+    const m = WEAPON_MASTERY[a.name.toLowerCase()]
+    if (m && mastered.length < masteries && !mastered.includes(a.name)) { mastered.push(a.name); a.attack!.mastery = m }
+  }
 
   // what the level 1 picks add: a style, an ancestry, a lineage and its cantrip, a resistance
   const choiceOf = (id: string) => { const v = picked(id); return v ? picks.find((p) => p.id === id)?.options.find((o) => o.value === v) as Lineage | undefined : undefined }
@@ -562,7 +712,13 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset))
   const resist = [ancestry?.[1], lineage?.resistance].filter(Boolean)
   const classFeatures = cls.features.map((f) => (f.name === 'Fighting Style' && style
     ? { name: `Fighting Style: ${style}`, text: FIGHTING_STYLES[c.ruleset].find((s) => s.value === style)?.text ?? f.text }
-    : { name: f.name, text: f.text }))
+    : f.name === 'Favored Enemy' && picked('favoredEnemy') ? { name: `Favored Enemy: ${picked('favoredEnemy')}`, text: f.text }
+      : f.name === 'Natural Explorer' && picked('terrain') ? { name: `Natural Explorer: ${picked('terrain')}`, text: f.text }
+        : { name: f.name, text: f.text }))
+  const divine = picked('divineOrder'), primal = picked('primalOrder')
+  if (divine) classFeatures.push({ name: `Divine Order: ${divine}`, text: DIVINE_ORDERS.find((o) => o.value === divine)?.text ?? '' })
+  if (primal) classFeatures.push({ name: `Primal Order: ${primal}`, text: PRIMAL_ORDERS.find((o) => o.value === primal)?.text ?? '' })
+  if (mastered.length) classFeatures.push({ name: 'Weapon Mastery', text: `${mastered.map((n) => `${WEAPON_MASTERY[n.toLowerCase()]} with the ${n.toLowerCase()}`).join(', ')}. Change one after a long rest.\n${[...new Set(mastered.map((n) => WEAPON_MASTERY[n.toLowerCase()]))].map((m) => `- ${m}: ${MASTERY_TEXT[m]}`).join('\n')}` })
   const speciesTraits = species.traits.map((t) => {
     if (ancestry && (t.name === 'Breath Weapon' || t.name === 'Damage Resistance')) return { name: t.name, text: `${t.text} ${ancestry[0]} dragon: ${ancestry[1]}.` }
     if (lineage && ['Elven Lineage', 'Giant Ancestry', 'Fiendish Legacy'].includes(t.name)) return { name: `${t.name}: ${lineage.value}`, text: lineage.text ?? t.text }
@@ -573,7 +729,7 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset))
   const traits: Feature[] = [
     ...classFeatures,
     ...speciesTraits,
-    ...feats.map((f) => ({ name: `${f} (feat)`, text: ORIGIN_FEATS[featName(f)] ?? `Origin feat from the ${bg.name.toLowerCase()} background.` })),
+    ...feats.map((f, i) => ({ name: `${f} (feat)`, text: miText(i) ?? ORIGIN_FEATS[featName(f)] ?? `Origin feat from the ${bg.name.toLowerCase()} background.` })),
   ]
   const kit: InventoryItem[] = (kitDef?.kit ?? []).map((k) => ({ name: k.name, qty: k.qty ?? 1, equipped: !!k.equipped, note: k.note ?? '', ...(k.weight ? { weight: k.weight } : {}) }))
   const infos = { [cls.name.trim().toLowerCase()]: { die: cls.die, caster: cls.caster ?? null } }
@@ -589,13 +745,20 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset))
     picked('cantrip'), lineage?.cantrip, ...(lineage?.value === 'Rock gnome' ? ['Prestidigitation'] : []),
     ...(c.speciesId === 'tiefling' ? ['Thaumaturgy'] : []),
   ].filter((n): n is string => !!n).filter((n) => !(chosen.spellList ?? []).some((s) => s.name === n)).map((name): SpellEntry => ({ name, level: 0, always: true }))
-  const spellList = [...speciesCantrips, ...(chosen.spellList ?? [])].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
-  const spellAbility = cls.spell ?? (speciesCantrips.length ? (c.ruleset === '5e' && c.speciesId === 'tiefling' ? 'cha' : 'int') : '')
+  const miSpells: SpellEntry[] = mi.flatMap((m) => (m ? m.spells.filter(Boolean).map((name, j) => ({ name, level: j < 2 ? 0 : 1, always: true, class: `Magic Initiate (${m.k})` })) : []))
+    .filter((s) => ![...speciesCantrips, ...(chosen.spellList ?? [])].some((x) => x.name === s.name))
+  const spellList = [...speciesCantrips, ...miSpells, ...(chosen.spellList ?? [])].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
+  const spellAbility = cls.spell ?? (speciesCantrips.length ? (c.ruleset === '5e' && c.speciesId === 'tiefling' ? 'cha' : 'int') : mi.find(Boolean)?.ability ?? '')
 
   const langs = languagesOf(c, cat)
   const languages = [...langs.known, ...(c.languages ?? [])].filter((l, i, a) => a.indexOf(l) === i)
   const tools = withoutOpen(bg.tools)
+  const subLevel = subclassLevel(cls.name, c.ruleset, { die: cls.die, caster: cls.caster, subclassLevel: cls.subclassLevel })
   const subclass = picked('subclass')
+  // armor and weapon training: the class's, and what a 2024 Protector cleric or Warden druid adds
+  const training = CLASS_TRAINING[c.ruleset][cls.id] ?? {}
+  const armorTraining = joinTraining(training.armor, divine === 'Protector' ? 'heavy armor' : primal === 'Warden' ? 'medium armor' : '')
+  const weaponTraining = joinTraining(training.weapons, divine === 'Protector' || primal === 'Warden' ? 'martial weapons' : '')
   const base = emptyCharacter(c.ruleset)
   const sheet: Sheet = {
     ...base,
@@ -607,23 +770,49 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset))
     size: species.size,
     type: 'humanoid',
     abilities: scores,
-    ac: { value: ac0.value + (defense ? 1 : 0), note: defense ? `${ac0.note}, Defense` : ac0.note },
+    // the classes of the rules follow the armor they wear; a homebrew class's kit says its armor class
+    ac: CLASSES.some((k) => k.id === cls.id) ? { value: 10, note: '', auto: true } : kitDef ? kitDef.ac(mods) : /unarmored/i.test(cls.ac(mods).note) ? cls.ac(mods) : unarmored(mods),
     hp: { max: hp, formula: '', current: hp, temp: 0, ...(tough ? { perLevel: tough } : {}) },
     speed: { walk: lineage?.speed ?? species.speed },
     senses: (lineage?.darkvision ?? species.darkvision) ? { darkvision: lineage?.darkvision ?? species.darkvision } : {},
-    ...(hasFeat('Alert') ? { initiative: mods.dex + pb } : {}),
     resistances: resist.join(', '),
     languages: languages.join(', ') + (langs.open > (c.languages ?? []).length ? `${languages.length ? ' and ' : ''}${langs.open - (c.languages ?? []).length} more` : ''),
-    classes: [{ name: cls.name, level: 1, ...(subclass ? { subclass } : {}) }],
+    classes: [{ name: cls.name, level: 1, ...(subclass && subLevel <= 1 ? { subclass } : {}) }],
     hitDice: [{ sides: cls.die, total: 1, used: 0 }],
-    profs: { saves: [...cls.saves], skills, tools },
+    profs: { saves: [...cls.saves], skills, tools, ...(armorTraining ? { armor: armorTraining } : {}), ...(weaponTraining ? { weapons: weaponTraining } : {}) },
     spellcasting: { ability: spellAbility, slots: slots.map((n) => ({ total: n, used: 0 })), ...(pact ? { pact: { level: pact.slotLevel, total: pact.count, used: 0 } } : {}) },
     spells: chosen.spells,
     ...(spellList.length ? { spellList } : {}),
     inventory: kit,
-    currency: { cp: 0, sp: 0, ep: 0, gp: gold ? startingGold(c) : c.ruleset === '5e-2024' ? 50 : 10, pp: 0 },
+    currency: { cp: 0, sp: 0, ep: 0, gp: gold ? startingGold(c) : c.ruleset === '5e-2024' ? 50 + (kitDef?.gold ?? 0) : 10, pp: 0 },
     features: { ...base.features, actions: attacks, traits: withResources(traits, [{ name: cls.name, level: 1 }], scores, c.ruleset) },
   }
+  if (sheet.ac.auto) sheet.ac = { ...sheet.ac, ...acFromGear(sheet) }
   sheet.features.actions = attacks.map((f) => ({ ...f, text: attackText(sheet, f.attack!) }))
-  return sheet
+  return levelTo(sheet, c, cls, subclass, subLevel, infos, featuresAt)
+}
+
+/**
+ * The level 1 sheet levelled up to the chosen level in its class: average hit points, the subclass at its level, ability score
+ * improvements on the class's main scores (a 2024 Epic Boon is left to choose), and the class features `featuresAt` finds.
+ */
+function levelTo(sheet: Sheet, c: Choices, cls: ClassDef, subclass: string, subLevel: number, infos: Record<string, { die: number; caster: ClassDef['caster'] | null }>, featuresAt?: FeaturesAt): Sheet {
+  let s = sheet
+  for (let l = 2; l <= targetLevel(c); l++) {
+    const asi = givesAsi(cls.name, l) && !(c.ruleset === '5e-2024' && l === 19) ? asiFor(s.abilities, cls) : undefined
+    const r = levelUp(s, cls.name, { infos, ...(l === subLevel && subclass ? { subclass } : {}), ...(asi && Object.keys(asi).length ? { asi } : {}) })
+    if ('error' in r) break
+    s = patchSheetLocal(s, r.patch)
+    // the class's features of this level (one the sheet has gets the new text and keeps its count)
+    for (const f of featuresAt?.(l, s.classes?.[0]?.subclass ?? '') ?? []) {
+      const traits = s.features.traits
+      const i = traits.findIndex((t) => t.name.trim().toLowerCase() === f.name.trim().toLowerCase())
+      s.features.traits = i >= 0 ? traits.map((t, j) => (j === i ? { ...t, text: f.text } : t)) : [...traits, { name: f.name, text: f.text }]
+    }
+  }
+  if (s === sheet) return sheet
+  s.hp.current = s.hp.max
+  if (s.ac.auto) s.ac = { ...s.ac, ...acFromGear(s) }
+  s.features.actions = s.features.actions.map((f) => (f.attack ? { ...f, text: attackText(s, f.attack) } : f))
+  return s
 }

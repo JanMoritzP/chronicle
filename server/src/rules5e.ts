@@ -116,10 +116,33 @@ export function saveBonusOf(sheet: Sheet | undefined, ability: 'str' | 'dex' | '
   const own = sheet.saves[ability]
   if (own != null) return own
   if (sheet.kind !== 'character') return modOf(sheet.abilities[ability])
-  // what equipped items add to every save (a cloak of protection), as on the sheet
+  // what equipped items add to every save (a cloak of protection), as on the sheet, and a paladin's Aura of Protection from level 6
   const items = (sheet.inventory ?? []).filter((i) => i.equipped).reduce((n, i) => n + (i.saveBonus ?? 0), 0)
-  return modOf(sheet.abilities[ability]) + (sheet.profs?.saves.includes(ability) ? proficiencyOf(sheet) : 0) + items
+  const paladin = (sheet.classes ?? []).filter((c) => c.name.trim().toLowerCase() === 'paladin').reduce((n, c) => n + c.level, 0)
+  const aura = paladin >= 6 ? Math.max(1, modOf(sheet.abilities.cha)) : 0
+  return modOf(sheet.abilities[ability]) + (sheet.profs?.saves.includes(ability) ? proficiencyOf(sheet) : 0) + items + aura
 }
+
+// ---------- exhaustion ----------
+
+/** The level of exhaustion in a token's conditions ("Exhaustion 3"; "Exhaustion" alone is level 1), 0 without. */
+export function exhaustionOf(conditions: unknown): number {
+  if (!Array.isArray(conditions)) return 0
+  for (const c of conditions) { const m = /^Exhaustion(?:\s+(\d+))?$/.exec(String(c)); if (m) return Math.min(6, Math.max(1, Number(m[1] ?? 1))) }
+  return 0
+}
+
+/**
+ * What exhaustion does to the d20 rolls the table makes: by the 2024 rules 2 less for every level; by the 2014 rules
+ * disadvantage on attack rolls and saving throws from level 3 (checks have it from level 1, but the table rolls no checks).
+ */
+export function exhaustionRoll(level: number, system: string): { minus: number; disadvantage: boolean } {
+  if (level <= 0 || system === 'pf2e') return { minus: 0, disadvantage: false }
+  return system === '5e-2024' ? { minus: 2 * level, disadvantage: false } : { minus: 0, disadvantage: level >= 3 }
+}
+
+/** The condition after a long rest: one level less, gone after level 1. */
+export const exhaustionAfterRest = (level: number) => (level <= 1 ? null : `Exhaustion ${level - 1}`)
 
 // ---------- opportunity attacks ----------
 

@@ -76,6 +76,13 @@ function Effects({ token, can }: { token: Token; can: boolean }) {
 
 const AREA_NAMES: Record<string, string> = { cone: 'the cone', beam: 'the ray', blast: 'the burst', cube: 'the cube' }
 const baseOf = (c: string) => c.replace(/\s+\d+$/, '')
+/** What a level of exhaustion does, for the chip's title. The table takes the d20 part off attack rolls and saves by itself. */
+export function exhaustionText(level: number, system: string): string {
+  if (!level) return 'Click to add a level of exhaustion; each click adds one, a long rest takes one away'
+  if (system === '5e-2024') return level >= 6 ? 'Level 6: dies' : `Level ${level}: ${2 * level} less on every d20 test, ${5 * level} feet less speed. Click for one more level`
+  const steps = ['disadvantage on ability checks', 'speed halved', 'disadvantage on attack rolls and saving throws', 'hit point maximum halved', 'speed 0', 'dies']
+  return `Level ${level}: ${steps.slice(0, level).join(', ')}. Click for one more level`
+}
 
 export const rollText = (expr: string, label: string) => sendTable({ t: 'chat', text: `/roll ${expr} ${label}` })
 
@@ -122,10 +129,12 @@ export function TokenStats({ token }: { token: Token }) {
   const toggle = (c: string) => {
     const have = current(c)
     const rest = conditions.filter((x) => x !== have)
-    const valued = system === 'pf2e' && VALUED.has(c)
+    // Pathfinder's valued conditions go up to 4, 5e exhaustion to 6 (a click raises the level, past the last it goes)
+    const exhaustion = system !== 'pf2e' && c === 'Exhaustion'
+    const valued = (system === 'pf2e' && VALUED.has(c)) || exhaustion
     if (!have) return stat({ conditions: [...rest, valued ? c + ' 1' : c] })
-    const n = Number(/\d+$/.exec(have)?.[0] ?? 0)
-    stat({ conditions: valued && n < 4 ? [...rest, c + ' ' + (n + 1)] : rest })
+    const n = Number(/\d+$/.exec(have)?.[0] ?? 1)
+    stat({ conditions: valued && n < (exhaustion ? 6 : 4) ? [...rest, c + ' ' + (n + 1)] : rest })
   }
   const ratio = hp && hp.max ? Math.max(0, Math.min(1, (hp.value ?? 0) / hp.max)) : 0
   return (
@@ -173,7 +182,7 @@ export function TokenStats({ token }: { token: Token }) {
       )}
       <div className="tt-chips" role="group" aria-label="Conditions">
         {(can && more ? [...names, ...conditions.map(baseOf).filter((c) => !names.includes(c))] : conditions.map(baseOf)).map((c) => (
-          <button key={c} className={`tt-chip${current(c) ? ' on' : ''}`} disabled={!can} aria-pressed={!!current(c)} onClick={() => toggle(c)}>{current(c) ?? c}</button>
+          <button key={c} className={`tt-chip${current(c) ? ' on' : ''}`} disabled={!can} aria-pressed={!!current(c)} title={c === 'Exhaustion' && system !== 'pf2e' ? exhaustionText(Number(/\d+$/.exec(current(c) ?? '')?.[0] ?? (current(c) ? 1 : 0)), system) : undefined} onClick={() => toggle(c)}>{current(c) ?? c}</button>
         ))}
         {can && <button className="tt-chip tt-chip-more" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Done' : conditions.length || effectsOf(token).length ? 'Conditions and effects' : 'Add a condition or effect'}</button>}
       </div>

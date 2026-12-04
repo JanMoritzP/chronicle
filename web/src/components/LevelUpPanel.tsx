@@ -53,7 +53,7 @@ export async function open5eClass(index: LibraryIndex | null, name: string, rule
 export interface Offered { name: string; text: string; /** what changes at this level ("two uses") */ detail?: string }
 
 /** Features an Open5e class or subclass gains at a class level, with what the level changes about a feature it had before. */
-function featuresAt(e: LibraryEntry, level: number): Offered[] {
+export function featuresAt(e: LibraryEntry, level: number): Offered[] {
   return (Array.isArray(e.data?.features) ? e.data.features : [])
     .filter((f: any) => f?.feature_type === 'CLASS_LEVEL_FEATURE' && (f.gained_at ?? []).some((g: any) => g?.level === level) && !ASKED.test(String(f.name ?? '').trim()))
     .map((f: any) => {

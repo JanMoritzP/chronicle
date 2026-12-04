@@ -13,6 +13,7 @@ import { infoOf, open5eClass } from './LevelUpPanel'
 import { LibraryInput } from './LibraryInput'
 import { Select } from './Select'
 import { EntryLink, SpellLinks } from './SheetLinks'
+import { CastButton } from './CastButton'
 import type { SheetPatch } from './SheetView'
 
 // The spells of a character: the list by level, with what each casting class may have (known or prepared, see lib/spells.ts),
@@ -137,7 +138,7 @@ function SpellPicker({ sheet, rules, setList, onClose }: { sheet: Sheet; rules: 
 }
 
 /** The spell list of a character sheet. `canSet`: the person may change the sheet (preparing works outside the form too). */
-export function SpellBook({ sheet, edit, canSet, act }: { sheet: Sheet; edit: boolean; canSet: boolean; act: (p: SheetPatch) => void }) {
+export function SpellBook({ sheet, edit, canSet, act, roll }: { sheet: Sheet; edit: boolean; canSet: boolean; act: (p: SheetPatch) => void; roll?: (expr: string, label: string) => void }) {
   const rules = useSpellRules(sheet)
   const index = useLibrary((s) => s.index)
   const list = sheet.spellList ?? []
@@ -178,6 +179,7 @@ export function SpellBook({ sheet, edit, canSet, act }: { sheet: Sheet; edit: bo
                     : <input type="checkbox" checked={!!s.prepared} disabled={!canSet} aria-label={`Prepared: ${s.name}`} title="Prepared today" onChange={(e) => change(s, { prepared: e.target.checked || undefined })} />)}
                   <EntryLink name={s.name} categories={['spell']} />
                   {several && s.class && <span className="muted spell-class">{s.class}</span>}
+                  {!edit && <CastButton sheet={sheet} spell={s} set={canSet ? act : undefined} roll={roll} />}
                   {edit && prepares && (
                     <label className="tt-check spell-always-toggle" title="Always prepared, and not counted (a domain or oath spell)">
                       <input type="checkbox" checked={!!s.always} onChange={(e) => change(s, { always: e.target.checked || undefined, prepared: undefined })} />always

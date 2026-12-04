@@ -152,5 +152,69 @@ check('armor class counts what equipped items add', armorClass(shielded) === 17)
 const rest24 = longRestPatch({ ...emptyCharacter('5e-2024'), hitDice: [{ sides: 10, total: 8, used: 8 }], features: { traits: [{ name: 'Rage', text: '', usage: { type: 'perDay', times: 3 }, used: 2 }], actions: [], bonus: [], reactions: [], legendary: [] } } as any)
 check('a 2024 long rest on the sheet returns every hit die and the uses', (rest24.hitDice as any)[0].used === 0 && (rest24['features.traits'] as any)[0].used === 0)
 
+
+// ---- class bonuses, armor, speed, experience (8 to 15) ----
+{
+  const { checkBonus, skillRoll, auraBonus, levelForXp, XP_LEVELS, walkSpeed, characterSpeedText, wornArmor } = await import('../web/src/lib/sheet')
+  const { acFromGear } = await import('../web/src/lib/derived')
+  const pc = (over: Record<string, unknown>) => ({ ...emptyCharacter('5e'), abilities: { str: 14, dex: 16, con: 14, int: 10, wis: 14, cha: 16 }, ...over }) as any
+  const bard = pc({ classes: [{ name: 'Bard', level: 5 }], profs: { saves: [], skills: { performance: 'p' } } })
+  check('Jack of All Trades adds half the proficiency bonus to untrained skills only', skillBonus(bard, 'arcana') === 0 + 1 && skillBonus(bard, 'performance') === 3 + 3, `${skillBonus(bard, 'arcana')} ${skillBonus(bard, 'performance')}`)
+  check('and to plain checks and initiative', checkBonus(bard, 'str') === 2 + 1 && initiativeBonus(bard) === 3 + 1)
+  check('a bard below level 2 has no Jack of All Trades', skillBonus({ ...bard, classes: [{ name: 'Bard', level: 1 }] }, 'arcana') === 0)
+  const champ = pc({ classes: [{ name: 'Fighter', level: 7, subclass: 'Champion' }], profs: { saves: [], skills: {} } })
+  check('a 2014 champion adds half the bonus, rounded up, to Strength, Dexterity and Constitution checks', skillBonus(champ, 'athletics') === 2 + 2 && skillBonus(champ, 'arcana') === 0)
+  check('not by the 2024 rules', skillBonus({ ...champ, ruleset: '5e-2024' }, 'athletics') === 2)
+  const rogue = pc({ classes: [{ name: 'Rogue', level: 11 }], profs: { saves: [], skills: { stealth: 'e' } } })
+  check('Reliable Talent rolls a proficient skill with a minimum of 10', skillRoll(rogue, 'stealth') === '1d20min10+11' && skillRoll(rogue, 'arcana') === '1d20+0', skillRoll(rogue, 'stealth'))
+  check('not before level 11', skillRoll({ ...rogue, classes: [{ name: 'Rogue', level: 10 }] }, 'stealth') === '1d20+11')
+  const paladin = pc({ classes: [{ name: 'Paladin', level: 6 }], profs: { saves: ['wis', 'cha'], skills: {} } })
+  check('Aura of Protection adds Charisma to every save from level 6', auraBonus(paladin) === 3 && saveBonus(paladin, 'dex') === 3 + 3 && saveBonus({ ...paladin, classes: [{ name: 'Paladin', level: 5 }] }, 'dex') === 3)
+  check('Alert adds 5 by the 2014 rules and the proficiency bonus by 2024', initiativeBonus(pc({ features: { traits: [{ name: 'Alert', text: '' }], actions: [], bonus: [], reactions: [], legendary: [] } })) === 3 + 5
+    && initiativeBonus({ ...pc({ features: { traits: [{ name: 'Alert (feat)', text: '' }], actions: [], bonus: [], reactions: [], legendary: [] } }), ruleset: '5e-2024' }) === 3 + 2)
+  const thaum = { ...pc({ features: { traits: [{ name: 'Divine Order: Thaumaturge', text: '' }], actions: [], bonus: [], reactions: [], legendary: [] }, profs: { saves: [], skills: { religion: 'p' } } }), ruleset: '5e-2024' }
+  check('a Thaumaturge adds Wisdom to Arcana and Religion', skillBonus(thaum, 'religion') === 0 + 2 + 2 && skillBonus(thaum, 'arcana') === 2 && skillBonus(thaum, 'history') === 0)
+  check('experience points reach levels', levelForXp(0) === 1 && levelForXp(299) === 1 && levelForXp(300) === 2 && levelForXp(6500) === 5 && levelForXp(400000) === 20 && XP_LEVELS.length === 20)
+
+  const gear = (names: string[]) => names.map((name) => ({ name, qty: 1, equipped: true, note: '' }))
+  check('armor is read from the items worn, longest name first', wornArmor(pc({ inventory: gear(['Studded leather armor', 'Leather pouch']) })).armor?.base === 12 && wornArmor(pc({ inventory: gear(['Breastplate']) })).armor?.base === 14)
+  check('a shield is seen', wornArmor(pc({ inventory: gear(['Shield']) })).shield)
+  const defense = pc({ classes: [{ name: 'Fighter', level: 1 }], inventory: gear(['Chain mail', 'Shield']), features: { traits: [{ name: 'Fighting Style: Defense', text: '' }], actions: [], bonus: [], reactions: [], legendary: [] } })
+  check('chain mail, a shield and Defense make 19', acFromGear(defense).value === 19 && acFromGear(defense).note === 'chain mail and shield, Defense', JSON.stringify(acFromGear(defense)))
+  check('medium armor adds Dexterity up to 2', acFromGear(pc({ inventory: gear(['Scale mail']) })).value === 16)
+  check('a monk without armor uses Unarmored Defense, and loses it with a shield', acFromGear(pc({ classes: [{ name: 'Monk', level: 1 }] })).value === 10 + 3 + 2 && acFromGear(pc({ classes: [{ name: 'Monk', level: 1 }], inventory: gear(['Shield']) })).value === 10 + 3 + 2)
+  check('a barbarian keeps Unarmored Defense with a shield', acFromGear(pc({ classes: [{ name: 'Barbarian', level: 1 }], inventory: gear(['Shield']) })).value === 10 + 3 + 2 + 2)
+  const auto = pc({ ac: { value: 10, note: '', auto: true }, classes: [{ name: 'Fighter', level: 1 }] })
+  const equipped = characterDerived(auto, { ...auto, inventory: gear(['Plate']) })
+  check('an armor class that follows the gear changes when armor is put on', (equipped.ac as any)?.value === 18)
+  check('one typed by hand stays', characterDerived({ ...auto, ac: { value: 12, note: '' } }, { ...auto, ac: { value: 12, note: '' }, inventory: gear(['Plate']) }).ac === undefined)
+
+  const monk = pc({ classes: [{ name: 'Monk', level: 6 }] })
+  check('a monk moves faster without armor', walkSpeed(monk) === 30 + 15 && walkSpeed({ ...monk, inventory: gear(['Leather armor']) }) === 30)
+  check('a barbarian from level 5, not in heavy armor', walkSpeed(pc({ classes: [{ name: 'Barbarian', level: 5 }] })) === 40 && walkSpeed(pc({ classes: [{ name: 'Barbarian', level: 5 }], inventory: gear(['Plate']) })) === 30)
+  check('a 2024 ranger from level 6 climbs and swims too', characterSpeedText({ ...pc({ classes: [{ name: 'Ranger', level: 6 }] }), ruleset: '5e-2024' }) === '40 ft., climb 40 ft., swim 40 ft.')
+  check('other speeds show', characterSpeedText(pc({ speed: { walk: 30, fly: 60 } })) === '30 ft., fly 60 ft.')
+  check('an attack shows its mastery, Topple with its DC', attackText(pc({ classes: [{ name: 'Fighter', level: 1 }] }), { ability: 'str', damage: '1d8', note: 'bludgeoning', mastery: 'Topple' }).endsWith('Mastery: Topple (DC 12 Constitution save or prone).'))
+}
+
+// ---- casting ----
+{
+  const { castChoices, castPatch, cantripDice, spellDamage } = await import('../web/src/lib/casting')
+  const caster = { ...emptyCharacter('5e'), classes: [{ name: 'Wizard', level: 5 }, { name: 'Warlock', level: 2 }], spellcasting: { ability: 'int', slots: [{ total: 4, used: 0 }, { total: 3, used: 3 }, { total: 2, used: 0 }], pact: { level: 1, total: 2, used: 0 } } } as any
+  const ch = castChoices(caster, 1)
+  check('a level 1 spell can be cast with any slot of its level or higher, and a pact slot', ch.map((c) => `${c.slot}:${c.left}`).join(' ') === '1:4 2:0 3:2 pact:2', ch.map((c) => `${c.slot}:${c.left}`).join(' '))
+  check('a level 2 spell not with a level 1 pact slot', castChoices(caster, 2).every((c) => c.slot !== 'pact'))
+  check('casting spends the slot chosen', (castPatch(caster, { slot: 3 })!['spellcasting.slots'] as any)[2].used === 1 && (castPatch(caster, { slot: 'pact' })!['spellcasting.pact'] as any).used === 1)
+  check('nothing to spend when none is left', castPatch(caster, { slot: 2 }) === null)
+  check('cantrips roll more dice at 5, 11 and 17', [1, 4, 5, 10, 11, 17, 20].map(cantripDice).join('') === '1122344')
+  const fireBolt = { level: 0, desc: 'Make a ranged spell attack. On a hit, the target takes 1d10 fire damage.', damage_types: ['fire'] }
+  check('a cantrip from its text grows with the character', JSON.stringify(spellDamage(fireBolt, 0, 11)) === JSON.stringify({ dice: '3d10', type: 'fire' }))
+  const burning = { level: 1, desc: 'Each creature takes 3d6 fire damage on a failed save.', higher_level: 'The damage increases by 1d6 for each slot level above 1st.' }
+  check('a spell cast higher adds the dice its text names', spellDamage(burning, 3, 5)?.dice === '5d6' && spellDamage(burning, 1, 5)?.dice === '3d6' && spellDamage(burning, 1, 5)?.type === 'fire')
+  const listed = { level: 1, damage_roll: '3d6', damage_types: ['fire'], casting_options: [{ type: 'slot_level_2', damage_roll: '4d6' }, { type: 'slot_level_3', damage_roll: '5d6' }] }
+  check('the library\'s own table of dice wins', spellDamage(listed, 3, 5)?.dice === '5d6' && spellDamage(listed, 1, 5)?.dice === '3d6')
+  check('a spell without damage dice has none', spellDamage({ level: 1, desc: 'You bless up to three creatures.' }, 1, 1) === null)
+}
+
 if (failed) { console.log(`\n${failed} failed`); process.exit(1) }
 console.log('\nall passed')

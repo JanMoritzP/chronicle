@@ -242,6 +242,48 @@ test('the builder asks for the level 1 picks, spells from the class list and the
   await api.json('delete', `/api/library/collections/${lib.id}`)
 })
 
+test('the builder makes a 2024 character above level 1, with its kit, weapon masteries and Magic Initiate', { tag: '@feature:sheet.builder-levels' }, async ({ app, api, world, makePage }) => {
+  await api.json('patch', `/api/workspaces/${world.id}`, { settings: { system: '5e-2024' } })
+  await makePage('Thora', { props: { type: 'pc' } })
+  await app.reload()
+  await openPage(app, 'Thora')
+  await app.getByRole('button', { name: 'Build a character' }).click()
+  const d = app.getByRole('dialog', { name: 'Build a character' })
+  const next = d.getByRole('button', { name: 'Next' })
+  await d.getByRole('radio', { name: /^Fighter/ }).click()
+  await d.getByRole('spinbutton', { name: 'Level' }).fill('5')
+  await next.click()
+  await d.getByRole('radio', { name: /^Dwarf/ }).click()
+  await next.click()
+  await d.getByRole('radio', { name: /^Acolyte/ }).click()
+  await next.click()
+  await d.getByRole('checkbox', { name: 'One point to each of the three' }).check()
+  await next.click()
+  await d.getByRole('checkbox', { name: /Athletics/ }).check()
+  await d.getByRole('checkbox', { name: /Perception/ }).check()
+  await next.click()
+  // a subclass at level 3, and the acolyte's Magic Initiate (Cleric): two cantrips and a spell
+  await d.getByRole('radio', { name: /^Champion/ }).click()
+  await d.getByRole('region', { name: 'Magic Initiate (Cleric): level 1 spell' }).getByRole('radio', { name: /^Bless/ }).click()
+  const langs = d.getByRole('region', { name: 'Languages' })
+  await langs.getByRole('button', { name: 'Dwarvish' }).click()
+  await langs.getByRole('button', { name: 'Elvish' }).click()
+  await next.click()
+  await expect(d.getByRole('radio', { name: /^The usual kit/ })).toContainText('Flail')
+  await next.click()
+  const summary = d.getByLabel('The finished character')
+  await expect(summary).toContainText('Level 5 dwarf fighter')
+  await expect(summary).toContainText('+3proficiency')
+  await expect(summary).toContainText('Training: light armor, medium armor, heavy armor, shields; simple weapons, martial weapons')
+  await d.getByRole('button', { name: 'Create the character' }).click()
+  await expect(d).toHaveCount(0)
+  const cs = app.getByLabel('Character sheet')
+  await expect(cs).toContainText('Fighter 5 (Champion)')
+  await expect(cs).toContainText('Mastery: Graze')
+  await expect(cs).toContainText('Bless')
+  await expect(cs.getByLabel('Combat')).toContainText('Armor class17')
+})
+
 test("a character's numbers follow its level: attacks, counted uses, hit points and armor class from items", { tag: '@feature:sheet.level-numbers' }, async ({ app, makePage }) => {
   const traits = [{ name: 'Second Wind', text: 'Regain hit points.', usage: { type: 'rest', times: 1 } }]
   const sword = { ability: 'str', damage: '1d8', note: 'slashing, versatile (1d10)' }
@@ -294,6 +336,61 @@ test('a warlock keeps Pact Magic slots apart from other slots', { tag: '@feature
   await expect(cs).toContainText('Pact, level 2')
   await expect(cs.getByRole('group', { name: 'Pact Magic slots used' }).getByRole('button')).toHaveCount(2)
   await expect(cs.getByRole('group', { name: 'Level 1 slots used' })).toHaveCount(0)
+})
+
+test('a spell is cast with a slot of its level or higher', { tag: '@feature:sheet.casting' }, async ({ app, makePage }) => {
+  const sheet = {
+    v: 1, ruleset: '5e', kind: 'character', name: 'Mirel', size: 'Medium', type: 'humanoid', alignment: '',
+    abilities: { str: 8, dex: 14, con: 12, int: 16, wis: 10, cha: 10 }, ac: { value: 12, note: '' }, hp: { max: 27, formula: '', current: 27, temp: 0 },
+    speed: { walk: 30 }, saves: {}, skills: {}, senses: {}, vulnerabilities: '', resistances: '', immunities: '', conditionImmunities: '', languages: '',
+    features: { traits: [], actions: [], bonus: [], reactions: [], legendary: [] },
+    classes: [{ name: 'Wizard', level: 5 }], hitDice: [{ sides: 6, total: 5, used: 0 }], profs: { saves: ['int', 'wis'], skills: {} },
+    spellcasting: { ability: 'int', slots: [{ total: 4, used: 4 }, { total: 3, used: 0 }, { total: 2, used: 0 }] },
+    spellList: [{ name: 'Magic Missile', level: 1, prepared: true }, { name: 'Misty Step', level: 2, prepared: true }],
+  }
+  await makePage('Mirel', { props: { type: 'pc', sheet } })
+  await app.reload()
+  await openPage(app, 'Mirel')
+  const cs = app.getByLabel('Character sheet')
+  // every level 1 slot is spent: Magic Missile goes up to a level 2 or 3 slot, chosen from a menu
+  await cs.getByRole('button', { name: 'Cast Magic Missile' }).click()
+  const menu = app.getByRole('menu', { name: 'Cast Magic Missile with' })
+  await expect(menu.getByRole('menuitem')).toHaveCount(2)
+  await menu.getByRole('menuitem', { name: /Level 3 slot \(2 left\)/ }).click()
+  await expect(cs.getByRole('group', { name: 'Level 3 slots used' }).getByRole('button', { pressed: true })).toHaveCount(1)
+  await expect(cs.getByRole('group', { name: 'Level 2 slots used' }).getByRole('button', { pressed: true })).toHaveCount(0)
+})
+
+test('armor class from the armor worn, speeds, experience and class bonuses', { tag: '@feature:sheet.derived-rules' }, async ({ app, makePage }) => {
+  // a monk 6 and bard 2: Unarmored Defense and Movement, and Jack of All Trades on skills without proficiency
+  const sheet = {
+    v: 1, ruleset: '5e', kind: 'character', name: 'Kenji', size: 'Medium', type: 'humanoid', alignment: '',
+    abilities: { str: 10, dex: 16, con: 12, int: 10, wis: 14, cha: 12 }, ac: { value: 10, note: '', auto: true }, hp: { max: 50, formula: '', current: 50, temp: 0 },
+    speed: { walk: 30 }, saves: {}, skills: {}, senses: {}, vulnerabilities: '', resistances: '', immunities: '', conditionImmunities: '', languages: '',
+    features: { traits: [], actions: [], bonus: [], reactions: [], legendary: [] }, xp: 40000,
+    classes: [{ name: 'Monk', level: 6 }, { name: 'Bard', level: 2 }], hitDice: [{ sides: 8, total: 8, used: 0 }], profs: { saves: ['str', 'dex'], skills: { acrobatics: 'p' } },
+    inventory: [{ name: 'Chain mail', qty: 1, equipped: false, note: '' }],
+  }
+  await makePage('Kenji', { props: { type: 'pc', sheet } })
+  await app.reload()
+  await openPage(app, 'Kenji')
+  const cs = app.getByLabel('Character sheet')
+  const combat = cs.getByLabel('Combat')
+  await expect(combat).toContainText('Armor class15')
+  await expect(combat).toContainText('45 ft.')
+  await expect(cs.getByRole('button', { name: 'Arcana +1' })).toBeVisible()
+  await expect(cs.getByRole('button', { name: 'Acrobatics +6, proficient' })).toBeVisible()
+  // level 8: level 9 starts at 48,000 XP
+  await expect(cs).toContainText('of 48,000')
+  await app.getByLabel('Experience points').fill('50000')
+  await expect(cs.getByRole('status')).toHaveText('Enough XP for level 9')
+  // putting the chain mail on: armor class 16 and no Unarmored Movement
+  await app.getByRole('button', { name: 'Edit sheet' }).click()
+  await expect(cs.getByLabel('Armor class', { exact: true })).toHaveCount(0)
+  await cs.getByRole('checkbox', { name: /Equipped: Chain mail|Chain mail equipped/ }).check()
+  await app.getByRole('button', { name: 'Done editing' }).click()
+  await expect(combat).toContainText('Armor class16')
+  await expect(combat).toContainText('30 ft.')
 })
 
 test('a page names who plays it, and a reader who plays it may change its sheet', { tag: '@feature:sheet.players' }, async ({ app, as, makePage, world, api }) => {

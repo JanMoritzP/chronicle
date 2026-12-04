@@ -313,13 +313,51 @@ export function multiclassNeed(className: string, abilities: Record<Ability, num
   if (!need || need.every((g) => g.some((a) => abilities[a] >= 13))) return null
   return need.map((g) => g.map((a) => `${NAMES[a]} 13`).join(' or ')).join(' and ')
 }
-/** What the 2014 rules give for taking a class as a second (or later) class, instead of its first level proficiencies. */
-const MULTICLASS_PROFS_2014: Record<string, string> = {
-  barbarian: 'shields, simple and martial weapons', bard: 'light armor, one skill, one musical instrument', cleric: 'light and medium armor, shields',
-  druid: 'light and medium armor, shields (druids will not wear metal)', fighter: 'light and medium armor, shields, simple and martial weapons',
-  monk: 'simple weapons, shortswords', paladin: 'light and medium armor, shields, simple and martial weapons',
-  ranger: 'light and medium armor, shields, simple and martial weapons, one skill from the ranger list', rogue: "light armor, one skill from the rogue list, thieves' tools",
-  sorcerer: 'none', warlock: 'light armor, simple weapons', wizard: 'none',
+export interface Training { armor?: string; weapons?: string; /** what is chosen and written by hand: skills, tools, an instrument */ other?: string }
+const LMS = 'light armor, medium armor, shields', ALL = 'light armor, medium armor, heavy armor, shields', SM = 'simple weapons, martial weapons'
+const WIZ_2014 = 'daggers, darts, slings, quarterstaffs, light crossbows', ROGUE_2014 = 'simple weapons, hand crossbows, longswords, rapiers, shortswords'
+/** The armor and weapon training a class gives as a character's first class. */
+export const CLASS_TRAINING: Record<Ruleset5e, Record<string, Training>> = {
+  '5e': {
+    barbarian: { armor: LMS, weapons: SM }, bard: { armor: 'light armor', weapons: ROGUE_2014 }, cleric: { armor: LMS, weapons: 'simple weapons' },
+    druid: { armor: `${LMS} (not of metal)`, weapons: 'clubs, daggers, darts, javelins, maces, quarterstaffs, scimitars, sickles, slings, spears' },
+    fighter: { armor: ALL, weapons: SM }, monk: { weapons: 'simple weapons, shortswords' }, paladin: { armor: ALL, weapons: SM }, ranger: { armor: LMS, weapons: SM },
+    rogue: { armor: 'light armor', weapons: ROGUE_2014 }, sorcerer: { weapons: WIZ_2014 }, warlock: { armor: 'light armor', weapons: 'simple weapons' }, wizard: { weapons: WIZ_2014 },
+  },
+  '5e-2024': {
+    barbarian: { armor: LMS, weapons: SM }, bard: { armor: 'light armor', weapons: 'simple weapons' }, cleric: { armor: LMS, weapons: 'simple weapons' },
+    druid: { armor: 'light armor, shields', weapons: 'simple weapons' }, fighter: { armor: ALL, weapons: SM },
+    monk: { weapons: 'simple weapons, martial weapons with the light property' }, paladin: { armor: ALL, weapons: SM }, ranger: { armor: LMS, weapons: SM },
+    rogue: { armor: 'light armor', weapons: 'simple weapons, martial weapons with the finesse or light property' }, sorcerer: { weapons: 'simple weapons' },
+    warlock: { armor: 'light armor', weapons: 'simple weapons' }, wizard: { weapons: 'simple weapons' },
+  },
+}
+/** What taking a class as a second (or later) class gives, instead of its first level training. */
+export const MULTICLASS_TRAINING: Record<Ruleset5e, Record<string, Training>> = {
+  '5e': {
+    barbarian: { armor: 'shields', weapons: SM }, bard: { armor: 'light armor', other: 'one skill, one musical instrument' }, cleric: { armor: LMS },
+    druid: { armor: `${LMS} (not of metal)` }, fighter: { armor: LMS, weapons: SM }, monk: { weapons: 'simple weapons, shortswords' },
+    paladin: { armor: LMS, weapons: SM }, ranger: { armor: LMS, weapons: SM, other: 'one skill from the ranger list' },
+    rogue: { armor: 'light armor', other: "one skill from the rogue list, thieves' tools" }, sorcerer: {}, warlock: { armor: 'light armor', weapons: 'simple weapons' }, wizard: {},
+  },
+  '5e-2024': {
+    barbarian: { armor: 'shields', weapons: 'martial weapons' }, bard: { armor: 'light armor', other: 'one skill, one musical instrument' }, cleric: { armor: LMS },
+    druid: { armor: 'light armor, shields' }, fighter: { armor: LMS, weapons: 'martial weapons' }, monk: {},
+    paladin: { armor: LMS, weapons: 'martial weapons' }, ranger: { armor: LMS, weapons: 'martial weapons', other: 'one skill from the ranger list' },
+    rogue: { armor: 'light armor', other: "one skill from the rogue list, thieves' tools" }, sorcerer: {}, warlock: { armor: 'light armor' }, wizard: {},
+  },
+}
+/** Two lists of training as one, each entry once ("light armor, shields" and "shields, medium armor"). */
+export function joinTraining(a: string | undefined, b: string | undefined): string {
+  const out: string[] = []
+  for (const part of `${a ?? ''},${b ?? ''}`.split(',').map((x) => x.trim()).filter(Boolean)) if (!out.some((x) => x.toLowerCase() === part.toLowerCase())) out.push(part)
+  return out.join(', ')
+}
+/** The saving throws a class adds at a level: every one for a monk at 14, Wisdom (and Charisma in 2024) for a rogue at 15. */
+function savesAt(name: string, level: number, ruleset: Ruleset5e): Ability[] {
+  if (key(name) === 'monk' && level === 14) return [...ABILITIES]
+  if (key(name) === 'rogue' && level === 15) return ruleset === '5e-2024' ? ['wis', 'cha'] : ['wis']
+  return []
 }
 
 export interface LevelUp { patch: Record<string, unknown>; lines: string[]; newLevel: number; /** what the rules would not allow or ask to check, shown but not refused */ warnings: string[] }
@@ -375,8 +413,23 @@ export function levelUp(sheet: Sheet, className: string, opts: { hit?: number; d
       const need = multiclassNeed(c, sheet.abilities)
       if (need) warnings.push(`Multiclassing ${c === name ? 'into' : 'out of'} ${c} needs ${need}.`)
     }
-    const profs = ruleset === '5e' ? MULTICLASS_PROFS_2014[key(name)] : undefined
-    if (profs) lines.push(`Proficiencies from ${name} as a second class: ${profs}`)
+    const t = MULTICLASS_TRAINING[ruleset][key(name)]
+    if (t) {
+      const what = [t.armor, t.weapons, t.other].filter(Boolean).join(', ')
+      lines.push(what ? `Training from ${name} as a second class: ${what}` : `${name} as a second class brings no armor, weapon or skill training`)
+      if (t.armor) patch['profs.armor'] = joinTraining(sheet.profs?.armor, t.armor)
+      if (t.weapons) patch['profs.weapons'] = joinTraining(sheet.profs?.weapons, t.weapons)
+    }
+  } else if (first) {
+    const t = CLASS_TRAINING[ruleset][key(name)]
+    if (t?.armor) patch['profs.armor'] = joinTraining(sheet.profs?.armor, t.armor)
+    if (t?.weapons) patch['profs.weapons'] = joinTraining(sheet.profs?.weapons, t.weapons)
+  }
+  // Diamond Soul (2014) or Disciplined Survivor (2024) at monk 14, Slippery Mind at rogue 15: more saving throws
+  const moreSaves = savesAt(name, at >= 0 ? classes[at].level : 1, ruleset).filter((a) => !(sheet.profs?.saves ?? []).includes(a))
+  if (moreSaves.length) {
+    patch['profs.saves'] = [...(sheet.profs?.saves ?? []), ...moreSaves]
+    lines.push(`Proficient in ${(patch['profs.saves'] as Ability[]).length === 6 ? 'every saving throw' : moreSaves.map((a) => `${NAMES[a]} saving throws`).join(' and ')}`)
   }
   if (opts.subclass?.trim()) {
     if (here.subclass?.trim()) return { error: `${here.name} already has a subclass, ${here.subclass}.` }

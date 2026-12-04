@@ -3,10 +3,10 @@ import type { SheetSection } from '../lib/systems'
 import { Heart, ImageIcon, Moon, Plus, Shield, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import {
-  ABILITIES, SKILLS, abilityMod, armorClass, characterLevel, initiativeBonus, longRestPatch, passivePerception, patchSheetLocal, proficiency, saveBonus, signed, skillBonus, spellAttack, spellDC,
+  ABILITIES, SKILLS, abilityMod, armorClass, characterLevel, characterSpeedText, checkBonus, initiativeBonus, levelForXp, longRestPatch, passivePerception, patchSheetLocal, proficiency, saveBonus, signed, skillBonus, skillRoll, speedBonus, spellAttack, spellDC, XP_LEVELS,
   usesLeft, usesOf, type Ability, type Feature, type InventoryItem, type Proficiency, type Sheet,
 } from '../lib/sheet'
-import { characterDerived } from '../lib/derived'
+import { acFromGear, characterDerived } from '../lib/derived'
 import { attunedCount, capacityOf, carriedWeight, loadOf, MAX_ATTUNED } from '../lib/levelup'
 import { LevelUpPanel } from './LevelUpPanel'
 import { LibraryInput, type Picked } from './LibraryInput'
@@ -208,7 +208,9 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
         <div className="cs-line cs-facts">
           <span className="cs-pill"><b>Level</b> {level}</span><span className="cs-pill"><b>Proficiency</b> {signed(pb)}</span>
           <label className="cs-pill cs-insp"><input type="checkbox" disabled={!canSet} checked={!!sheet.inspiration} onChange={(e) => act({ inspiration: e.target.checked })} />{sheet.ruleset === '5e-2024' ? 'Heroic Inspiration' : 'Inspiration'}</label>
-          <label className="cs-pill">XP{canSet ? <Num label="Experience points" value={sheet.xp} width={70} onChange={(n) => act({ xp: n })} /> : <span>{sheet.xp ?? 0}</span>}</label>
+          <label className="cs-pill" title={level < 20 ? `Level ${level + 1} at ${XP_LEVELS[level].toLocaleString()} XP` : undefined}>XP{canSet ? <Num label="Experience points" value={sheet.xp} width={70} onChange={(n) => act({ xp: n })} /> : <span>{sheet.xp ?? 0}</span>}
+            {level < 20 && <small className="muted">of {XP_LEVELS[level].toLocaleString()}</small>}</label>
+          {!!sheet.xp && levelForXp(sheet.xp) > level && <span className="cs-pill cs-xp-ready" role="status">Enough XP for level {levelForXp(sheet.xp)}</span>}
         </div>
         <div className="cs-tools">
           {canSet && <button className={`btn sm${editing ? ' primary' : ''}`} aria-pressed={editing} onClick={() => setEditing(!editing)}>{editing ? 'Done editing' : 'Edit sheet'}</button>}
@@ -223,9 +225,16 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
       {canSet && levelling && <LevelUpPanel sheet={sheet} set={act} onClose={() => setLevelling(false)} />}
 
       <section className="cs-combat" aria-label="Combat" {...place('combat')}>
-        <div className="cs-box"><Shield size={14} /><b>Armor class</b>{edit ? <Num label="Armor class" value={sheet.ac.value} max={99} onChange={(n) => act({ 'ac.value': n })} /> : <span title={armorClass(sheet) !== sheet.ac.value ? `${sheet.ac.value} and ${armorClass(sheet) - sheet.ac.value} from equipped items` : undefined}>{armorClass(sheet)}</span>}</div>
+        <div className="cs-box"><Shield size={14} /><b>Armor class</b>{edit && !sheet.ac.auto ? <Num label="Armor class" value={sheet.ac.value} max={99} onChange={(n) => act({ 'ac.value': n })} /> : <span title={[sheet.ac.note, armorClass(sheet) !== sheet.ac.value ? `${sheet.ac.value} and ${armorClass(sheet) - sheet.ac.value} from equipped items` : ''].filter(Boolean).join('; ') || undefined}>{armorClass(sheet)}</span>}
+          {edit && <label className="tt-check" title="Work the armor class out from the armor and shield equipped, Dexterity and the class"><input type="checkbox" checked={!!sheet.ac.auto} onChange={(e) => act({ ac: e.target.checked ? { ...sheet.ac, ...acFromGear(sheet), auto: true } : { value: sheet.ac.value, note: sheet.ac.note } })} />from armor</label>}
+          {!edit && sheet.ac.auto && sheet.ac.note && <small className="muted">{sheet.ac.note}</small>}</div>
         <button className="cs-box cs-roll" disabled={!roll} title="Roll initiative" onClick={() => check(initiativeBonus(sheet), 'Initiative')}><b>Initiative</b><span>{signed(initiativeBonus(sheet))}</span></button>
-        <div className="cs-box"><b>Speed</b>{edit ? <Num label="Walking speed" value={sheet.speed.walk} width={56} onChange={(n) => act({ 'speed.walk': n })} /> : <span>{sheet.speed.walk ?? 0} ft.</span>}</div>
+        <div className="cs-box"><b>Speed</b>{edit ? (
+          <span className="cs-speeds">
+            <Num label="Walking speed" value={sheet.speed.walk} width={56} onChange={(n) => act({ 'speed.walk': n })} />
+            {(['fly', 'swim', 'climb', 'burrow'] as const).map((m) => <label key={m} className="sv-mini">{m}<Num label={`${m[0].toUpperCase()}${m.slice(1)} speed`} value={sheet.speed[m] ?? 0} width={48} onChange={(n) => act({ [`speed.${m}`]: n || null })} /></label>)}
+          </span>
+        ) : <span title={speedBonus(sheet).why.join(', ') || undefined}>{characterSpeedText(sheet)}</span>}</div>
         <div className="cs-box cs-hp">
           <Heart size={14} /><b>Hit points</b>
           <div className="tt-hpbar" aria-hidden><span style={{ width: `${ratio * 100}%`, background: ratio > 0.5 ? '#4caf50' : ratio > 0.25 ? '#f1c40f' : '#e74c3c' }} /></div>
@@ -256,7 +265,7 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
       <section className="cs-abilities" aria-label="Abilities" {...place('abilities')}>
         {ABILITIES.map((a) => (
           <div key={a} className="cs-ability">
-            <button className="cs-roll" disabled={!roll} title={`Roll ${an[a].name} check`} onClick={() => check(abilityMod(sheet.abilities[a]), `${an[a].short} check`)}><b>{an[a].short}</b><span className="cs-mod">{signed(abilityMod(sheet.abilities[a]))}</span></button>
+            <button className="cs-roll" disabled={!roll} title={`Roll ${an[a].name} check${checkBonus(sheet, a) !== abilityMod(sheet.abilities[a]) ? ` (${signed(checkBonus(sheet, a))} with Jack of All Trades or Remarkable Athlete)` : ''}`} onClick={() => check(checkBonus(sheet, a), `${an[a].short} check`)}><b>{an[a].short}</b><span className="cs-mod">{signed(abilityMod(sheet.abilities[a]))}</span></button>
             {edit ? <Num label={an[a].name} value={sheet.abilities[a]} max={30} width={52} onChange={(n) => act({ [`abilities.${a}`]: n })} /> : <span className="muted">{sheet.abilities[a]}</span>}
             <button className="cs-save" disabled={!edit && !roll} aria-pressed={profs.saves.includes(a)} aria-label={`${an[a].name} saving throw ${signed(saveBonus(sheet, a))}${profs.saves.includes(a) ? ', proficient' : ''}`}
               title={edit ? 'Click to toggle proficiency; the bonus rolls from the sheet' : 'Roll the saving throw'}
@@ -274,15 +283,25 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
           {Object.keys(SKILLS).map((k) => (
             <div key={k} className="cs-skill">
               <button className="cs-skill-hit" aria-label={`${title(k)} ${signed(skillBonus(sheet, k))}${profs.skills[k] === 'e' ? ', expertise' : profs.skills[k] === 'p' ? ', proficient' : ''}`}
-              onClick={(e) => { if (edit && !e.shiftKey) { const n = next(profs.skills[k]); const skills = { ...profs.skills }; if (n) skills[k] = n; else delete skills[k]; act({ profs: { ...profs, skills } }) } else check(skillBonus(sheet, k), `${title(k)} check`) }} />
+              onClick={(e) => { if (edit && !e.shiftKey) { const n = next(profs.skills[k]); const skills = { ...profs.skills }; if (n) skills[k] = n; else delete skills[k]; act({ profs: { ...profs, skills } }) } else roll?.(skillRoll(sheet, k), `${title(k)} check`) }} />
               <span className="cs-mark">{mark(profs.skills[k])}</span><span className="grow"><EntryLink name={title(k)} categories={['skill']} /> <small className="muted">{SKILLS[k].toUpperCase()}</small></span><b>{signed(skillBonus(sheet, k))}</b>
             </div>
           ))}
         </div>
         <div className="cs-line"><span><b>Passive Perception</b> {passivePerception(sheet)}</span></div>
-        {edit
-          ? <label className="sv-block"><b>Other proficiencies and languages</b><Txt value={profs.tools ?? ''} label="Other proficiencies" placeholder="Thieves' tools, Common, Elvish" onChange={(v) => act({ profs: { ...profs, tools: v } })} /></label>
-          : profs.tools ? <div className="cs-line"><b>Proficiencies</b> <span><ListLinks text={profs.tools} categories={['language', 'item', 'skill', 'weaponproperty']} /></span></div> : null}
+        {edit ? (
+          <>
+            <label className="sv-block"><b>Armor training</b><Txt value={profs.armor ?? ''} label="Armor training" placeholder="Light armor, medium armor, shields" onChange={(v) => act({ profs: { ...profs, armor: v } })} /></label>
+            <label className="sv-block"><b>Weapon proficiencies</b><Txt value={profs.weapons ?? ''} label="Weapon proficiencies" placeholder="Simple weapons, martial weapons" onChange={(v) => act({ profs: { ...profs, weapons: v } })} /></label>
+            <label className="sv-block"><b>Other proficiencies and languages</b><Txt value={profs.tools ?? ''} label="Other proficiencies" placeholder="Thieves' tools, Common, Elvish" onChange={(v) => act({ profs: { ...profs, tools: v } })} /></label>
+          </>
+        ) : (
+          <>
+            {profs.armor ? <div className="cs-line"><b>Armor</b> <span>{profs.armor}</span></div> : null}
+            {profs.weapons ? <div className="cs-line"><b>Weapons</b> <span><ListLinks text={profs.weapons} categories={['item', 'weaponproperty']} /></span></div> : null}
+            {profs.tools ? <div className="cs-line"><b>Proficiencies</b> <span><ListLinks text={profs.tools} categories={['language', 'item', 'skill', 'weaponproperty']} /></span></div> : null}
+          </>
+        )}
       </section>
 
       {(edit || !!sheet.spellcasting?.ability || slots.some((x) => x.total > 0) || !!sheet.spells?.trim() || !!sheet.spellList?.length) && <section className="cs-spells" aria-label="Spellcasting" {...place('spells')}>
@@ -290,7 +309,7 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
         <div className="cs-line">
           {edit ? (
             <label className="sv-mini">Ability
-              <Select className="input" style={{ width: 'auto' }} value={sheet.spellcasting?.ability ?? ''} onChange={(v) => act({ spellcasting: { ability: v as Ability | '', slots } })}>
+              <Select className="input" style={{ width: 'auto' }} value={sheet.spellcasting?.ability ?? ''} onChange={(v) => act({ spellcasting: { ...sheet.spellcasting, ability: v as Ability | '', slots } })}>
                 <option value="">None</option>{ABILITIES.map((a) => <option key={a} value={a}>{an[a].name}</option>)}
               </Select>
             </label>
@@ -314,7 +333,7 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
             </div>
           </div>
         )}
-        <SpellBook sheet={sheet} edit={edit} canSet={canSet} act={act} />
+        <SpellBook sheet={sheet} edit={edit} canSet={canSet} act={act} roll={roll} />
       </section>}
 
       <section className="cs-features" aria-label="Features and attacks" {...place('features')}>

@@ -2,10 +2,12 @@ import { Backpack, Dices, Heart, Moon, Shield, Sparkles, Swords, Zap } from 'luc
 import { useState } from 'react'
 import { askText } from '../lib/dialog'
 import { rollLocal, type LocalRoll } from '../lib/dice'
+import { CastButton } from './CastButton'
+import { characterDerived } from '../lib/derived'
 import { useRules } from '../lib/pack'
 import {
   ABILITIES, FEATURE_GROUPS, SKILLS, abilityMod, characterLevel, initiativeBonus, longRestPatch, passivePerception, proficiency, rollsIn, saveBonus, signed,
-  skillBonus, speedText, spellAttack, spellDC, usesLeft, usesOf, armorClass, type Ability, type Feature, type FeatureGroup, type Sheet,
+  patchSheetLocal, skillBonus, skillRoll, spellAttack, spellDC, usesLeft, usesOf, armorClass, checkBonus, characterSpeedText, type Ability, type Feature, type FeatureGroup, type Sheet,
 } from '../lib/sheet'
 
 // A character sheet made for a phone: the numbers that matter in play at the top, the rest behind five tabs, and every
@@ -26,7 +28,7 @@ const GROUP: Record<FeatureGroup, string> = { actions: 'Actions', bonus: 'Bonus 
 const title = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase())
 const bonus = (n: number) => `${n >= 0 ? '+' : '-'}${Math.abs(n)}`
 
-export function PhoneSheet({ sheet, name, portrait, set, roll, onHp, onFullSheet }: {
+export function PhoneSheet({ sheet, name, portrait, set: setRaw, roll, onHp, onFullSheet }: {
   sheet: Sheet; name: string; portrait?: string
   /** changes fields of the sheet by path; missing for people who may only look */
   set?: (patch: Record<string, unknown>) => void
@@ -37,6 +39,8 @@ export function PhoneSheet({ sheet, name, portrait, set, roll, onHp, onFullSheet
   onFullSheet?: () => void
 }) {
   const an = useRules().abilities
+  // every change brings what follows from it, as on the full sheet: attack texts, armor class from the armor worn (derived.ts)
+  const set = setRaw && ((patch: Record<string, unknown>) => setRaw({ ...patch, ...characterDerived(sheet, patchSheetLocal(sheet, patch)) }))
   const [tab, setTab] = useState<Tab>(() => { try { return (localStorage.getItem('ps-tab') as Tab) || 'checks' } catch { return 'checks' } })
   const [mode, setMode] = useState<Mode>('')
   const [rolls, setRolls] = useState<LocalRoll[]>([])
@@ -96,7 +100,7 @@ export function PhoneSheet({ sheet, name, portrait, set, roll, onHp, onFullSheet
         <div className="ps-stats">
           <span className="ps-stat"><Shield size={13} /><b>{armorClass(sheet)}</b><small>AC</small></span>
           <button className="ps-stat" aria-label={`Roll initiative ${signed(initiativeBonus(sheet))}`} onClick={() => check(initiativeBonus(sheet), 'Initiative')}><Zap size={13} /><b>{signed(initiativeBonus(sheet))}</b><small>Initiative</small></button>
-          <span className="ps-stat"><b>{speedText(sheet)}</b><small>Speed</small></span>
+          <span className="ps-stat"><b>{characterSpeedText(sheet)}</b><small>Speed</small></span>
           <span className="ps-stat"><b>{signed(proficiency(sheet))}</b><small>Proficiency</small></span>
           <span className="ps-stat"><b>{passivePerception(sheet)}</b><small>Passive Perception</small></span>
           {set && <button className={`ps-stat${sheet.inspiration ? ' on' : ''}`} aria-pressed={!!sheet.inspiration} onClick={() => set({ inspiration: !sheet.inspiration })}><b>{sheet.inspiration ? '★' : '☆'}</b><small>{sheet.ruleset === '5e-2024' ? 'Heroic Inspiration' : 'Inspiration'}</small></button>}
@@ -127,8 +131,8 @@ export function PhoneSheet({ sheet, name, portrait, set, roll, onHp, onFullSheet
             <div className="ps-abilities">
               {ABILITIES.map((a) => (
                 <div key={a} className="ps-ab">
-                  <button className="ps-ab-check" aria-label={`${an[a].short} check ${signed(abilityMod(sheet.abilities[a]))}`} onClick={() => check(abilityMod(sheet.abilities[a]), `${an[a].short} check`)}>
-                    <small>{an[a].short}</small><b>{signed(abilityMod(sheet.abilities[a]))}</b><span className="muted">{sheet.abilities[a]}</span>
+                  <button className="ps-ab-check" aria-label={`${an[a].short} check ${signed(checkBonus(sheet, a))}`} onClick={() => check(checkBonus(sheet, a), `${an[a].short} check`)}>
+                    <small>{an[a].short}</small><b>{signed(checkBonus(sheet, a))}</b><span className="muted">{sheet.abilities[a]}</span>
                   </button>
                   <button className={`ps-ab-save${sheet.profs?.saves.includes(a) ? ' prof' : ''}`} aria-label={`${an[a].short} save ${signed(saveBonus(sheet, a))}`} onClick={() => check(saveBonus(sheet, a), `${an[a].short} save`)}>Save {signed(saveBonus(sheet, a))}</button>
                 </div>
@@ -138,7 +142,7 @@ export function PhoneSheet({ sheet, name, portrait, set, roll, onHp, onFullSheet
               {Object.entries(SKILLS).map(([k, ab]) => {
                 const p = sheet.profs?.skills[k]
                 return (
-                  <li key={k}><button className="ps-row" aria-label={`${title(k)} ${signed(skillBonus(sheet, k))}${p === 'e' ? ', expertise' : p ? ', proficient' : ''}`} onClick={() => check(skillBonus(sheet, k), `${title(k)} check`)}>
+                  <li key={k}><button className="ps-row" aria-label={`${title(k)} ${signed(skillBonus(sheet, k))}${p === 'e' ? ', expertise' : p ? ', proficient' : ''}`} onClick={() => doRoll(skillRoll(sheet, k), `${title(k)} check`, true)}>
                     <span className={`ps-prof${p ? ' on' : ''}`} aria-label={p === 'e' ? 'expertise' : p ? 'proficient' : 'not proficient'}>{p === 'e' ? '◆' : p ? '●' : '○'}</span>
                     <span className="grow">{title(k)} <small className="muted">{an[ab as Ability].short}</small></span><b>{signed(skillBonus(sheet, k))}</b>
                   </button></li>
@@ -196,14 +200,7 @@ export function PhoneSheet({ sheet, name, portrait, set, roll, onHp, onFullSheet
                     <li key={i} className="ps-row static">
                       <span className="grow">{s.name}</span>
                       {lv > 0 && (s.always ? <small className="muted">always</small> : s.prepared ? <small className="ps-tag">prepared</small> : null)}
-                      {lv > 0 && set && ((slots[lv - 1]?.total ?? 0) > 0 || (pact && pact.level >= lv)) && ((() => {
-                        // a slot of the spell's level, else a Pact Magic slot (they are all of the pact's level)
-                        const own = slots[lv - 1] && slots[lv - 1].total - slots[lv - 1].used > 0
-                        const usePact = !own && !!pact && pact.level >= lv && pact.total - pact.used > 0
-                        return <button className="btn sm" disabled={!own && !usePact} aria-label={`Cast ${s.name}`}
-                          onClick={() => set(usePact ? { 'spellcasting.pact': { ...pact!, used: pact!.used + 1 } } : { 'spellcasting.slots': slots.map((x, k) => (k === lv - 1 ? { ...x, used: Math.min(x.total, x.used + 1) } : x)) })}>Cast</button>
-                      })()
-                      )}
+                      <CastButton sheet={sheet} spell={s} set={set} roll={(e, l) => doRoll(e, l)} />
                     </li>
                   ))}
                 </ul>

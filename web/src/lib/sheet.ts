@@ -89,6 +89,8 @@ export interface AttackData {
   toDamage?: number
   /** false when the character is not proficient with the weapon */
   prof?: boolean
+  /** the 2024 weapon mastery property the character uses with it ("Vex") */
+  mastery?: string
 }
 
 export interface ClassLevel { name: string; level: number; subclass?: string }
@@ -121,7 +123,11 @@ export interface CharacterPart {
   background?: string
   classes?: ClassLevel[]
   inspiration?: boolean
-  profs?: { saves: Ability[]; skills: Record<string, Proficiency>; tools?: string }
+  profs?: {
+    saves: Ability[]; skills: Record<string, Proficiency>; tools?: string
+    /** armor and weapon training ("Light and medium armor, shields"; "Simple and martial weapons") */
+    armor?: string; weapons?: string
+  }
   hitDice?: HitDice[]
   deathSaves?: { ok: number; fail: number }
   spellcasting?: {
@@ -150,7 +156,11 @@ export interface Sheet extends CharacterPart {
   type: string
   alignment: string
   abilities: Record<Ability, number>
-  ac: { value: number; note: string }
+  ac: {
+    value: number; note: string
+    /** a character's armor class is worked out from the armor and shield it has equipped (`acFromGear`) */
+    auto?: boolean
+  }
   hp: {
     max: number; formula: string
     /** characters keep their current and temporary hit points on the sheet */
@@ -234,19 +244,52 @@ export const SKILLS: Record<string, Ability> = {
   medicine: 'wis', nature: 'int', perception: 'wis', performance: 'cha', persuasion: 'cha', religion: 'int', 'sleight of hand': 'dex', stealth: 'dex', survival: 'wis',
 }
 
+/** The levels a character has in a class. */
+export const classLevel = (s: Sheet, name: string) => (s.classes ?? []).filter((c) => c.name.trim().toLowerCase() === name).reduce((n, c) => n + c.level, 0)
+const subclassOf = (s: Sheet, name: string) => (s.classes ?? []).find((c) => c.name.trim().toLowerCase() === name)?.subclass ?? ''
+/** Has the character a trait whose name fits? */
+export const hasTrait = (s: Sheet, re: RegExp) => (s.features?.traits ?? []).some((f) => re.test(f.name))
+
+/**
+ * What a character adds to an ability check it is not proficient in: half the proficiency bonus, rounded down, from a bard's
+ * Jack of All Trades (level 2), or rounded up for Strength, Dexterity and Constitution from a 2014 champion's Remarkable Athlete (level 7).
+ */
+export function untrainedBonus(s: Sheet, a: Ability): number {
+  if (!isCharacter(s)) return 0
+  const pb = proficiency(s)
+  const jack = classLevel(s, 'bard') >= 2 || hasTrait(s, /^Jack of All Trades\b/i) ? Math.floor(pb / 2) : 0
+  const athlete = s.ruleset === '5e' && ['str', 'dex', 'con'].includes(a) && classLevel(s, 'fighter') >= 7 && /champion/i.test(subclassOf(s, 'fighter')) ? Math.ceil(pb / 2) : 0
+  return Math.max(jack, athlete)
+}
+/** What a trait adds to some skills: a 2024 Thaumaturge cleric's or Magician druid's Wisdom (at least 1) to two Intelligence skills. */
+function skillExtra(s: Sheet, skill: string): number {
+  const wis = Math.max(1, abilityMod(s.abilities.wis))
+  if (['arcana', 'religion'].includes(skill) && hasTrait(s, /Divine Order: Thaumaturge/i)) return wis
+  if (['arcana', 'nature'].includes(skill) && hasTrait(s, /Primal Order: Magician/i)) return wis
+  return 0
+}
+
 export function skillBonus(s: Sheet, skill: string): number {
   const ability = SKILLS[skill] ?? 'int'
   if (!isCharacter(s)) return s.skills[skill] ?? abilityMod(s.abilities[ability])
   const p = s.profs?.skills[skill]
-  return abilityMod(s.abilities[ability]) + (p === 'e' ? 2 * proficiency(s) : p === 'p' ? proficiency(s) : 0)
+  return abilityMod(s.abilities[ability]) + (p === 'e' ? 2 * proficiency(s) : p === 'p' ? proficiency(s) : untrainedBonus(s, ability)) + skillExtra(s, skill)
 }
+/** A plain ability check: the modifier, and Jack of All Trades or Remarkable Athlete. */
+export const checkBonus = (s: Sheet, a: Ability) => abilityMod(s.abilities[a]) + untrainedBonus(s, a)
+/** A rogue's Reliable Talent (level 11): a d20 below 10 counts as 10 on a check with a skill the character is proficient in. */
+export const reliableTalent = (s: Sheet, skill: string) => isCharacter(s) && !!s.profs?.skills[skill] && (classLevel(s, 'rogue') >= 11 || hasTrait(s, /^Reliable Talent\b/i))
+/** The dice of a skill check: "1d20+7", or "1d20min10+7" with Reliable Talent. */
+export const skillRoll = (s: Sheet, skill: string) => { const n = skillBonus(s, skill); return `1d20${reliableTalent(s, skill) ? 'min10' : ''}${n >= 0 ? '+' : '-'}${Math.abs(n)}` }
 
 /** What the equipped items add, for one of their bonuses. */
 export const itemBonus = (s: Sheet, key: 'saveBonus' | 'spellBonus') => (s.inventory ?? []).filter((i) => i.equipped).reduce((n, i) => n + (i[key] ?? 0), 0)
-export const saveBonus = (s: Sheet, a: Ability) => isCharacter(s) ? abilityMod(s.abilities[a]) + (s.profs?.saves.includes(a) ? proficiency(s) : 0) + itemBonus(s, 'saveBonus') : s.saves[a] ?? abilityMod(s.abilities[a])
+/** A paladin's Aura of Protection (level 6): the Charisma modifier, at least 1, on every saving throw. */
+export const auraBonus = (s: Sheet) => (isCharacter(s) && classLevel(s, 'paladin') >= 6 ? Math.max(1, abilityMod(s.abilities.cha)) : 0)
+export const saveBonus = (s: Sheet, a: Ability) => isCharacter(s) ? abilityMod(s.abilities[a]) + (s.profs?.saves.includes(a) ? proficiency(s) : 0) + itemBonus(s, 'saveBonus') + auraBonus(s) : s.saves[a] ?? abilityMod(s.abilities[a])
 
-/** Armor class with what equipped items add (a +1 shield, a ring of protection); a creature's is as written. */
-export const armorClass = (s: Sheet) => s.ac.value + (isCharacter(s) ? (s.inventory ?? []).filter((i) => i.equipped).reduce((n, i) => n + (i.acBonus ?? 0), 0) : 0)
+/** Armor class with what equipped items add (a +1 shield, a ring of protection), from the armor worn when it follows the gear; a creature's is as written. */
+export const armorClass = (s: Sheet) => (s.ac.auto && isCharacter(s) ? acFromGear(s).value : s.ac.value) + (isCharacter(s) ? (s.inventory ?? []).filter((i) => i.equipped).reduce((n, i) => n + (i.acBonus ?? 0), 0) : 0)
 
 export const spellAbilityMod = (s: Sheet) => s.spellcasting?.ability ? abilityMod(s.abilities[s.spellcasting.ability]) : null
 export const spellDC = (s: Sheet) => { const m = spellAbilityMod(s); return m == null ? null : 8 + proficiency(s) + m + itemBonus(s, 'spellBonus') }
@@ -275,8 +318,89 @@ export const emptyCharacter = (ruleset: Sheet['ruleset'] = '5e'): Sheet => ({
   currency: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 }, inspiration: false,
 })
 
-/** Pathfinder 2e rolls initiative with Perception unless the sheet says otherwise. */
-export const initiativeBonus = (s: Sheet) => s.initiative ?? (s.ruleset === 'pf2e' && s.pf2e ? s.pf2e.perception : abilityMod(s.abilities.dex))
+/**
+ * Pathfinder 2e rolls initiative with Perception unless the sheet says otherwise. A 5e character's is a Dexterity check (with
+ * Jack of All Trades or Remarkable Athlete) and the Alert feat: +5 by the 2014 rules, the proficiency bonus by 2024's.
+ */
+export const initiativeBonus = (s: Sheet) => s.initiative ?? (s.ruleset === 'pf2e' && s.pf2e ? s.pf2e.perception
+  : isCharacter(s) ? checkBonus(s, 'dex') + (hasTrait(s, /^Alert\b/i) ? (s.ruleset === '5e-2024' ? proficiency(s) : 5) : 0)
+    : abilityMod(s.abilities.dex))
+
+/** The experience points each level starts at (the same in 2014 and 2024): index 0 is level 1. */
+export const XP_LEVELS = [0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000, 265000, 305000, 355000]
+/** The level a number of experience points reaches. */
+export const levelForXp = (xp: number) => Math.max(1, XP_LEVELS.filter((n) => xp >= n).length)
+
+// ---------- armor and speed ----------
+
+/** The armor of the rules by name, longest names first so "studded leather" is not read as leather. */
+export const ARMOR: { name: string; base: number; kind: 'light' | 'medium' | 'heavy' }[] = [
+  { name: 'studded leather', base: 12, kind: 'light' }, { name: 'half plate', base: 15, kind: 'medium' }, { name: 'chain shirt', base: 13, kind: 'medium' },
+  { name: 'chain mail', base: 16, kind: 'heavy' }, { name: 'scale mail', base: 14, kind: 'medium' }, { name: 'ring mail', base: 14, kind: 'heavy' },
+  { name: 'breastplate', base: 14, kind: 'medium' }, { name: 'padded', base: 11, kind: 'light' }, { name: 'leather', base: 11, kind: 'light' },
+  { name: 'hide', base: 12, kind: 'medium' }, { name: 'splint', base: 17, kind: 'heavy' }, { name: 'plate', base: 18, kind: 'heavy' },
+]
+/** The armor and shield a character has equipped, read from the names of the items. */
+export function wornArmor(s: Sheet): { armor: (typeof ARMOR)[number] | null; shield: boolean } {
+  const on = (s.inventory ?? []).filter((i) => i.equipped)
+  let armor: (typeof ARMOR)[number] | null = null
+  for (const i of on) {
+    const n = i.name.toLowerCase()
+    const a = ARMOR.find((x) => new RegExp(`\\b${x.name}\\b`).test(n) && !/\b(pouch|bag|case|gloves|boots|cap|hat|tools?|kit)\b/.test(n))
+    if (a && (!armor || a.base > armor.base)) armor = a
+  }
+  return { armor, shield: on.some((i) => /\bshield\b/i.test(i.name)) }
+}
+
+/**
+ * What a character's class adds to its walking speed: a monk's Unarmored Movement without armor or shield, a barbarian's
+ * Fast Movement (level 5) and a 2024 ranger's Roving (level 6) out of heavy armor. With why, for a title.
+ */
+export function speedBonus(s: Sheet): { walk: number; why: string[]; climbSwim: boolean } {
+  if (!isCharacter(s) || s.ruleset === 'pf2e') return { walk: 0, why: [], climbSwim: false }
+  const { armor, shield } = wornArmor(s)
+  const why: string[] = []
+  let walk = 0
+  const monk = classLevel(s, 'monk')
+  if (monk >= 2 && !armor && !shield) { const n = [2, 6, 10, 14, 18].filter((l) => monk >= l).length * 5 + 5; walk += n; why.push(`+${n} Unarmored Movement`) }
+  if (classLevel(s, 'barbarian') >= 5 && armor?.kind !== 'heavy') { walk += 10; why.push('+10 Fast Movement') }
+  const roving = s.ruleset === '5e-2024' && classLevel(s, 'ranger') >= 6 && armor?.kind !== 'heavy'
+  if (roving) { walk += 10; why.push('+10 Roving') }
+  return { walk, why, climbSwim: roving }
+}
+/**
+ * The armor class a character's equipped gear gives: the armor (light armor adds Dexterity, medium up to 2, heavy none), else the
+ * best unarmored one (a barbarian's or a monk's Unarmored Defense, a draconic sorcerer's 13 + Dexterity, or 10 + Dexterity), a shield's 2,
+ * and the Defense fighting style's 1 in armor. What magic items add (`acBonus`) is counted on top by `armorClass`.
+ */
+export function acFromGear(s: Sheet): { value: number; note: string } {
+  const m = (a: 'dex' | 'con' | 'wis') => abilityMod(s.abilities[a])
+  const { armor, shield } = wornArmor(s)
+  let value: number, note: string
+  if (armor) {
+    value = armor.base + (armor.kind === 'light' ? m('dex') : armor.kind === 'medium' ? Math.min(2, m('dex')) : 0)
+    note = `${armor.name}${/mail|plate|breastplate|splint|shirt/.test(armor.name) ? '' : ' armor'}`
+  } else {
+    const options: { value: number; note: string }[] = [{ value: 10 + m('dex'), note: 'no armor' }]
+    if (classLevel(s, 'barbarian') > 0) options.push({ value: 10 + m('dex') + m('con'), note: 'Unarmored Defense' })
+    if (classLevel(s, 'monk') > 0 && !shield) options.push({ value: 10 + m('dex') + m('wis'), note: 'Unarmored Defense' })
+    if (classLevel(s, 'sorcerer') > 0 && /draconic/i.test((s.classes ?? []).find((c) => /^sorcerer$/i.test(c.name.trim()))?.subclass ?? '')) options.push({ value: 13 + m('dex'), note: 'Draconic Resilience' })
+    ;({ value, note } = options.reduce((a, b) => (b.value > a.value ? b : a)))
+  }
+  if (shield) { value += 2; note += ' and shield' }
+  if (armor && hasTrait(s, /Fighting Style: Defense/i)) { value += 1; note += ', Defense' }
+  return { value, note }
+}
+
+/** The walking speed with what the class adds. */
+export const walkSpeed = (s: Sheet) => (s.speed.walk ?? 0) + speedBonus(s).walk
+/** Every speed of a character as text, with what the class adds ("40 ft., climb 40 ft., swim 40 ft."). */
+export function characterSpeedText(s: Sheet): string {
+  const b = speedBonus(s)
+  if (!b.walk) return speedText(s)
+  const walk = walkSpeed(s)
+  return speedText({ ...s, speed: { ...s.speed, walk, ...(b.climbSwim ? { climb: Math.max(s.speed.climb ?? 0, walk), swim: Math.max(s.speed.swim ?? 0, walk) } : {}) } })
+}
 
 /** The attack bonuses of a strike for the first, second and third attack in a turn. */
 export const multipleAttack = (bonus: number, agile = false) => [bonus, bonus - (agile ? 4 : 5), bonus - (agile ? 8 : 10)]

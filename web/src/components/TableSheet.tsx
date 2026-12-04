@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { Select } from './Select'
 import { useRules } from '../lib/pack'
-import { ABILITIES, FEATURE_GROUPS, PF_SKILLS, multipleAttack, pfLore, pfPerception, pfSave, pfSkill, pfStrike, SKILLS, abilityMod, armorClass, crText, initiativeBonus, isCharacter, passivePerception, rollsIn, saveBonus, sheetOf, signed, skillBonus, speedText, usesLeft, usesOf, type Sheet } from '../lib/sheet'
+import { ABILITIES, FEATURE_GROUPS, PF_SKILLS, multipleAttack, pfLore, pfPerception, pfSave, pfSkill, pfStrike, SKILLS, abilityMod, armorClass, crText, initiativeBonus, isCharacter, passivePerception, rollsIn, saveBonus, sheetOf, signed, skillBonus, skillRoll, speedText, usesLeft, usesOf, checkBonus, characterSpeedText, type Sheet } from '../lib/sheet'
 
 // The sheet of a creature as a table card: every number that can be rolled is a button.
 // Click rolls it, Shift-click with advantage, Ctrl-click with disadvantage. The roll goes to the table chat.
@@ -159,15 +159,15 @@ export function SheetCard({ sheet, roll, onPatch, attack }: { sheet: Sheet; roll
       <div className="tt-sheet-facts">
         <span><b>AC</b> {armorClass(sheet)}{sheet.ac.note ? ` (${sheet.ac.note})` : ''}</span>
         <span><b>HP</b> {isCharacter(sheet) ? `${sheet.hp.current ?? sheet.hp.max} / ${sheet.hp.max}` : `${sheet.hp.max}${sheet.hp.formula ? ` (${sheet.hp.formula})` : ''}`}</span>
-        <span><b>Speed</b> {speedText(sheet)}</span>
+        <span><b>Speed</b> {characterSpeedText(sheet)}</span>
         {sheet.cr != null && <span><b>CR</b> {crText(sheet.cr)}</span>}
         <button className="tt-roll" title="Roll initiative. Shift for advantage, Ctrl for disadvantage." onClick={(e) => check(e, initiativeBonus(sheet), 'Initiative')}>Initiative {signed(initiativeBonus(sheet))}</button>
         <span><b>Passive Perception</b> {passivePerception(sheet)}</span>
       </div>
       <div className="tt-abil" role="group" aria-label="Ability checks">
         {ABILITIES.map((a) => (
-          <button key={a} className="tt-roll tt-ab" title={`Roll ${an[a].short} check. Shift for advantage, Ctrl for disadvantage.`} onClick={(e) => check(e, abilityMod(sheet.abilities[a]), `${an[a].short} check`)}>
-            <b>{an[a].short}</b><span>{sheet.abilities[a]}</span><small>{signed(abilityMod(sheet.abilities[a]))}</small>
+          <button key={a} className="tt-roll tt-ab" title={`Roll ${an[a].short} check. Shift for advantage, Ctrl for disadvantage.`} onClick={(e) => check(e, checkBonus(sheet, a), `${an[a].short} check`)}>
+            <b>{an[a].short}</b><span>{sheet.abilities[a]}</span><small>{signed(checkBonus(sheet, a))}</small>
           </button>
         ))}
       </div>
@@ -176,7 +176,7 @@ export function SheetCard({ sheet, roll, onPatch, attack }: { sheet: Sheet; roll
       </div>
       {(isCharacter(sheet) || Object.keys(sheet.skills).length > 0) && (
         <div className="tt-chips" role="group" aria-label="Skills">
-          {(isCharacter(sheet) ? Object.keys(SKILLS).map((k): [string, number] => [k, skillBonus(sheet, k)]) : Object.entries(sheet.skills)).map(([k, v]) => <button key={k} className={`tt-roll${isCharacter(sheet) && !sheet.profs?.skills[k] ? '' : ' prof'}`} onClick={(e) => check(e, v, `${title(k)} check`)}>{title(k)} {signed(v)}</button>)}
+          {(isCharacter(sheet) ? Object.keys(SKILLS).map((k): [string, number] => [k, skillBonus(sheet, k)]) : Object.entries(sheet.skills)).map(([k, v]) => <button key={k} className={`tt-roll${isCharacter(sheet) && !sheet.profs?.skills[k] ? '' : ' prof'}`} onClick={(e) => (isCharacter(sheet) ? roll(`${skillRoll(sheet, k)}${mode(e)}`, `${title(k)} check`) : check(e, v, `${title(k)} check`))}>{title(k)} {signed(v)}</button>)}
         </div>
       )}
       {slots.some((sl) => sl.total > 0) && (

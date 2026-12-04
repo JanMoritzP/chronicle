@@ -16,7 +16,7 @@ const feature = z.object({
   name: text(200), text: text(8000), usage: usage.optional(), cost: optInt(1, 10), used: optInt(0, 999),
   attack: z.object({
     ability: z.enum(['str', 'dex', 'finesse', 'spell']), damage: text(40), note: text(200).optional(),
-    magic: optInt(-5, 10), toHit: optInt(-10, 10), toDamage: optInt(-10, 10), prof: z.boolean().optional(),
+    magic: optInt(-5, 10), toHit: optInt(-10, 10), toDamage: optInt(-10, 10), prof: z.boolean().optional(), mastery: text(20).optional(),
   }).optional(),
   actions: z.enum(['one', 'two', 'three', 'reaction', 'free']).optional(), bonus: int(-30, 60).optional(), damage: text(100).optional(), agile: z.boolean().optional(),
 })
@@ -33,7 +33,7 @@ const character = {
   background: text(80).optional(),
   classes: z.array(z.object({ name: text(60), level: int(0, 20), subclass: text(60).optional() })).max(6).optional(),
   inspiration: z.boolean().optional(),
-  profs: z.object({ saves: z.array(abilityKey).max(6), skills: z.record(text(40), z.enum(['p', 'e'])).refine((r) => Object.keys(r).length <= 30), tools: text(300).optional() }).optional(),
+  profs: z.object({ saves: z.array(abilityKey).max(6), skills: z.record(text(40), z.enum(['p', 'e'])).refine((r) => Object.keys(r).length <= 30), tools: text(300).optional(), armor: text(200).optional(), weapons: text(300).optional() }).optional(),
   hitDice: z.array(z.object({ sides: int(2, 100), total: count(40), used: count(40) })).max(6).optional(),
   deathSaves: z.object({ ok: int(0, 3), fail: int(0, 3) }).optional(),
   spellcasting: z.object({
@@ -80,7 +80,7 @@ export const sheetSchema = z.object({
   type: text(80),
   alignment: text(80),
   abilities: z.object({ str: score, dex: score, con: score, int: score, wis: score, cha: score }),
-  ac: z.object({ value: int(0, 99), note: text(200) }),
+  ac: z.object({ value: int(0, 99), note: text(200), auto: z.boolean().optional() }),
   hp: z.object({ max: int(0, 100000), formula: text(100), current: int(-9999, 100000).optional(), temp: int(0, 100000).optional(), perLevel: optInt(0, 20) }),
   speed: z.object({ walk: optInt(0, 1000), burrow: optInt(0, 1000), climb: optInt(0, 1000), crawl: optInt(0, 1000), fly: optInt(0, 1000), swim: optInt(0, 1000), hover: z.boolean().optional() }),
   saves: z.object({ str: bonus.optional(), dex: bonus.optional(), con: bonus.optional(), int: bonus.optional(), wis: bonus.optional(), cha: bonus.optional() }),

@@ -23,7 +23,7 @@ import { revalidateCollab } from './collab.js'
 const plays = (ws: string, userId: string, wr: WorldRole) => wr === 'viewer' && playsInWorld(W(ws), userId)
 import { advance, delay as delayTurn, marker as lairMarker, emptyCombat, end as endCombat, spoilsOf, start as startCombat, visible as visibleCombat, withList, type Combat, type Spoils } from './combat.js'
 import { cryptoRng, parseRoll } from './dice.js'
-import { DAMAGE_TYPES_PF2E, firstAttack, leftReach, adjustDamage, concentrationDc, deathSave, longRest, modOf, saveBonusOf, shortRest, type Effect } from './rules5e.js'
+import { DAMAGE_TYPES_PF2E, firstAttack, leftReach, adjustDamage, concentrationDc, deathSave, exhaustionAfterRest, exhaustionOf, exhaustionRoll, longRest, modOf, saveBonusOf, shortRest, type Effect } from './rules5e.js'
 import { parseSheet, type Sheet } from './sheet.js'
 import { cardsText, discardFromHand, drawCards, entriesText, freshDeck, handOf, parseCards, parseEntries, pick, toDiscard, toHand, type DeckState } from './tables.js'
 import { activePack } from './routes/packs.js'
@@ -676,8 +676,9 @@ function applyStat(ws: string, userId: string, before: TokenRow, stat: Record<st
     if (hpNow === 0 && wasHp > 0) { conditions = conditions.filter((x) => x !== 'Concentrating'); notes.push('loses concentration') }
     else if (hpNow > 0) {
       const dc = concentrationDc(dmg)
-      const bonus = pg ? pg.sheet.saves.con ?? modOf(pg.sheet.abilities.con) : 0
-      const parsed = parseChat(`/r 1d20${bonus < 0 ? '-' : '+'}${Math.abs(bonus)}${modsOf(effectsOf(before.data)).save} Concentration save dc ${dc}`, undefined, worldSystem(ws))
+      const bonus = pg ? saveBonusOf(pg.sheet, 'con') : 0
+      const ex = exhaustionRoll(exhaustionOf(conditions), worldSystem(ws))
+      const parsed = parseChat(`/r 1d20${bonus < 0 ? '-' : '+'}${Math.abs(bonus)}${modsOf(effectsOf(before.data)).save}${ex.minus ? `-${ex.minus}` : ''}${ex.disadvantage ? ' dis' : ''} Concentration save dc ${dc}`, undefined, worldSystem(ws))
       if (!('error' in parsed)) {
         rolls.push(...parsed.parts)
         const roll = parsed.parts[0]
@@ -1027,7 +1028,10 @@ async function handle(c: Conn, m: ClientMessage) {
         if (m.attack) {
           const tm = modsOf(effectsOf(target.data))
           const ac = typeof target.data.ac === 'number' ? target.data.ac + tm.ac : undefined
-          const line = `/r 1d20${bonusText(m.attack.bonus)}${modsOf(effectsOf(from.data)).attack}${m.attack.mode ? ' ' + m.attack.mode : ''} ${m.label}, attack on ${target.name}${ac != null ? ` dc ${ac}` : ''}`
+          // exhaustion: 2 less a level (2024), or disadvantage from level 3 (2014), which cancels advantage
+          const ex = exhaustionRoll(exhaustionOf(from.data.conditions), system)
+          const mode = ex.disadvantage ? (m.attack.mode === 'adv' ? undefined : 'dis') : m.attack.mode
+          const line = `/r 1d20${bonusText(m.attack.bonus)}${modsOf(effectsOf(from.data)).attack}${ex.minus ? `-${ex.minus}` : ''}${mode ? ' ' + mode : ''} ${m.label}, attack on ${target.name}${ac != null ? ` dc ${ac}` : ''}`
           const parsed = parseChat(line, undefined, system)
           if ('error' in parsed || parsed.parts[0].t !== 'roll') continue
           const roll = parsed.parts[0].roll
@@ -1038,7 +1042,8 @@ async function handle(c: Conn, m: ClientMessage) {
           else verdict = `${crit ? 'critically hits' : 'hits'} ${target.name}`
         }
         if (m.save) {
-          const line = `/r 1d20${bonusText(saveBonusOf(tsheet, m.save.ability))}${modsOf(effectsOf(target.data)).save} ${target.name}, ${m.save.ability.toUpperCase()} save dc ${m.save.dc}`
+          const ex = exhaustionRoll(exhaustionOf(target.data.conditions), system)
+          const line = `/r 1d20${bonusText(saveBonusOf(tsheet, m.save.ability))}${modsOf(effectsOf(target.data)).save}${ex.minus ? `-${ex.minus}` : ''}${ex.disadvantage ? ' dis' : ''} ${target.name}, ${m.save.ability.toUpperCase()} save dc ${m.save.dc}`
           const parsed = parseChat(line, undefined, system)
           if ('error' in parsed || parsed.parts[0].t !== 'roll') continue
           const roll = parsed.parts[0].roll
@@ -1120,10 +1125,9 @@ async function handle(c: Conn, m: ClientMessage) {
       if (data.hp) data.hp = { ...data.hp, value: out.sheet.hp.current ?? out.sheet.hp.max, ...(m.kind === 'long' ? { temp: 0 } : {}) }
       // a long rest wakes the sleeper and takes away one level of exhaustion ("Exhaustion 3" becomes "Exhaustion 2")
       if (m.kind === 'long' && Array.isArray(data.conditions)) data.conditions = data.conditions.filter((x: string) => x !== 'Unconscious').flatMap((x: string) => {
-        const ex = /^Exhaustion(?:\s+(\d+))?$/.exec(x)
-        if (!ex) return [x]
-        const lvl = Number(ex[1] ?? 1) - 1
-        return lvl <= 0 ? [] : [lvl === 1 ? 'Exhaustion' : `Exhaustion ${lvl}`]
+        if (!/^Exhaustion(?:\s+\d+)?$/.test(x)) return [x]
+        const after = exhaustionAfterRest(exhaustionOf([x]))
+        return after ? [after] : []
       })
       db.prepare('UPDATE tokens SET data = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(data), now(), m.id)
       postChat(ws, c.user.id, before.name, 'emote', [], [{ t: 'text', text: out.lines.join(', ') }])

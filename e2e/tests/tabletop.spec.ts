@@ -133,6 +133,19 @@ test("hit points, damage, healing and conditions on a token", { tag: '@feature:t
   await expect(prone).toHaveAttribute('aria-pressed', 'false')
 })
 
+test('exhaustion has levels on a token', { tag: '@feature:table.exhaustion' }, async ({ app }) => {
+  await openTable(app)
+  await makeScene(app, 'Wastes')
+  await makeToken(app, 'Wanderer')
+  const chips = app.getByRole('group', { name: 'Conditions' })
+  if (!(await chips.getByRole('button', { name: /^Exhaustion/ }).count())) await chips.getByRole('button', { name: /Add a condition or effect|Conditions and effects/ }).click()
+  await chips.getByRole('button', { name: /^Exhaustion/ }).click()
+  await expect(chips.getByRole('button', { name: 'Exhaustion 1' })).toHaveAttribute('aria-pressed', 'true')
+  await chips.getByRole('button', { name: 'Exhaustion 1' }).click()
+  const two = chips.getByRole('button', { name: 'Exhaustion 2' })
+  await expect(two).toHaveAttribute('title', /Level 2: disadvantage on ability checks, speed halved/)
+})
+
 test('the GM turns on fog and darkness for a scene and the choice is kept', { tag: '@feature:table.fog' }, async ({ app }) => {
   await openTable(app)
   await makeScene(app, 'Catacombs')

@@ -145,5 +145,54 @@ const pc = buildCharacter(pick)
 check('chosen spells replace the suggestions, prepared where the class prepares', (pc.spellList ?? []).length === 2 && pc.spellList!.find((s) => s.name === 'Bless')?.prepared === true && pc.spellList!.find((s) => s.name === 'Guidance')?.key === 'srd:guidance' && pc.spells === '')
 check('a domain chosen at level 1 is on the sheet', pc.classes?.[0]?.subclass === 'Life Domain')
 check('without chosen spells the suggestions stay', (buildCharacter({ ...pick, spells: undefined }).spellList ?? []).some((s) => s.name === 'Sacred Flame'))
+
+// ---- 2024 kits, training, orders, Magic Initiate, the 2014 ranger, higher levels ----
+{
+  const { kitsOf, MI_SPELLS, targetLevel, asiFor } = await import('../web/src/lib/builder')
+  const m24 = (over: Partial<Choices>): Choices => ({ ...modern, ...over })
+  const f24 = buildCharacter(m24({ classId: 'fighter', skills: ['athletics', 'perception'] }))
+  check('a 2024 fighter starts with the 2024 kit', f24.inventory!.some((i) => i.name === 'Flail') && f24.currency!.gp === 50 + 4 && kitsOf(fighter, '5e-2024')[0].gold === 4)
+  check('and masters three of its weapons', f24.features.actions.filter((a) => a.attack?.mastery).map((a) => `${a.name}:${a.attack!.mastery}`).join(' ') === 'Greatsword:Graze Flail:Sap Javelin:Slow', f24.features.actions.map((a) => a.attack?.mastery).join(' '))
+  check('a Weapon Mastery trait says which', f24.features.traits.some((t) => t.name === 'Weapon Mastery' && /Graze with the greatsword/.test(t.text)))
+  check('armor class follows the armor: chain mail and Defense', f24.ac.auto === true && f24.ac.value === 17 && f24.ac.note === 'chain mail, Defense', JSON.stringify(f24.ac))
+  check('armor and weapon training are on the sheet', f24.profs!.armor === 'light armor, medium armor, heavy armor, shields' && f24.profs!.weapons === 'simple weapons, martial weapons')
+  const old = buildCharacter({ ...base, classId: 'fighter', skills: ['athletics', 'perception'] })
+  check('a 2014 fighter keeps the 2014 kit and no masteries', old.inventory!.some((i) => i.name === 'Longsword') && !old.features.actions.some((a) => a.attack?.mastery) && old.ac.value === 19)
+  check('Alert is no longer a fixed initiative', buildCharacter(m24({ classId: 'fighter', backgroundId: 'guard', skills: ['acrobatics', 'history'] })).initiative === undefined)
+
+  const cl = m24({ classId: 'cleric', skills: ['insight', 'medicine'] })
+  check('a 2024 cleric chooses a divine order, Protector unless they choose', levelOnePicks(cl).some((p) => p.id === 'divineOrder' && p.default === 'Protector'))
+  const prot = buildCharacter(cl)
+  check('a Protector trains in heavy armor and martial weapons', /heavy armor/.test(prot.profs!.armor!) && /martial weapons/.test(prot.profs!.weapons!) && prot.features.traits.some((t) => t.name === 'Divine Order: Protector'))
+  check('a Thaumaturge chooses one more cantrip', spellPicks({ ...cl, options: { divineOrder: 'Thaumaturge' } })!.cantrips === spellPicks(cl)!.cantrips + 1)
+
+  const acolyte = m24({ classId: 'fighter', backgroundId: 'acolyte', skills: ['athletics', 'perception'] })
+  const miPicks = levelOnePicks(acolyte).filter((p) => p.id.startsWith('mi0'))
+  check('Magic Initiate asks for an ability, two cantrips and a spell, with defaults', miPicks.map((p) => p.id).join(' ') === 'mi0Ability mi0Cantrip1 mi0Cantrip2 mi0Spell' && miPicks.every((p) => p.default))
+  const ac = buildCharacter({ ...acolyte, options: { mi0Cantrip1: 'Light', mi0Cantrip2: 'Thaumaturgy', mi0Spell: 'Bless' } })
+  check('its spells are on the sheet, always prepared and apart from a class', ['Light', 'Thaumaturgy', 'Bless'].every((n) => ac.spellList!.some((s) => s.name === n && s.always && s.class === 'Magic Initiate (Cleric)')))
+  check('and a fighter casts them with Wisdom', ac.spellcasting!.ability === 'wis' && ac.features.traits.some((t) => /Bless is always prepared/.test(t.text)))
+  check('the same cantrip twice is a problem', problems({ ...acolyte, options: { mi0Cantrip1: 'Light', mi0Cantrip2: 'Light' } }).some((p) => /two different/.test(p)))
+  check('a human whose Versatile feat is Magic Initiate chooses the class', levelOnePicks(m24({ classId: 'fighter', speciesId: 'human', backgroundId: 'soldier', options: { originFeat: 'Magic Initiate' } })).some((p) => p.id === 'mi1Class'))
+  check('the lists are the SRD\'s', MI_SPELLS.Wizard.cantrips.includes('Fire Bolt') && MI_SPELLS.Cleric.spells.includes('Guiding Bolt'))
+
+  const ranger: Choices = { ...base, classId: 'ranger', skills: ['nature', 'stealth', 'survival'] }
+  check('a 2014 ranger chooses a favored enemy and terrain', problems(ranger).some((p) => /favored enemy/.test(p)) && problems(ranger).some((p) => /favored terrain/.test(p)))
+  const rs = buildCharacter({ ...ranger, options: { favoredEnemy: 'Undead', terrain: 'Forest' } })
+  check('and they name the features', rs.features.traits.some((t) => t.name === 'Favored Enemy: Undead') && rs.features.traits.some((t) => t.name === 'Natural Explorer: Forest'))
+
+  // higher levels
+  check('the level is 1 to 20', targetLevel({}) === 1 && targetLevel({ level: 25 }) === 20 && targetLevel({ level: 0 }) === 1)
+  check('ability score improvements go to the main score, then Constitution', JSON.stringify(asiFor({ str: 16, dex: 10, con: 14, int: 8, wis: 10, cha: 10 }, fighter)) === JSON.stringify({ str: 2 }) && JSON.stringify(asiFor({ str: 19, dex: 20, con: 14, int: 8, wis: 10, cha: 10 }, fighter)) === JSON.stringify({ str: 1, con: 1 }))
+  const lv5 = buildCharacter({ ...base, classId: 'fighter', skills: ['athletics', 'perception'], level: 5, options: { subclass: 'Champion' } }, undefined, (l, sub) => (l === 5 ? [{ name: 'Extra Attack', text: 'Attack twice.' }] : l === 3 && sub ? [{ name: 'Improved Critical', text: 'Crit on 19.' }] : []))
+  check('a level 5 fighter is built by levelling up', characterLevel(lv5) === 5 && lv5.classes![0].subclass === 'Champion' && lv5.hitDice![0].total === 5, JSON.stringify(lv5.classes))
+  const conMod = Math.floor((finalScores({ ...base, classId: 'fighter', skills: [] }).con - 10) / 2)
+  check('with average hit points and the dwarf\'s extra ones', lv5.hp.max === 10 + conMod + 1 + 4 * (6 + conMod + 1) && lv5.hp.current === lv5.hp.max, `${lv5.hp.max}`)
+  check('the level 4 improvement on Strength', lv5.abilities.str === finalScores({ ...base, classId: 'fighter', skills: [] }).str + 2)
+  check('the features found for each level', lv5.features.traits.some((t) => t.name === 'Extra Attack') && lv5.features.traits.some((t) => t.name === 'Improved Critical'))
+  check('and the attack at the new proficiency bonus', proficiency(lv5) === 3 && /^Weapon attack: \+\d+ to hit/.test(lv5.features.actions[0].text) && lv5.features.actions[0].text !== old.features.actions[0].text)
+  check('a subclass after level 1 is asked for only when the level reaches it', !levelOnePicks({ ...base, classId: 'fighter' }).some((p) => p.id === 'subclass') && levelOnePicks({ ...base, classId: 'fighter', level: 3 }).some((p) => p.id === 'subclass'))
+}
+
 if (failed) { console.log(`${failed} failed`); process.exit(1) }
 console.log('all passed')

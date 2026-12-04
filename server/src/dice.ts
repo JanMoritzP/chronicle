@@ -1,9 +1,9 @@
 import { randomInt } from 'node:crypto'
 
-// Dice notation: 2d20kh1+5, 4d6dl1, 1d8!, d%, 3, plus "adv" or "dis" after the expression.
+// Dice notation: 2d20kh1+5, 4d6dl1, 1d8!, 1d20min10 (a die below 10 counts as 10), d%, 3, plus "adv" or "dis" after the expression.
 // A roll is described term by term so the chat can show how the total came about. The random source is injectable for tests.
 
-export interface Die { v: number; /** kept out of the total (dropped by kh/kl/dh/dl) */ dropped?: boolean; /** came from an explosion */ extra?: boolean }
+export interface Die { v: number; /** kept out of the total (dropped by kh/kl/dh/dl) */ dropped?: boolean; /** came from an explosion */ extra?: boolean; /** what it came up as before a minimum raised it */ raw?: number }
 export type Term =
   | { kind: 'num'; sign: 1 | -1; value: number }
   | { kind: 'dice'; sign: 1 | -1; count: number; sides: number; dice: Die[]; subtotal: number; text: string }
@@ -21,7 +21,7 @@ export type Rng = (sides: number) => number
 export const cryptoRng: Rng = (sides) => randomInt(1, sides + 1)
 
 const MAX_COUNT = 100, MAX_SIDES = 1000, MAX_DICE = 500, MAX_EXPLODE = 100
-const TERM = /^\s*([+-])?\s*(?:(\d{1,3})?d(\d{1,4}|%)((?:kh\d*|kl\d*|dh\d*|dl\d*|!)*)|(\d{1,6}))/i
+const TERM = /^\s*([+-])?\s*(?:(\d{1,3})?d(\d{1,4}|%)((?:kh\d*|kl\d*|dh\d*|dl\d*|min\d{1,4}|!)*)|(\d{1,6}))/i
 
 /** Reads the leading roll from some text. Anything after it is the label ("1d20+5 stealth" has the label "stealth"). Null when the text does not start with a roll. */
 export function parseRoll(input: string, rng: Rng = cryptoRng): Roll | null {
@@ -61,11 +61,12 @@ export function parseRoll(input: string, rng: Rng = cryptoRng): Roll | null {
     if (idx >= 0) {
       const old = terms[idx] as Extract<Term, { kind: 'dice' }>
       total -= old.sign * old.subtotal
-      // the die already rolled stays; one more joins it
-      const t = rollDice(1, 20, '', old.sign, rng)
+      // the die already rolled stays; one more joins it (with the same minimum, Reliable Talent)
+      const min = /min\d+/.exec(old.text)?.[0] ?? ''
+      const t = rollDice(1, 20, min, old.sign, rng)
       t.dice.unshift(old.dice[0])
       t.count = 2
-      t.text = `2d20${flag[1].toLowerCase() === 'adv' ? 'kh1' : 'kl1'}`
+      t.text = `2d20${flag[1].toLowerCase() === 'adv' ? 'kh1' : 'kl1'}${min}`
       const live = t.dice.slice().sort((a, b) => a.v - b.v)
       ;(flag[1].toLowerCase() === 'adv' ? live[0] : live[1]).dropped = true
       t.subtotal = t.dice.filter((d) => !d.dropped).reduce((n, d) => n + d.v, 0)
@@ -88,6 +89,9 @@ function rollDice(count: number, sides: number, mods: string, sign: 1 | -1, rng:
     let n = 0
     while (explode && v === sides && sides > 1 && n++ < MAX_EXPLODE) { v = rng(sides); dice.push({ v, extra: true }) }
   }
+  // a minimum: a die below it counts as it (a rogue's Reliable Talent treats a d20 of 9 or lower as 10)
+  const min = /min(\d+)/.exec(mods)
+  if (min) for (const d of dice) if (d.v < Number(min[1])) { d.raw = d.v; d.v = Number(min[1]) }
   // keep and drop act on the dice that were rolled, lowest or highest first
   for (const [, kind, num] of mods.matchAll(/(kh|kl|dh|dl)(\d*)/g)) {
     const n = num ? Number(num) : 1
@@ -103,7 +107,7 @@ function rollDice(count: number, sides: number, mods: string, sign: 1 | -1, rng:
 export function describe(r: Roll): string {
   const parts = r.terms.map((t, i) => {
     const s = t.sign === -1 ? '- ' : i ? '+ ' : ''
-    return t.kind === 'num' ? `${s}${t.value}` : `${s}[${t.dice.map((d) => (d.dropped ? `~${d.v}~` : String(d.v))).join(', ')}]`
+    return t.kind === 'num' ? `${s}${t.value}` : `${s}[${t.dice.map((d) => (d.dropped ? `~${d.v}~` : d.raw != null ? `${d.raw}→${d.v}` : String(d.v))).join(', ')}]`
   })
   return `${r.expr} = ${parts.join(' ')} = ${r.total}`
 }

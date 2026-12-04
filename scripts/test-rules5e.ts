@@ -65,5 +65,17 @@ const fa = firstAttack(orc)!
 check('the first melee attack of a creature is read from its text', fa.label === 'Greataxe' && fa.bonus === 5 && fa.damage[0].expr === '1d12+3' && fa.damage[0].type === 'slashing')
 check('with no melee attack the first of any kind, and none when there is none', firstAttack({ features: { ...orc.features, actions: [orc.features.actions[0]] } } as unknown as Sheet)!.label === 'Javelin' && firstAttack({ features: { ...orc.features, actions: [{ name: 'Roar', text: 'It roars.' }] } } as unknown as Sheet) === null)
 
+
+{
+  const { exhaustionOf, exhaustionRoll, exhaustionAfterRest } = await import('../server/src/rules5e')
+  check('exhaustion levels are read from the conditions', exhaustionOf(['Prone', 'Exhaustion 3']) === 3 && exhaustionOf(['Exhaustion']) === 1 && exhaustionOf(['Prone']) === 0 && exhaustionOf(undefined) === 0)
+  check('2024 exhaustion takes 2 a level off d20 rolls', exhaustionRoll(3, '5e-2024').minus === 6 && !exhaustionRoll(3, '5e-2024').disadvantage)
+  check('2014 exhaustion gives disadvantage on attacks and saves from level 3', !exhaustionRoll(2, '5e').disadvantage && exhaustionRoll(3, '5e').disadvantage && exhaustionRoll(3, '5e').minus === 0)
+  check('Pathfinder is left alone', exhaustionRoll(3, 'pf2e').minus === 0)
+  check('a long rest takes a level away', exhaustionAfterRest(3) === 'Exhaustion 2' && exhaustionAfterRest(1) === null)
+  const pal = { kind: 'character', ruleset: '5e', abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 16 }, saves: {}, classes: [{ name: 'Paladin', level: 6 }], profs: { saves: [], skills: {} } } as unknown as Sheet
+  check('the table counts a paladin\'s Aura of Protection in saves', saveBonusOf(pal, 'dex') === 3)
+}
+
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

@@ -2108,3 +2108,7 @@ table.perms.sees .perms-folder { font-weight: 600; }
 table.perms.sees .perms-what { white-space: nowrap; }
 table.perms.sees .perms-lock { margin-left: 6px; vertical-align: -1px; color: var(--muted); }
 .cs-uses { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; vertical-align: middle; }
+.cs-speeds { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.cs-xp-ready { background: var(--accent-soft, var(--bg-hover)); color: var(--accent); font-weight: 600; }
+.cb-level { align-items: center; gap: 12px; margin-top: 12px; }
+.cb-level .input { width: 72px; }

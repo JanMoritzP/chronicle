@@ -178,7 +178,7 @@ check('a subclass below its level is still refused', (levelUp(ch({ classes: [{ n
 // multiclassing
 const mc = levelUp(ch({ classes: [{ name: 'Fighter', level: 5, subclass: 'Champion' }], abilities: { str: 16, dex: 10, con: 14, int: 10, wis: 10, cha: 10 } }) as any, 'Wizard') as any
 check('multiclassing without the scores is warned about, not refused', mc.warnings.join() === 'Multiclassing into Wizard needs Intelligence 13.' && mc.patch.classes.length === 2)
-check('and says what the new class gives as a second class', has(mc.lines, 'Proficiencies from Wizard as a second class: none'))
+check('and says what the new class gives as a second class', has(mc.lines, 'Wizard as a second class brings no armor, weapon or skill training'))
 check('a monk needs both Dexterity and Wisdom, a fighter either', multiclassNeed('Monk', { str: 10, dex: 13, con: 10, int: 10, wis: 12, cha: 10 }) === 'Dexterity 13 and Wisdom 13' && multiclassNeed('Fighter', { str: 10, dex: 13, con: 10, int: 10, wis: 10, cha: 10 }) === null)
 const mcOk = levelUp(ch({ classes: [{ name: 'Fighter', level: 5 }], abilities: { str: 16, dex: 10, con: 14, int: 13, wis: 10, cha: 10 } }) as any, 'Wizard') as any
 check('with the scores there is no warning', mcOk.warnings.length === 0)
@@ -215,6 +215,24 @@ const kept = [{ name: 'Rage (level 1)', text: 'From the class page.', used: 1, u
 const grown = withResources(kept, [{ name: 'Barbarian', level: 3 }], { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, '5e')
 check('a feature the sheet has keeps its text and spent uses, and gets the new count', grown.length === 1 && grown[0].text === 'From the class page.' && grown[0].used === 1 && (grown[0].usage as any).times === 3)
 check('nothing changes when the counts are right', withResources(grown, [{ name: 'Barbarian', level: 3 }], { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, '5e') === grown)
+
+
+{
+  // training and saving throws
+  const fighter24 = { ...ch({ classes: [{ name: 'Fighter', level: 3 }], profs: { saves: ['str', 'con'], skills: {}, armor: 'light armor, medium armor, heavy armor, shields', weapons: 'simple weapons, martial weapons' } }), ruleset: '5e-2024', abilities: { str: 14, dex: 10, con: 14, int: 10, wis: 10, cha: 13 } } as any
+  const mc = levelUp(fighter24, 'Warlock') as any
+  check('2024 multiclassing says what the class gives as a second class', has(mc.lines, 'Training from Warlock as a second class: light armor'), mc.lines.join(' | '))
+  check('and the training joins the sheet once', mc.patch['profs.armor'] === 'light armor, medium armor, heavy armor, shields')
+  const wiz = { ...ch({ classes: [{ name: 'Wizard', level: 2 }], profs: { saves: ['int', 'wis'], skills: {} } }), abilities: { str: 14, dex: 10, con: 14, int: 13, wis: 10, cha: 10 } } as any
+  const into = levelUp(wiz, 'Fighter') as any
+  check('a wizard taking fighter gets armor and weapons', into.patch['profs.armor'] === 'light armor, medium armor, shields' && into.patch['profs.weapons'] === 'simple weapons, martial weapons', JSON.stringify([into.patch['profs.armor'], into.patch['profs.weapons']]))
+  const first = levelUp(ch({ classes: [] }), 'Rogue') as any
+  check('a first class gives its whole training', first.patch['profs.armor'] === 'light armor' && /hand crossbows/.test(first.patch['profs.weapons']))
+  const monk = levelUp(ch({ classes: [{ name: 'Monk', level: 13 }], profs: { saves: ['str', 'dex'], skills: {} } }), 'Monk') as any
+  check('a monk at 14 is proficient in every save', (monk.patch['profs.saves'] as string[]).length === 6 && has(monk.lines, 'every saving throw'))
+  const rogue = levelUp({ ...ch({ classes: [{ name: 'Rogue', level: 14 }], profs: { saves: ['dex', 'int'], skills: {} } }), ruleset: '5e-2024' } as any, 'Rogue') as any
+  check('a 2024 rogue at 15 gains Wisdom and Charisma saves', JSON.stringify(rogue.patch['profs.saves']) === JSON.stringify(['dex', 'int', 'wis', 'cha']))
+}
 
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

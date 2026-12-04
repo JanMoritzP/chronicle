@@ -15,7 +15,7 @@ export function rollLocal(input: string, label = '', rng: (sides: number) => num
   if (!m) return null
   const mode = m[2]?.toLowerCase() as 'adv' | 'dis' | undefined
   const body = m[1].replace(/\s+/g, '')
-  if (!/^[+-]?(\d*d\d+|\d+)([+-](\d*d\d+|\d+))*$/i.test(body)) return null
+  if (!/^[+-]?(\d*d\d+(?:min\d+)?|\d+)([+-](\d*d\d+(?:min\d+)?|\d+))*$/i.test(body)) return null
   let total = 0
   const dice: number[] = []
   let dropped: number | undefined
@@ -23,7 +23,7 @@ export function rollLocal(input: string, label = '', rng: (sides: number) => num
   for (const t of body.match(/[+-]?[^+-]+/g) ?? []) {
     const sign = t.startsWith('-') ? -1 : 1
     const term = t.replace(/^[+-]/, '')
-    const d = /^(\d*)d(\d+)$/i.exec(term)
+    const d = /^(\d*)d(\d+)(?:min(\d+))?$/i.exec(term)
     if (!d) { total += sign * Number(term); continue }
     const count = Math.min(100, Number(d[1] || 1)), sides = Math.min(1000, Number(d[2]))
     if (!sides) return null
@@ -37,6 +37,8 @@ export function rollLocal(input: string, label = '', rng: (sides: number) => num
         v = keep
       }
       if (sides === 20 && count === 1 && crit === null) crit = v === 20 ? 'hit' : v === 1 ? 'miss' : null
+      // a minimum (Reliable Talent: a d20 below 10 counts as 10)
+      if (d[3] && v < Number(d[3])) v = Number(d[3])
       dice.push(v)
       total += sign * v
     }
