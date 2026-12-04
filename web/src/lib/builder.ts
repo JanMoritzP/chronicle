@@ -1,7 +1,7 @@
 import { ABILITIES, abilityMod, emptyCharacter, patchSheetLocal, type Ability, type AttackData, type Feature, type InventoryItem, type Proficiency, type Sheet, type SpellEntry } from './sheet'
 import { spellRules, spellsFromText } from './spells'
-import { CLASS_TRAINING, givesAsi, joinTraining, levelUp, pactSlots, slotsFor, SUBCLASSES, subclassLevel, withResources } from './levelup'
-import { acFromGear, attackText, martialArtsDie, MASTERY_TEXT, WEAPON_MASTERY } from './derived'
+import { CLASS_TRAINING, expertiseAt, givesAsi, joinTraining, levelUp, pactSlots, slotsFor, SUBCLASSES, subclassLevel, withResources } from './levelup'
+import { acFromGear, attackText, MASTERY_TEXT, monkDamage, WEAPON_MASTERY } from './derived'
 
 // Making a new 5e character step by step: class, species, background, ability scores, skills, equipment. The rules are the
 // System Reference Document's (5.1 for the 2014 rules, 5.2 for 2024), kept short: names, numbers and one line per feature,
@@ -319,6 +319,45 @@ export const ORIGIN_FEATS: Record<string, string> = {
 }
 const featName = (f: string) => f.replace(/\s*\(.*\)$/, '').trim()
 
+/** What an ability score improvement level gives when it is not a feat: the class's main scores go up (see asiFor). */
+export const SCORES_PICK = 'Ability scores'
+/** Feats the builder offers in place of an ability score improvement, one line each; another can be typed. */
+export const GENERAL_FEATS: Record<Ruleset, Record<string, string>> = {
+  '5e': {
+    Alert: '+5 to initiative (already added), you cannot be surprised while conscious, and hidden attackers gain no advantage against you.',
+    Grappler: 'Advantage on attack rolls against a creature you are grappling; you can try to pin it.',
+    Lucky: 'Three luck points per long rest: roll another d20 for an attack, check or save, or for an attack against you.',
+    Resilient: 'One ability score rises by 1 and you gain proficiency in its saving throws.',
+    Sentinel: 'Creatures you hit with opportunity attacks stop moving; Disengage does not stop your opportunity attacks.',
+    Tough: 'Your hit point maximum rises by 2 for every level (already added).',
+    'War Caster': 'Advantage on Constitution saves to keep concentration, and a spell as an opportunity attack.',
+  },
+  '5e-2024': {
+    Grappler: 'Strength or Dexterity rises by 1; a hit with an unarmed strike can also grapple, with advantage against the creature you grapple.',
+    ...ORIGIN_FEATS,
+  },
+}
+/** The Epic Boons of the System Reference Document 5.2, for a 2024 character's level 19. */
+export const EPIC_BOONS: Record<string, string> = {
+  'Boon of Combat Prowess': 'One ability score rises by 1 (up to 30). When you miss with an attack, you can hit instead, once a turn.',
+  'Boon of Dimensional Travel': 'One ability score rises by 1 (up to 30). After the Attack action or a Magic action, teleport up to 30 feet.',
+  'Boon of Fate': 'One ability score rises by 1 (up to 30). Add or subtract 2d4 from a d20 test you can see, once a short or long rest.',
+  'Boon of Irresistible Offense': 'One ability score rises by 1 (up to 30). Your bludgeoning, piercing and slashing damage ignores resistance; a natural 20 adds damage equal to the score raised.',
+  'Boon of Spell Recall': 'Intelligence, Wisdom or Charisma rises by 1 (up to 30). Cast a spell of level 1 to 4 without spending the slot, once a long rest.',
+  'Boon of the Night Spirit': 'One ability score rises by 1 (up to 30). Become invisible in dim light or darkness, and resist all damage but psychic and radiant there.',
+  'Boon of Truesight': 'One ability score rises by 1 (up to 30). Truesight to 60 feet.',
+}
+/** The ability score improvement levels up to the chosen level, for the builder's picks. */
+export function asiLevels(c: Choices, cat: Catalog = catalogFor(c.ruleset)): number[] {
+  const cls = cat.classes.find((x) => x.id === c.classId)
+  if (!cls) return []
+  const out: number[] = []
+  for (let l = 2; l <= targetLevel(c); l++) if (givesAsi(cls.name, l)) out.push(l)
+  return out
+}
+/** What the character takes at an improvement level: SCORES_PICK, or the name of a feat (an Epic Boon at a 2024 level 19). */
+export const asiPick = (c: Choices, level: number) => c.options?.[`asi${level}`]?.trim() || SCORES_PICK
+
 /** Languages a character may learn. */
 export const LANGUAGES = ['Common', 'Dwarvish', 'Elvish', 'Giant', 'Gnomish', 'Goblin', 'Halfling', 'Orc', 'Abyssal', 'Celestial', 'Draconic', 'Deep Speech', 'Infernal', 'Primordial', 'Sylvan', 'Undercommon']
 const WORDS: Record<string, number> = { one: 1, two: 2, three: 3 }
@@ -347,8 +386,14 @@ export function extraSkillCount(c: Choices, cat: Catalog = catalogFor(c.ruleset)
   if (c.ruleset === '5e') return (c.speciesId === 'half-elf' ? 2 : 0) + skilled
   return (c.speciesId === 'human' ? 1 : 0) + skilled
 }
-/** How many skills get expertise at level 1 (a rogue's two). */
-export const expertiseCount = (c: Choices) => (c.classId === 'rogue' ? 2 : 0)
+/** How many skills get expertise up to the chosen level (a rogue's two at 1 and two more at 6, a bard's, a 2024 ranger's). */
+export const expertiseCount = (c: Choices) => {
+  const cls = CLASSES.find((k) => k.id === c.classId)
+  if (!cls) return 0
+  let n = 0
+  for (let l = 1; l <= targetLevel(c); l++) n += expertiseAt(cls.name, l, c.ruleset)
+  return n
+}
 
 /** The choices a level 1 character makes besides class, species, background, scores and skills. */
 export function levelOnePicks(c: Choices, cat: Catalog = catalogFor(c.ruleset)): LevelPick[] {
@@ -360,6 +405,15 @@ export function levelOnePicks(c: Choices, cat: Catalog = catalogFor(c.ruleset)):
     const what = /cleric/i.test(cls.name) && r === '5e' ? 'divine domain' : /sorcerer/i.test(cls.name) && r === '5e' ? 'sorcerous origin' : /warlock/i.test(cls.name) && r === '5e' ? 'otherworldly patron' : 'subclass'
     const known = SUBCLASSES[r][cls.id] ?? []
     out.push({ id: 'subclass', label: titleWord(what), hint: `A ${cls.name.toLowerCase()} chooses their ${what} at level ${subLevel}. The rules here have ${known.length ? known.join(', ') : 'none'}; type the name of one from another book.`, options: known.map((v) => ({ value: v, label: v })), free: true })
+  }
+  for (const l of asiLevels(c, cat)) {
+    const boon = r === '5e-2024' && l === 19
+    const feats = boon ? EPIC_BOONS : GENERAL_FEATS[r]
+    out.push({
+      id: `asi${l}`, label: boon ? `Level ${l}: Epic Boon` : `Level ${l}: improvement or feat`, default: SCORES_PICK, free: true,
+      hint: `${SCORES_PICK}: two points on the class's main scores, then Constitution. Or a ${boon ? 'boon' : 'feat'}; type the name of one from another book.`,
+      options: [{ value: SCORES_PICK, label: SCORES_PICK }, ...Object.keys(feats).map((v) => ({ value: v, label: v }))],
+    })
   }
   if (c.classId === 'fighter') out.push({ id: 'fightingStyle', label: 'Fighting style', hint: 'A fighting style is your specialty in combat.', options: FIGHTING_STYLES[r], default: 'Defense' })
   if (r === '5e-2024' && c.classId === 'cleric') out.push({ id: 'divineOrder', label: 'Divine order', hint: 'Your role in your faith.', options: DIVINE_ORDERS, default: 'Protector' })
@@ -429,7 +483,7 @@ export const MI_SPELLS: Record<MiClass, { cantrips: string[]; spells: string[]; 
 const miClassOf = (feat: string) => MI_CLASSES.find((k) => new RegExp(`\\(${k}\\)`, 'i').test(feat))
 
 /** The picks a class's level 1 choices belong to, kept when the species or background changes. */
-export const CLASS_PICKS = ['subclass', 'fightingStyle', 'divineOrder', 'primalOrder', 'favoredEnemy', 'terrain']
+export const CLASS_PICKS = ['subclass', 'fightingStyle', 'divineOrder', 'primalOrder', 'favoredEnemy', 'terrain', ...[4, 6, 8, 10, 12, 14, 16, 19].map((l) => `asi${l}`)]
 
 /** What is still open in the level 1 picks, skills, expertise and languages, as sentences. */
 export function pickProblems(c: Choices, cat: Catalog = catalogFor(c.ruleset)): string[] {
@@ -472,6 +526,8 @@ export interface SpellPicks {
   book: boolean
   /** the highest spell level the character can choose */
   maxLevel: number
+  /** a warlock's Mystic Arcanum: one spell of each of these levels (6 at 11, 7 at 13, 8 at 15, 9 at 17) */
+  arcanum: number[]
 }
 
 /** The final scores at the chosen level: what the ability score improvements the builder gives (see asiFor) add. */
@@ -479,8 +535,8 @@ export function scoresAt(c: Choices, cat: Catalog = catalogFor(c.ruleset)): Reco
   const cls = cat.classes.find((x) => x.id === c.classId)
   const out = finalScores(c, cat)
   if (!cls) return out
-  for (let l = 2; l <= targetLevel(c); l++) {
-    if (!givesAsi(cls.name, l) || (c.ruleset === '5e-2024' && l === 19)) continue
+  for (const l of asiLevels(c, cat)) {
+    if (asiPick(c, l) !== SCORES_PICK) continue
     for (const [a, n] of Object.entries(asiFor(out, cls)) as [Ability, number][]) out[a] += n
   }
   return out
@@ -501,7 +557,7 @@ export function spellPicks(c: Choices, cat: Catalog = catalogFor(c.ruleset)): Sp
     const start = SPELL_START[c.ruleset][cls.id]
     if (!start) return null
     const spells = typeof start.spells === 'number' ? start.spells : Math.max(1, abilityMod(finalScores(c, cat)[start.spells]) + 1)
-    return { cantrips: start.cantrips + order, spells, prepares: start.prepares, book: cls.id === 'wizard', maxLevel: 1 }
+    return { cantrips: start.cantrips + order, spells, prepares: start.prepares, book: cls.id === 'wizard', maxLevel: 1, arcanum: [] }
   }
   const s = emptyCharacter(c.ruleset)
   s.abilities = scoresAt(c, cat)
@@ -511,7 +567,8 @@ export function spellPicks(c: Choices, cat: Catalog = catalogFor(c.ruleset)): Sp
   const r = spellRules(s)[0]
   if (!r || (r.maxLevel === 0 && !r.cantrips)) return null
   const book = cls.id === 'wizard'
-  return { cantrips: (r.cantrips ?? 0) + order, spells: book ? 6 + 2 * (level - 1) : r.spells ?? 0, prepares: r.mode === 'prepared' && !book, book, maxLevel: r.maxLevel }
+  const arcanum = cls.id === 'warlock' ? [[11, 6], [13, 7], [15, 8], [17, 9]].filter(([l]) => level >= l).map(([, s]) => s) : []
+  return { cantrips: (r.cantrips ?? 0) + order, spells: book ? 6 + 2 * (level - 1) : r.spells ?? 0, prepares: r.mode === 'prepared' && !book, book, maxLevel: r.maxLevel, arcanum }
 }
 
 // ---------- starting equipment ----------
@@ -776,7 +833,11 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset),
   // spells: the chosen ones (or the class's suggestions), and the cantrips the species gives, which do not count against the class's
   const sp = spellPicks(c, cat)
   const chosen: { spells: string; spellList?: SpellEntry[] } = c.spells && sp
-    ? { spells: '', spellList: c.spells.filter((s) => s.level <= sp.maxLevel).map((s) => ({ name: s.name, level: s.level, ...(s.key ? { key: s.key } : {}), ...(sp.prepares && s.level > 0 ? { prepared: true } : {}) })) }
+    ? { spells: '', spellList: c.spells.filter((s) => s.level <= sp.maxLevel || sp.arcanum.includes(s.level)).map((s) => ({
+      name: s.name, level: s.level, ...(s.key ? { key: s.key } : {}),
+      // a Mystic Arcanum spell is cast once a long rest without a slot, and is not counted with the spells known
+      ...(s.level > sp.maxLevel ? { always: true } : sp.prepares && s.level > 0 ? { prepared: true } : {}),
+    })) }
     : startingSpells(cls)
   const speciesCantrips = [
     picked('cantrip'), lineage?.cantrip, ...(lineage?.value === 'Rock gnome' ? ['Prestidigitation'] : []),
@@ -836,8 +897,11 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset),
 function levelTo(sheet: Sheet, c: Choices, cls: ClassDef, subclass: string, subLevel: number, infos: Record<string, { die: number; caster: ClassDef['caster'] | null }>, featuresAt?: FeaturesAt): Sheet {
   let s = sheet
   for (let l = 2; l <= targetLevel(c); l++) {
-    const asi = givesAsi(cls.name, l) && !(c.ruleset === '5e-2024' && l === 19) ? asiFor(s.abilities, cls) : undefined
-    const r = levelUp(s, cls.name, { infos, ...(l === subLevel && subclass ? { subclass } : {}), ...(asi && Object.keys(asi).length ? { asi } : {}) })
+    // an improvement level: the scores, or the feat (Epic Boon) chosen
+    const pick = givesAsi(cls.name, l) ? asiPick(c, l) : ''
+    const asi = pick === SCORES_PICK ? asiFor(s.abilities, cls) : undefined
+    const feat = pick && pick !== SCORES_PICK ? { name: pick, text: EPIC_BOONS[pick] ?? GENERAL_FEATS[c.ruleset][pick] ?? '' } : undefined
+    const r = levelUp(s, cls.name, { infos, ...(l === subLevel && subclass ? { subclass } : {}), ...(asi && Object.keys(asi).length ? { asi } : {}), ...(feat ? { feat } : {}) })
     if ('error' in r) break
     s = patchSheetLocal(s, r.patch)
     // the class's features of this level (one the sheet has gets the new text and keeps its count)
@@ -852,8 +916,8 @@ function levelTo(sheet: Sheet, c: Choices, cls: ClassDef, subclass: string, subL
   if (s.ac.auto) s.ac = { ...s.ac, ...acFromGear(s) }
   s.features.actions = s.features.actions.map((f) => {
     if (!f.attack) return f
-    // a monk's unarmed strike with the Martial Arts die of the level
-    const die = /^unarmed strike\b/i.test(f.name) ? martialArtsDie(s) : null
+    // a monk's unarmed strike and monk weapons with the Martial Arts die of the level
+    const die = monkDamage(s, f.name, f.attack.damage)
     const a = die ? { ...f.attack, damage: die } : f.attack
     return { ...f, attack: a, text: attackText(s, a) }
   })

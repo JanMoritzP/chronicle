@@ -1,4 +1,4 @@
-import { abilityMod, ABILITIES, type Ability, type Feature, type Sheet, type Usage } from './sheet'
+import { abilityMod, ABILITIES, type Ability, type Feature, type Proficiency, type Sheet, type Usage } from './sheet'
 
 // Levelling a 5e character up, the weight a character carries and the features a class page lists for a level.
 // Pure functions: they return the changes as a sheet patch (field path to value), never touch the sheet.
@@ -129,7 +129,28 @@ export interface Choices {
   asi?: Partial<Record<Ability, number>>
   /** or a feat instead */
   feat?: { name: string; text?: string }
+  /** skills the character is proficient in that get expertise at this level (see expertiseAt) */
+  expertise?: string[]
+  /** the skill a second class gives (bard: any, ranger and rogue: from their list) */
+  skills?: string[]
 }
+
+/**
+ * How many skills get expertise at a class level: a rogue 2 at 1 and 6, a bard 2 at 3 and 10 (2024: 2 and 9), a 2024 ranger 1 at 2
+ * (Deft Explorer) and 2 at 9, a 2024 wizard 1 at 2 (Scholar, from Arcana, History, Investigation, Medicine, Nature or Religion).
+ */
+export function expertiseAt(className: string, level: number, ruleset: string = '5e'): number {
+  const n = key(className), modern = rulesetOf(ruleset) === '5e-2024'
+  if (n === 'rogue') return level === 1 || level === 6 ? 2 : 0
+  if (n === 'bard') return (modern ? [2, 9] : [3, 10]).includes(level) ? 2 : 0
+  if (modern && n === 'ranger') return level === 2 ? 1 : level === 9 ? 2 : 0
+  if (modern && n === 'wizard') return level === 2 ? 1 : 0
+  return 0
+}
+/** The skills a 2024 wizard's Scholar may choose from. */
+export const SCHOLAR_SKILLS = ['arcana', 'history', 'investigation', 'medicine', 'nature', 'religion']
+/** How many skills taking the class as a second one gives. */
+export const MULTICLASS_SKILLS: Record<string, number> = { bard: 1, ranger: 1, rogue: 1 }
 
 // ---------- the class tables ----------
 
@@ -425,6 +446,28 @@ export function levelUp(sheet: Sheet, className: string, opts: { hit?: number; d
     if (t?.armor) patch['profs.armor'] = joinTraining(sheet.profs?.armor, t.armor)
     if (t?.weapons) patch['profs.weapons'] = joinTraining(sheet.profs?.weapons, t.weapons)
   }
+  // skills: the one a second class gives, and expertise at the levels that bring it
+  const skills: Record<string, Proficiency> = { ...(sheet.profs?.skills ?? {}) }
+  let skillsChanged = false
+  const mcSkills = at < 0 && others.length ? MULTICLASS_SKILLS[key(name)] ?? 0 : 0
+  const newSkills = (opts.skills ?? []).map(key).filter(Boolean)
+  if (newSkills.length > mcSkills) return { error: mcSkills ? `${name} as a second class gives ${mcSkills} skill.` : `${name} as a second class gives no skill.` }
+  for (const s of newSkills) {
+    if (skills[s]) return { error: `The character is already proficient in ${s}.` }
+    skills[s] = 'p'; skillsChanged = true
+  }
+  if (newSkills.length) lines.push(`Proficient in ${newSkills.join(' and ')}`)
+  else if (mcSkills) warnings.push(`Choose the skill ${name} gives as a second class.`)
+  const exCount = expertiseAt(here.name, here.level, ruleset)
+  const exChosen = [...new Set((opts.expertise ?? []).map(key).filter(Boolean))]
+  if (exChosen.length > exCount) return { error: exCount ? `Expertise in at most ${exCount} skills at this level.` : 'This level gives no expertise.' }
+  for (const s of exChosen) {
+    if (skills[s] !== 'p') return { error: skills[s] === 'e' ? `There is expertise in ${s} already.` : `Expertise needs proficiency in ${s}.` }
+    skills[s] = 'e'; skillsChanged = true
+  }
+  if (exChosen.length) lines.push(`Expertise in ${exChosen.join(' and ')}`)
+  if (exCount && exChosen.length < exCount) (exChosen.length ? warnings : lines).push(`Expertise: ${exCount - exChosen.length} ${exChosen.length ? 'more ' : ''}${exCount - exChosen.length === 1 ? 'skill' : 'skills'} you are proficient in get double the proficiency bonus`)
+  if (skillsChanged) patch['profs.skills'] = skills
   // Diamond Soul (2014) or Disciplined Survivor (2024) at monk 14, Slippery Mind at rogue 15: more saving throws
   const moreSaves = savesAt(name, at >= 0 ? classes[at].level : 1, ruleset).filter((a) => !(sheet.profs?.saves ?? []).includes(a))
   if (moreSaves.length) {

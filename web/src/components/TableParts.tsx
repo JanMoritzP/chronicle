@@ -16,6 +16,7 @@ import { SheetCard, catchRoll, loadSheet, useSheet, type AttackKit } from './Tab
 import { PhoneSheet } from './PhoneSheet'
 import { useNarrow } from '../lib/useNarrow'
 import { armorClass, walkSpeed } from '../lib/sheet'
+import { speedNow } from '../lib/systems'
 
 const VALUED = new Set(['Clumsy', 'Doomed', 'Drained', 'Dying', 'Enfeebled', 'Frightened', 'Sickened', 'Slowed', 'Stunned', 'Stupefied', 'Wounded'])
 interface Effect { id: string; until?: 'turn'; name: string; rounds: number | null; ac?: number; attack?: string; save?: string; from?: string; concentration?: boolean; condition?: string }
@@ -149,6 +150,9 @@ export function TokenStats({ token }: { token: Token }) {
               <label>Temp{numberField(hp?.temp, (n) => stat({ hp: { temp: n } }), 'Temporary hit points')}</label>
               <label><Shield size={12} /> AC{numberField(ac, (n) => stat({ ac: n }), 'Armor class')}</label>
               <label>Speed{numberField(token.data.speed as number | undefined, (n) => stat({ speed: n }), 'Walking speed')}</label>
+              {typeof token.data.speed === 'number' && speedNow(token.data.speed, conditions, token.data.effects as { name?: string }[] | undefined, system) !== token.data.speed && (
+                <span className="muted" role="note" aria-label="Speed now">now {speedNow(token.data.speed, conditions, token.data.effects as { name?: string }[] | undefined, system)} ft.</span>
+              )}
             </div>
           ) : (
             <div className="tt-facts"><span><Heart size={12} /> {hp?.value ?? 0} / {hp?.max ?? 0}{hp?.temp ? ` (+${hp.temp})` : ''}</span>{ac != null && <span><Shield size={12} /> {ac}</span>}</div>

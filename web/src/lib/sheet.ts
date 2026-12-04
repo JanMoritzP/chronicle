@@ -678,14 +678,26 @@ export function sheetFromLegacy(data: Record<string, string>, templateId = '5e-m
 
 // ---------- rolls found in feature text ----------
 
-export interface FeatureRolls { attack: number | null; damage: { expr: string; type: string }[]; save: { ability: string; dc: number } | null }
+export interface FeatureRolls {
+  attack: number | null; damage: { expr: string; type: string }[]; save: { ability: string; dc: number } | null
+  /** damage some hits add, rolled on their own: "Sneak Attack: 3d6", and the damage with "Raging: +2" added */
+  extra: { name: string; expr: string; type: string }[]
+}
 
 /** The attack bonus, damage dice and saving throw written into a feature's text ("+4 to hit", "7 (2d4 + 2) piercing damage", "DC 13 Dexterity saving throw"). */
 export function rollsIn(text: string): FeatureRolls {
   const hit = /([+\-−]\d+)\s+to hit/i.exec(text)
   const damage = [...text.matchAll(/\((\d+d\d+(?:\s*[+\-−]\s*\d+)?)\)\s*([a-z]+)?\s*damage/gi)].map((m) => ({ expr: m[1].replace(/\s+/g, '').replace('−', '-'), type: m[2] ?? '' }))
   const save = /DC\s*(\d+)\s*(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma)\s*saving throw/i.exec(text)
-  return { attack: hit ? Number(hit[1].replace('−', '-')) : null, damage, save: save ? { ability: save[2], dc: Number(save[1]) } : null }
+  const extra: FeatureRolls['extra'] = []
+  const rage = /Raging: \+(\d+) damage/.exec(text)
+  if (rage && damage[0]) {
+    const m = /^(\d+d\d+)([+-]\d+)?$/.exec(damage[0].expr)
+    if (m) { const n = Number(m[2] ?? 0) + Number(rage[1]); extra.push({ name: 'Raging', expr: `${m[1]}${n ? (n > 0 ? `+${n}` : n) : ''}`, type: damage[0].type }) }
+  }
+  const sneak = /Sneak Attack: (\d+d6)/.exec(text)
+  if (sneak) extra.push({ name: 'Sneak Attack', expr: sneak[1], type: damage[0]?.type ?? '' })
+  return { attack: hit ? Number(hit[1].replace('−', '-')) : null, damage, save: save ? { ability: save[2], dc: Number(save[1]) } : null, extra }
 }
 
 /** The same path patch the server applies (`hp.max`, `abilities.str`; null removes), so the screen can follow an edit before it is saved. */

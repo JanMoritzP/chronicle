@@ -302,6 +302,7 @@ function FeatureRow({ f, canUse, onUse, check, doRoll }: { f: Feature; canUse: b
       <div className="ps-feature-rolls">
         {r.attack != null && <button className="btn" onClick={(e) => { e.preventDefault(); check(r.attack!, `${f.name}, attack`) }}>To hit {signed(r.attack)}</button>}
         {r.damage.map((d, j) => <button key={j} className="btn" onClick={(e) => { e.preventDefault(); doRoll(d.expr, `${f.name}, ${d.type ? `${d.type} damage` : 'damage'}`) }}>{d.expr}{d.type ? ` ${d.type}` : ''}</button>)}
+        {r.extra.map((d) => <button key={d.name} className="btn" aria-label={`${f.name}, ${d.name} ${d.expr}`} onClick={(e) => { e.preventDefault(); doRoll(d.expr, `${f.name}, ${d.name}${d.type ? `, ${d.type} damage` : ''}`) }}>{d.name} {d.expr}</button>)}
         {left != null && canUse && <button className="btn" disabled={left <= 0} onClick={(e) => { e.preventDefault(); onUse() }}>Use</button>}
       </div>
       <p>{f.text}</p>

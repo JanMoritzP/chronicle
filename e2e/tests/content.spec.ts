@@ -274,6 +274,35 @@ test('a creature sheet takes legendary actions, recharges and uses per day', { t
   await expect(app.getByLabel('Name of legendary actions 1')).toHaveCount(0)
 })
 
+test('a rogue takes expertise when levelling to 6, and the sneak attack shows on the attack', { tag: '@feature:sheet.levelup-expertise' }, async ({ app, makePage }) => {
+  const sheet = {
+    v: 1, ruleset: '5e', kind: 'character', name: 'Vex', size: 'Medium', type: 'humanoid', alignment: '',
+    abilities: { str: 10, dex: 16, con: 12, int: 12, wis: 12, cha: 10 }, ac: { value: 14, note: '' }, hp: { max: 33, formula: '', current: 33, temp: 0 },
+    speed: { walk: 30 }, saves: {}, skills: {}, senses: {}, vulnerabilities: '', resistances: '', immunities: '', conditionImmunities: '', languages: '',
+    features: { traits: [], actions: [{ name: 'Rapier', text: 'Weapon attack: +6 to hit. Hit: 7 (1d8 + 3) piercing damage. Finesse.', attack: { ability: 'finesse', damage: '1d8', note: 'piercing, finesse' } }], bonus: [], reactions: [], legendary: [] },
+    classes: [{ name: 'Rogue', level: 5 }], hitDice: [{ sides: 8, total: 5, used: 0 }], profs: { saves: ['dex', 'int'], skills: { stealth: 'e', acrobatics: 'e', perception: 'p', insight: 'p' } },
+  }
+  await makePage('Vex', { props: { type: 'pc', sheet } })
+  await app.reload()
+  await openPage(app, 'Vex')
+  await app.getByRole('button', { name: 'Edit sheet' }).click()
+  await app.getByRole('button', { name: 'Level up', exact: true }).click()
+  const panel = app.getByRole('dialog', { name: 'Level up' })
+  const ex = panel.getByRole('group', { name: 'Expertise' })
+  // only the skills with proficiency and no expertise yet
+  await expect(ex.getByRole('button')).toHaveCount(2)
+  await ex.getByRole('button', { name: 'perception' }).click()
+  await ex.getByRole('button', { name: 'insight' }).click()
+  await expect(panel.getByRole('list', { name: 'What changes' })).toContainText('Expertise in perception and insight')
+  await panel.getByRole('button', { name: /^Level up to 6$/ }).click()
+  await expect(panel).toHaveCount(0)
+  await app.getByRole('button', { name: 'Done editing' }).click()
+  const cs = app.getByLabel('Character sheet')
+  await expect(cs.getByRole('button', { name: /^Perception \+7/ })).toBeVisible()
+  // the level up changed the sheet, and the attack now says what Sneak Attack rolls at rogue 6
+  await expect(cs).toContainText('Sneak Attack: 3d6 once a turn')
+})
+
 test('a character levels up, and what they carry and are attuned to is counted', { tag: '@feature:sheet.levelup' }, async ({ app, makePage }) => {
   await makePage('Garrick', { props: { type: 'pc' } })
   await app.reload()

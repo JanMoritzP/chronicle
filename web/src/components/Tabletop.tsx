@@ -3,6 +3,7 @@ import { BrickWall, ChevronRight, Dices, Eraser, Eye, EyeOff, Focus, Lightbulb, 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useNarrow } from '../lib/useNarrow'
+import { speedNow } from '../lib/systems'
 import { askText, confirmDialog } from '../lib/dialog'
 import { colorFor } from '../lib/collab'
 import { useStore } from '../store'
@@ -109,8 +110,11 @@ export function TableView() {
       },
       moveLeft: (t) => {
         const st = useTable.getState()
-        const speed = t.data?.speed
-        if (typeof speed !== 'number' || speed <= 0) return null
+        const base = t.data?.speed
+        if (typeof base !== 'number' || base <= 0) return null
+        // exhaustion, grappled, restrained and slowed take their part off
+        const system = useStore.getState().workspaces.find((w) => w.id === useStore.getState().wsId)?.settings?.system ?? '5e'
+        const speed = speedNow(base, t.data?.conditions as string[] | undefined, t.data?.effects as { name?: string }[] | undefined, system)
         const turn = st.combat.active ? st.combat.list.find((x) => x.id === st.combat.turn) : undefined
         // in combat, what the token has already walked this turn is taken off, but only on its own turn
         return Math.max(0, speed - (turn && turn.tokenId === t.id ? turn.moved ?? 0 : 0))

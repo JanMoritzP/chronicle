@@ -3,9 +3,9 @@ import { api } from '../api'
 import { CLASSES } from '../lib/builder'
 import { cleanRules, loadHomebrew, type ClassRules, type HomebrewOption } from '../lib/homebrew'
 import { editionFilter, fetchLibraryEntry, fitsRules, useLibrary } from '../lib/library'
-import { classFeaturesAt, givesAsi, givesEpicBoon, hitDieOf, levelUp, needsSubclass, open5eColumns, SUBCLASSES, subclassLevel, totalLevel, type ClassInfo, type ClassInfos, type Column } from '../lib/levelup'
+import { classFeaturesAt, expertiseAt, givesAsi, givesEpicBoon, hitDieOf, levelUp, MULTICLASS_SKILLS, needsSubclass, open5eColumns, SCHOLAR_SKILLS, SUBCLASSES, subclassLevel, totalLevel, type ClassInfo, type ClassInfos, type Column } from '../lib/levelup'
 import { firstParagraph } from '../lib/open5eRules'
-import { ABILITIES, type Ability, type Feature, type Sheet } from '../lib/sheet'
+import { ABILITIES, SKILLS, type Ability, type Feature, type Sheet } from '../lib/sheet'
 import { useStore } from '../store'
 import type { LibraryEntry, LibraryIndex, LibraryRow } from '../types'
 import { LibraryInput } from './LibraryInput'
@@ -73,6 +73,8 @@ export function LevelUpPanel({ sheet, set, onClose }: { sheet: Sheet; set: (patc
   const [asi, setAsi] = useState<Partial<Record<Ability, number>>>({})
   const [feat, setFeat] = useState('')
   const [featNote, setFeatNote] = useState('')
+  const [expertise, setExpertise] = useState<string[]>([])
+  const [newSkill, setNewSkill] = useState<string[]>([])
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [offered, setOffered] = useState<Offered[]>([])
   const [offeredFrom, setOfferedFrom] = useState('')
@@ -101,12 +103,19 @@ export function LevelUpPanel({ sheet, set, onClose }: { sheet: Sheet; set: (patc
   const askAsi = !!name && givesAsi(name, classLevel)
   const boon = askAsi && givesEpicBoon(classLevel, ruleset)
   const spent = Object.values(asi).reduce((n, v) => n + (v ?? 0), 0)
+  // expertise at this level, from the skills the character is proficient in; the skill a second class gives
+  const exCount = name ? expertiseAt(name, classLevel, ruleset) : 0
+  const proficient = Object.entries(sheet.profs?.skills ?? {}).filter(([s, p]) => p === 'p' && (ruleset !== '5e-2024' || key(name) !== 'wizard' || SCHOLAR_SKILLS.includes(s))).map(([s]) => s)
+  const skillCount = name && !mine && classes.length ? MULTICLASS_SKILLS[key(name)] ?? 0 : 0
+  const fromList = CLASSES.find((c) => key(c.name) === key(name))?.skills.from
+  const skillOptions = Object.keys(SKILLS).filter((s) => !sheet.profs?.skills?.[s] && (key(name) === 'bard' || !Array.isArray(fromList) || fromList.includes(s)))
   const result = useMemo(() => levelUp(sheet, name, {
     infos, columns,
     ...(rolled != null ? { hit: rolled } : {}), ...(die && !hitDieOf(name, info) ? { die } : {}),
     ...(askSubclass && subclass.trim() ? { subclass } : {}),
     ...(askAsi && feat.trim() ? { feat: { name: feat, text: featNote } } : askAsi && spent ? { asi } : {}),
-  }), [sheet, name, infos, info, columns, rolled, die, askSubclass, subclass, askAsi, feat, featNote, asi, spent])
+    ...(exCount && expertise.length ? { expertise } : {}), ...(skillCount && newSkill.length ? { skills: newSkill } : {}),
+  }), [sheet, name, infos, info, columns, rolled, die, askSubclass, subclass, askAsi, feat, featNote, asi, spent, exCount, expertise, skillCount, newSkill])
   const newLevel = 'error' in result ? 0 : classLevel
   const first = totalLevel(classes) === 0
   const classPage = useMemo(() => pages.find((p) => key(p.title) === key(name) && (!p.type || p.type === 'class')), [pages, name])
@@ -172,7 +181,7 @@ export function LevelUpPanel({ sheet, set, onClose }: { sheet: Sheet; set: (patc
       <div className="cs-line"><b>{first ? 'First level' : 'Level up'}</b><span className="muted">{ruleset === '5e-2024' ? '2024 rules' : '2014 rules'}</span></div>
       <div className="cs-line">
         <label className="sv-mini">Class
-          <Select className="input" value={cls} onChange={(v) => { setCls(v); setSubclass(''); setAsi({}); setFeat(''); setRolled(null) }} title="Class to level">
+          <Select className="input" value={cls} onChange={(v) => { setCls(v); setSubclass(''); setAsi({}); setFeat(''); setRolled(null); setExpertise([]); setNewSkill([]) }} title="Class to level">
             {classes.map((c) => <option key={c.name} value={c.name}>{c.name} {c.level}</option>)}
             <option value="*">{classes.length ? 'A new class' : 'Choose a class'}</option>
           </Select>
@@ -215,6 +224,28 @@ export function LevelUpPanel({ sheet, set, onClose }: { sheet: Sheet; set: (patc
               onPick={(p) => { setFeat(p.name); if (p.entry && !featNote.trim()) setFeatNote(firstParagraph(p.entry.data?.desc, 1800)) }} />
             {feat.trim() && <input className="sv-text" aria-label="What the feat does" placeholder="What it does (optional)" value={featNote} onChange={(e) => setFeatNote(e.target.value)} />}
           </div>}
+        </div>
+      )}
+      {skillCount > 0 && (
+        <div role="group" aria-label={`Skill from ${name}`}>
+          <span className="muted">{name} as a second class: proficiency in {skillCount} skill{key(name) === 'bard' ? '' : ` from the ${name.toLowerCase()} list`}</span>
+          <div className="cs-line">
+            {skillOptions.map((s) => {
+              const on = newSkill.includes(s)
+              return <button key={s} className={`btn sm${on ? ' primary' : ''}`} aria-pressed={on} disabled={!on && newSkill.length >= skillCount} onClick={() => setNewSkill(on ? newSkill.filter((x) => x !== s) : [...newSkill, s])}>{s}</button>
+            })}
+          </div>
+        </div>
+      )}
+      {exCount > 0 && (
+        <div role="group" aria-label="Expertise">
+          <span className="muted">Expertise: double the proficiency bonus for {exCount} skill{exCount === 1 ? '' : 's'} you are proficient in ({exCount - expertise.length} left)</span>
+          <div className="cs-line">
+            {proficient.length ? proficient.map((s) => {
+              const on = expertise.includes(s)
+              return <button key={s} className={`btn sm${on ? ' primary' : ''}`} aria-pressed={on} disabled={!on && expertise.length >= exCount} onClick={() => setExpertise(on ? expertise.filter((x) => x !== s) : [...expertise, s])}>{s}</button>
+            }) : <span className="muted">No skill to choose: the character is proficient in none without expertise.</span>}
+          </div>
         </div>
       )}
       {offered.length > 0 && (

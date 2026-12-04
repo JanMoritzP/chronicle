@@ -111,12 +111,16 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
     api.librarySpells(spellClass).then((s) => live && setAllSpells(preferEdition(s, ruleset))).catch(() => live && setAllSpells([]))
     return () => { live = false }
   }, [spellClass, ruleset])
+  const arcanum = spellCount?.arcanum ?? []
   useEffect(() => setLibrary(allSpells && allSpells.filter((x) => x.level <= maxSpell)), [allSpells, maxSpell])
   // spells above the levels the character can cast (the level was lowered) are not chosen any more
-  const chosenSpells = (c.spells ?? []).filter((s) => s.level <= maxSpell)
+  const chosenSpells = (c.spells ?? []).filter((s) => s.level <= maxSpell || arcanum.includes(s.level))
+  const counted = (s: { level: number }) => s.level >= 1 && s.level <= maxSpell
+  // a Mystic Arcanum level is done with one spell, or when the library has none of that level
+  const arcanumDone = arcanum.every((l) => !(allSpells ?? []).some((s) => s.level === l) || chosenSpells.filter((s) => s.level === l).length === 1)
   const available = (lvl: 0 | 1) => (library ?? []).filter((s) => (lvl ? s.level >= 1 : s.level === 0)).length
   const need = { cantrips: Math.min(spellCount?.cantrips ?? 0, available(0)), spells: Math.min(spellCount?.spells ?? 0, available(1)) }
-  const spellsDone = !!library && (!library.length || (chosenSpells.filter((s) => s.level === 0).length === need.cantrips && chosenSpells.filter((s) => s.level >= 1).length === need.spells))
+  const spellsDone = !!library && (!library.length || (chosenSpells.filter((s) => s.level === 0).length === need.cantrips && chosenSpells.filter(counted).length === need.spells && arcanumDone))
 
   const scoresDone = ABILITIES.every((a) => c.base[a] >= 3) && (ruleset !== '5e-2024' || !bg?.abilities?.length || !!c.bonus.spread || (!!c.bonus.plus2 && !!c.bonus.plus1 && c.bonus.plus1 !== c.bonus.plus2))
   const skillsDone = !!cls && c.skills.length === cls.skills.count && (c.extraSkills ?? []).length === extraCount && (c.expertise ?? []).length === exCount
@@ -342,7 +346,7 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
   const spellWords = maxSpell > 1 ? `spells of level 1 to ${maxSpell}` : 'level 1 spells'
   const spellSection = (lvl: 0 | 1, max: number) => {
     const list = (library ?? []).filter((s) => (lvl ? s.level >= 1 : s.level === 0))
-    const count = chosenSpells.filter((s) => (lvl ? s.level >= 1 : s.level === 0)).length
+    const count = chosenSpells.filter((s) => (lvl ? counted(s) : s.level === 0)).length
     if (!max) return null
     const levels = lvl ? [...new Set(list.map((s) => s.level))].sort((a, b) => a - b) : [0]
     const name = lvl ? (maxSpell > 1 ? `Spells of level 1 to ${maxSpell}` : 'Level 1 spells') : 'Cantrips'
@@ -381,6 +385,27 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
             </p>
             {spellSection(0, need.cantrips)}
             {spellSection(1, need.spells)}
+            {arcanum.map((l) => {
+              const list = (allSpells ?? []).filter((s) => s.level === l)
+              const mine = chosenSpells.find((s) => s.level === l)
+              if (!list.length) return null
+              return (
+                <section key={l} className="cb-pick-group" aria-label={`Mystic Arcanum (level ${l})`}>
+                  <h4>Mystic Arcanum (level {l}) <span className="muted">· cast once a long rest without a slot</span></h4>
+                  <div className="cb-skills" role="radiogroup" aria-label={`Mystic Arcanum (level ${l})`}>
+                    {list.map((s) => {
+                      const on = mine?.name === s.name
+                      return (
+                        <label key={s.key} className="cb-skill">
+                          <input type="radio" name={`arcanum-${l}`} checked={on} onChange={() => set({ spells: [...chosenSpells.filter((x) => x.level !== l), { name: s.name, level: s.level, key: s.key }] })} />
+                          <span className="grow" data-lib-key={s.key}>{s.name} <small className="muted">{s.school}</small></span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </section>
+              )
+            })}
           </>}
     </div>
   )

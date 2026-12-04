@@ -232,5 +232,63 @@ check('without chosen spells the suggestions stay', (buildCharacter({ ...pick, s
   }
 }
 
+// ---- expertise, the second class's skill, class extras on attacks, feats, Mystic Arcanum, monk weapons, speed ----
+{
+  const { characterDerived, attackText } = await import('../web/src/lib/derived')
+  const { levelUp, expertiseAt } = await import('../web/src/lib/levelup')
+  const { patchSheetLocal, rollsIn } = await import('../web/src/lib/sheet')
+  const { speedNow } = await import('../web/src/lib/systems')
+  const { expertiseCount } = await import('../web/src/lib/builder')
+  const sc = (id: string) => suggestedScores(CLASSES.find((c) => c.id === id)!)
+  check('expertise: a rogue 2 at 1 and 6, a 2014 bard at 3 and 10, a 2024 bard at 2 and 9, a 2024 ranger 1 at 2', expertiseAt('Rogue', 6) === 2 && expertiseAt('Bard', 3) === 2 && expertiseAt('Bard', 2, '5e-2024') === 2 && expertiseAt('Bard', 2) === 0 && expertiseAt('Ranger', 2, '5e-2024') === 1)
+  check('the builder counts the expertise up to the level', expertiseCount({ ...base, classId: 'rogue', level: 6 }) === 4 && expertiseCount({ ...modern, classId: 'bard', level: 9 }) === 4 && expertiseCount({ ...base, classId: 'bard', level: 2 }) === 0)
+  const rogue5 = buildCharacter({ ...base, classId: 'rogue', base: sc('rogue'), skills: ['stealth', 'acrobatics', 'perception', 'deception'], expertise: ['stealth', 'acrobatics'], level: 5 })
+  const r6 = levelUp(rogue5, 'Rogue', { expertise: ['perception', 'deception'] })
+  check('a rogue 6 takes expertise in two proficient skills', !('error' in r6) && (r6.patch['profs.skills'] as any).perception === 'e' && (r6.patch['profs.skills'] as any).deception === 'e', 'error' in r6 ? r6.error : '')
+  const bad = levelUp(rogue5, 'Rogue', { expertise: ['arcana'] })
+  check('expertise needs proficiency', 'error' in bad && /proficiency in arcana/.test(bad.error))
+  const none = levelUp(rogue5, 'Rogue')
+  check('without a choice the level says what to choose', !('error' in none) && none.lines.some((l) => /^Expertise: 2 skills/.test(l)))
+  const fighter = buildCharacter({ ...base, classId: 'fighter', base: { str: 15, dex: 14, con: 14, int: 10, wis: 10, cha: 8 }, skills: ['athletics', 'perception'] })
+  const mc = levelUp(fighter, 'Rogue', { skills: ['stealth'] })
+  check('a second class of rogue gives its skill', !('error' in mc) && (mc.patch['profs.skills'] as any).stealth === 'p', 'error' in mc ? mc.error : '')
+  check('only one', 'error' in levelUp(fighter, 'Rogue', { skills: ['stealth', 'insight'] }))
+
+  const barb = buildCharacter({ ...base, classId: 'barbarian', base: sc('barbarian'), skills: ['athletics', 'survival'], level: 9 })
+  const axe = barb.features.actions.find((a) => a.attack?.ability === 'str')!
+  check('a barbarian 9 attacks twice and rages for +3', /Attack action: 2 attacks\./.test(axe.text) && /Raging: \+3 damage\./.test(axe.text), axe.text)
+  const rr = rollsIn(axe.text)
+  check('the raging damage is a roll of its own', rr.extra.some((x) => x.name === 'Raging' && /^\dd\d+\+\d+$/.test(x.expr)) && rr.damage.length === 1, JSON.stringify(rr.extra))
+  const rog = buildCharacter({ ...base, classId: 'rogue', base: sc('rogue'), skills: ['stealth', 'acrobatics', 'perception', 'deception'], expertise: ['stealth', 'acrobatics'], level: 5 })
+  const sword = rog.features.actions.find((a) => a.attack?.ability === 'finesse')!
+  check('a rogue 5 sneak attacks for 3d6', /Sneak Attack: 3d6 once a turn\./.test(sword.text) && rollsIn(sword.text).extra.some((x) => x.name === 'Sneak Attack' && x.expr === '3d6'), sword.text)
+  const f11 = buildCharacter({ ...base, classId: 'fighter', base: sc('fighter'), skills: ['athletics', 'perception'], level: 11 })
+  check('a fighter 11 attacks three times', f11.features.actions.some((a) => /Attack action: 3 attacks/.test(a.text)))
+  // a sheet written before: its attack text without the extras still counts as worked out, not typed by hand
+  const old = { ...barb, features: { ...barb.features, actions: barb.features.actions.map((a) => (a === axe ? { ...a, text: a.text.replace(/ Attack action.*$/, '') } : a)) } }
+  const d = characterDerived(old, patchSheetLocal(old, { xp: 1 })) as Record<string, any>
+  const kept = (d['features.actions'] ?? []).find((a: any) => a.name === axe.name)
+  check('an attack written before the extras keeps its numbers', kept?.attack && /Raging/.test(kept.text), JSON.stringify(kept))
+
+  const tough = buildCharacter({ ...base, classId: 'fighter', base: sc('fighter'), skills: ['athletics', 'perception'], level: 4, options: { asi4: 'Tough' } })
+  const plain = buildCharacter({ ...base, classId: 'fighter', base: sc('fighter'), skills: ['athletics', 'perception'], level: 4 })
+  check('a feat in place of the improvement: Tough adds 2 a level and the scores stay', tough.hp.max === plain.hp.max + 8 - (plain.abilities.con !== tough.abilities.con ? 4 : 0) && tough.features.traits.some((t) => t.name === 'Tough'), `${tough.hp.max} ${plain.hp.max}`)
+  check('the builder asks at each improvement level', levelOnePicks({ ...base, classId: 'fighter', level: 8 }).filter((p) => /^asi/.test(p.id)).map((p) => p.id).join() === 'asi4,asi6,asi8')
+  const boon = buildCharacter({ ...modern, classId: 'fighter', skills: ['athletics', 'perception'], level: 19, options: { asi19: 'Boon of Fate' } })
+  check('a 2024 level 19 takes an Epic Boon', boon.features.traits.some((t) => t.name === 'Boon of Fate' && /2d4/.test(t.text)) && levelOnePicks({ ...modern, classId: 'fighter', level: 19 }).some((p) => p.id === 'asi19' && /Epic Boon/.test(p.label)))
+
+  const wl = spellPicks({ ...base, classId: 'warlock', base: sc('warlock'), level: 13 })!
+  check('a warlock 13 chooses Mystic Arcanum of level 6 and 7', wl.arcanum.join() === '6,7' && wl.maxLevel === 5, JSON.stringify(wl))
+  const w13 = buildCharacter({ ...base, classId: 'warlock', base: sc('warlock'), skills: ['arcana', 'deception'], level: 13, spells: [{ name: 'Eldritch Blast', level: 0 }, { name: 'Hex', level: 1 }, { name: 'Eyebite', level: 6 }, { name: 'Forcecage', level: 7 }, { name: 'Maze', level: 8 }] })
+  check('their spells are on the sheet, always ready and not counted, none past the level', ['Eyebite', 'Forcecage'].every((n) => w13.spellList!.some((s) => s.name === n && s.always)) && !w13.spellList!.some((s) => s.name === 'Maze'))
+
+  const m11 = buildCharacter({ ...base, classId: 'monk', base: sc('monk'), skills: ['acrobatics', 'insight'], level: 11 })
+  check('a 2014 monk 11 strikes with 1d8 and the shortsword deals 1d8', m11.features.actions.find((a) => /^Unarmed/.test(a.name))?.attack?.damage === '1d8' && m11.features.actions.find((a) => a.name === 'Shortsword')?.attack?.damage === '1d8', m11.features.actions.map((a) => `${a.name}:${a.attack?.damage}`).join(' '))
+
+  check('speed: 2024 exhaustion 2 takes 10 feet, 2014 exhaustion 2 halves it, 5 stops it', speedNow(30, ['Exhaustion 2'], [], '5e-2024') === 20 && speedNow(30, ['Exhaustion 2'], [], '5e') === 15 && speedNow(30, ['Exhaustion 5'], [], '5e') === 0)
+  check('speed: grappled stops, slowed takes 10', speedNow(30, ['Grappled'], [], '5e') === 0 && speedNow(30, [], [{ name: 'Slowed' }], '5e-2024') === 20 && speedNow(30, ['Exhaustion 1'], [], '5e') === 30)
+  void attackText
+}
+
 if (failed) { console.log(`${failed} failed`); process.exit(1) }
 console.log('all passed')

@@ -265,6 +265,8 @@ test('the builder makes a 2024 character above level 1, with its kit, weapon mas
   // a subclass at level 3, and the acolyte's Magic Initiate (Cleric): two cantrips and a spell
   await d.getByRole('radio', { name: /^Champion/ }).click()
   await d.getByRole('region', { name: 'Magic Initiate (Cleric): level 1 spell' }).getByRole('radio', { name: /^Bless/ }).click()
+  // a feat in place of the level 4 improvement
+  await d.getByRole('region', { name: 'Level 4: improvement or feat' }).getByRole('radio', { name: /^Tough/ }).click()
   const langs = d.getByRole('region', { name: 'Languages' })
   await langs.getByRole('button', { name: 'Dwarvish' }).click()
   await langs.getByRole('button', { name: 'Elvish' }).click()
@@ -280,6 +282,8 @@ test('the builder makes a 2024 character above level 1, with its kit, weapon mas
   const cs = app.getByLabel('Character sheet')
   await expect(cs).toContainText('Fighter 5 (Champion)')
   await expect(cs).toContainText('Mastery: Graze')
+  await expect(cs).toContainText('Attack action: 2 attacks')
+  await expect(cs).toContainText('Tough')
   await expect(cs).toContainText('Bless')
   await expect(cs.getByLabel('Combat')).toContainText('Armor class17')
 })

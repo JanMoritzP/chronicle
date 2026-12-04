@@ -38,6 +38,23 @@ export const ABILITY_DEFAULTS: Record<AbilityKey, AbilityName> = {
   int: { name: 'Intelligence', short: 'INT' }, wis: { name: 'Wisdom', short: 'WIS' }, cha: { name: 'Charisma', short: 'CHA' },
 }
 
+/**
+ * A token's walking speed with what its conditions and effects take away (5e): Grappled or Restrained 0; Exhaustion 5 feet a level
+ * (2024), or half from level 2 and 0 from level 5 (2014); Slowed (the weapon mastery) 10 feet. Pathfinder speeds are left as they are.
+ */
+export function speedNow(speed: number, conditions: string[] | undefined, effects: { name?: string }[] | undefined, system: string): number {
+  if (system === 'pf2e') return speed
+  const cs = conditions ?? []
+  if (cs.some((c) => c === 'Grappled' || c === 'Restrained')) return 0
+  const ex = cs.reduce((n, c) => { const m = /^Exhaustion(?:\s+(\d+))?$/.exec(c); return m ? Math.max(n, Number(m[1] ?? 1)) : n }, 0)
+  let out = speed
+  if (system === '5e-2024') out -= 5 * ex
+  else if (ex >= 5) out = 0
+  else if (ex >= 2) out = Math.floor(out / 2)
+  if ((effects ?? []).some((e) => e.name === 'Slowed')) out -= 10
+  return Math.max(0, out)
+}
+
 export const CONDITIONS_5E = ['Blinded', 'Charmed', 'Concentrating', 'Deafened', 'Exhaustion', 'Frightened', 'Grappled', 'Incapacitated', 'Invisible', 'Paralyzed', 'Petrified', 'Poisoned', 'Prone', 'Restrained', 'Stunned', 'Unconscious']
 /** Pathfinder 2e conditions. The ones with a value (Frightened 2) go up by one on each click and clear after 4. */
 export const CONDITIONS_PF2E = ['Blinded', 'Clumsy', 'Concealed', 'Confused', 'Dazzled', 'Deafened', 'Doomed', 'Drained', 'Dying', 'Enfeebled', 'Fascinated', 'Fatigued', 'Fleeing', 'Frightened', 'Grabbed', 'Hidden', 'Immobilized', 'Invisible', 'Off-guard', 'Paralyzed', 'Petrified', 'Prone', 'Quickened', 'Restrained', 'Sickened', 'Slowed', 'Stunned', 'Stupefied', 'Unconscious', 'Wounded']

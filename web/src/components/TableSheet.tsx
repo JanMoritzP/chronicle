@@ -242,6 +242,7 @@ export function SheetCard({ sheet, roll, onPatch, attack }: { sheet: Sheet; roll
                   <div className="tt-chips">
                     {r.attack != null && <button className="tt-roll" onClick={(e) => check(e, r.attack!, `${f.name}, attack`)}>To hit {signed(r.attack)}</button>}
                     {r.damage.map((d, j) => <button key={j} className="tt-roll" onClick={() => roll(d.expr, `${f.name}, ${d.type ? `${d.type} damage` : 'damage'}`)}>{d.expr}{d.type ? ` ${d.type}` : ''}</button>)}
+                    {r.extra.map((d) => <button key={d.name} className="tt-roll" aria-label={`${f.name}, ${d.name} ${d.expr}`} onClick={() => roll(d.expr, `${f.name}, ${d.name}${d.type ? `, ${d.type} damage` : ''}`)}>{d.name} {d.expr}</button>)}
                     {attack && target && (r.attack != null || r.save) && (
                       <button className="btn sm primary" aria-label={`Use ${f.name} on the target`} onClick={(e) => attack.send(target === '*' ? attack.selected : target.startsWith('tpl:') ? attack.inside(target.slice(4)) : [target], {
                         label: f.name,

@@ -1,4 +1,4 @@
-import { abilityMod, acFromGear, FEATURE_GROUPS, isCharacter, proficiency, signed, spellAbilityMod, type AttackData, type Feature, type Sheet } from './sheet'
+import { abilityMod, acFromGear, classLevel, FEATURE_GROUPS, hasTrait, isCharacter, proficiency, signed, spellAbilityMod, type AttackData, type Feature, type Sheet } from './sheet'
 import { allSlots, pactSlots, slotsFor } from './levelup'
 
 // What a 5e character's sheet works out from its own numbers after every change, so nothing written on it goes stale as the
@@ -26,6 +26,43 @@ export function attackNumbers(s: Sheet, a: AttackData): { hit: number; damage: n
  * "Weapon attack: +5 to hit. Hit: 7 (1d8 + 3) slashing damage. Versatile (1d10)."
  */
 export function attackText(s: Sheet, a: AttackData): string {
+  return baseAttackText(s, a) + classExtras(s, a)
+}
+
+/** How many attacks the Attack action makes: Extra Attack at 5 (barbarian, fighter, monk, paladin, ranger, or the trait), a fighter's 3 at 11 and 4 at 20. */
+export function attacksPerAction(s: Sheet): number {
+  if (!isCharacter(s)) return 1
+  const f = classLevel(s, 'fighter')
+  if (f >= 20) return 4
+  if (f >= 11) return 3
+  if (f >= 5 || ['barbarian', 'monk', 'paladin', 'ranger'].some((c) => classLevel(s, c) >= 5) || hasTrait(s, /^Extra Attack\b/i)) return 2
+  return 1
+}
+/** A barbarian's Rage damage: +2, +3 from level 9, +4 from 16 (0 for a character who is no barbarian). */
+export function rageDamage(s: Sheet): number {
+  const l = classLevel(s, 'barbarian')
+  return l < 1 ? 0 : l >= 16 ? 4 : l >= 9 ? 3 : 2
+}
+/** A rogue's Sneak Attack dice: 1d6 for every two rogue levels, rounded up. */
+export function sneakAttackDice(s: Sheet): string | null {
+  const l = classLevel(s, 'rogue')
+  return l < 1 ? null : `${Math.ceil(l / 2)}d6`
+}
+/** What the class adds to the text of a weapon attack: the attacks of the Attack action, Rage damage on a Strength attack, Sneak Attack with a finesse or ranged weapon. */
+function classExtras(s: Sheet, a: AttackData): string {
+  if (!isCharacter(s) || s.ruleset === 'pf2e') return ''
+  const out: string[] = []
+  const n = attacksPerAction(s)
+  if (n > 1) out.push(`Attack action: ${n} attacks.`)
+  const rage = rageDamage(s)
+  if (rage && a.ability === 'str') out.push(`Raging: +${rage} damage.`)
+  const sneak = sneakAttackDice(s)
+  if (sneak && (a.ability === 'finesse' || a.ability === 'dex')) out.push(`Sneak Attack: ${sneak} once a turn.`)
+  return out.length ? ` ${out.join(' ')}` : ''
+}
+
+/** The text without what the class adds, as attacks were written before it was added. */
+function baseAttackText(s: Sheet, a: AttackData): string {
   const { hit, damage } = attackNumbers(s, a)
   const parts = (a.note ?? '').split(',').map((x) => x.trim()).filter(Boolean)
   const type = parts[0] && DAMAGE_TYPES.has(parts[0].toLowerCase()) ? parts.shift()!.toLowerCase() : ''
@@ -82,12 +119,6 @@ export function attackFromText(f: Feature, s: Sheet): AttackData | null {
   return null
 }
 
-/**
- * What a change to a character sheet brings along: the attack texts worked out again from the sheet after the change. An attack
- * whose text was changed by hand (it is no longer what the numbers before the change gave) keeps the words and loses its numbers,
- * so the player's text wins. A warlock whose Pact Magic slots were still counted among the other slots gets them apart.
- * Returns the extra fields for the patch, or an empty object.
- */
 /** A monk's Martial Arts die at their monk level (2014: 1d4 to 1d10, 2024: 1d6 to 1d12), or null for a character who is no monk. */
 export function martialArtsDie(s: Sheet): string | null {
   const l = (s.classes ?? []).filter((c) => c.name.trim().toLowerCase() === 'monk').reduce((n, c) => n + c.level, 0)
@@ -96,7 +127,36 @@ export function martialArtsDie(s: Sheet): string | null {
   return dice[[5, 11, 17].filter((x) => l >= x).length]
 }
 const MA_2014 = ['1d4', '1d6', '1d8', '1d10'], MA_2024 = ['1d6', '1d8', '1d10', '1d12']
+/** The damage dice of the monk weapons (2014: simple melee weapons without heavy or two-handed, and shortswords; 2024: also light martial melee weapons). */
+const MONK_WEAPONS: Record<string, string> = { club: '1d4', dagger: '1d4', handaxe: '1d6', javelin: '1d6', 'light hammer': '1d4', mace: '1d6', quarterstaff: '1d6', sickle: '1d4', spear: '1d6', shortsword: '1d6' }
+const MONK_WEAPONS_2024: Record<string, string> = { ...MONK_WEAPONS, scimitar: '1d6' }
+const sides = (d: string) => Number(/d(\d+)$/.exec(d)?.[1] ?? 0)
+/**
+ * The damage die an attack of a monk deals: an unarmed strike the Martial Arts die, a monk weapon the bigger of its own die and the
+ * Martial Arts die. Null when nothing changes (no monk, another weapon, or a die typed by hand that is neither).
+ */
+export function monkDamage(s: Sheet, name: string, damage: string): string | null {
+  const die = martialArtsDie(s)
+  if (!die) return null
+  const n = name.trim().toLowerCase()
+  let want: string | null = null
+  if (/^unarmed strike\b/.test(n)) want = die
+  else {
+    const own = (s.ruleset === '5e-2024' ? MONK_WEAPONS_2024 : MONK_WEAPONS)[n.replace(/\s*\(.*\)$/, '')]
+    if (own) want = sides(die) > sides(own) ? die : own
+    if (own && damage !== own && ![...MA_2014, ...MA_2024].includes(damage)) return null
+  }
+  if (!want || want === damage) return null
+  if (/^unarmed strike\b/.test(n) && ![...MA_2014, ...MA_2024].includes(damage)) return null
+  return want
+}
 
+/**
+ * What a change to a character sheet brings along: the attack texts worked out again from the sheet after the change. An attack
+ * whose text was changed by hand (it is no longer what the numbers before the change gave) keeps the words and loses its numbers,
+ * so the player's text wins. A warlock whose Pact Magic slots were still counted among the other slots gets them apart.
+ * Returns the extra fields for the patch, or an empty object.
+ */
 export function characterDerived(before: Sheet, after: Sheet): Record<string, unknown> {
   if (!isCharacter(after) || after.ruleset === 'pf2e') return {}
   const out: Record<string, unknown> = {}
@@ -109,16 +169,17 @@ export function characterDerived(before: Sheet, after: Sheet): Record<string, un
     const list = after.features[g] ?? []
     let changed = false
     const next = list.map((f) => {
-      if (f.attack && f.text !== attackText(before, f.attack) && f.text !== attackText(after, f.attack)) {
+      // a text that is none of these was written by hand: the attack is not worked out any more
+      if (f.attack && f.text !== attackText(before, f.attack) && f.text !== attackText(after, f.attack) && f.text !== baseAttackText(before, f.attack)) {
         changed = true
         const { attack: _gone, ...rest } = f
         return rest
       }
       let a = f.attack ?? attackFromText(f, before)
       if (!a) return f
-      // a monk's unarmed strike grows with Martial Arts (a die typed by hand that is not a Martial Arts die stays)
-      const die = /^unarmed strike\b/i.test(f.name) ? martialArtsDie(after) : null
-      if (die && a.damage !== die && [...MA_2014, ...MA_2024].includes(a.damage)) a = { ...a, damage: die }
+      // a monk's unarmed strike and monk weapons grow with Martial Arts (a die typed by hand stays)
+      const die = monkDamage(after, f.name, a.damage)
+      if (die) a = { ...a, damage: die }
       const text = attackText(after, a)
       if (f.attack === a && f.text === text) return f
       changed = true
