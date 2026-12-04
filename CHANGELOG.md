@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.113.1 (2026-12-04)
+
+### Bug Fixes
+- a character's numbers follow its level: attacks worked out from the sheet, Pact Magic slots apart and back on a short rest, Mystic Arcanum, hit points for every level, the 2024 class tables and long rest, item bonuses at the table, and counted uses of class features
+
 ## 0.113.0 (2026-12-04)
 
 ### Features
