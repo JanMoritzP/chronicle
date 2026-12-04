@@ -1,5 +1,5 @@
 import { openPage, openTable } from '../lib/ui'
-import { expect, grantAccess, test } from '../fixtures'
+import { expect, grantAccess, test, unique } from '../fixtures'
 
 // Light, walls that stop tokens, the character builder and who plays a character.
 
@@ -150,6 +150,11 @@ test('a character is built step by step with the rules worked out', { tag: '@fea
   await d.getByRole('checkbox', { name: /Survival/ }).check()
   await expect(d.getByRole('checkbox', { name: /Stealth/ })).toBeDisabled()
   await d.getByRole('button', { name: 'Next' }).click()
+  // a fighter's style is Defense unless another is chosen; the usual kit is chain mail and a shield
+  await expect(d.getByRole('radio', { name: /^Defense/ })).toHaveAttribute('aria-checked', 'true')
+  await d.getByRole('button', { name: 'Next' }).click()
+  await expect(d.getByRole('radio', { name: /^The usual kit/ })).toHaveAttribute('aria-checked', 'true')
+  await d.getByRole('button', { name: 'Next' }).click()
   const summary = d.getByLabel('The finished character')
   await expect(summary).toContainText('13hit points')
   await expect(summary).toContainText('19armor class')
@@ -170,6 +175,71 @@ test('a character is built step by step with the rules worked out', { tag: '@fea
   await app.reload()
   await openPage(app, 'Brann')
   await expect(app.getByLabel('Character sheet')).toContainText('Longsword')
+})
+
+test('the builder asks for the level 1 picks, spells from the class list and the equipment', { tag: '@feature:sheet.builder-picks' }, async ({ app, api, makePage }) => {
+  // spells of the class come from the library
+  const lib = await api.json<{ id: string }>('post', '/api/library/collections', { name: unique('Pact lore') })
+  const spell = (name: string, sub: string) => api.json('put', `/api/library/collections/${lib.id}/entries`, { entry: { category: 'spell', name, fields: { main: { template: '5e-spell', data: { name, sub, classes: 'Warlock' } } } } })
+  const cantrip = unique('Hex spark'), first = unique('Pact ward')
+  await spell(cantrip, 'Evocation cantrip')
+  await spell(first, '1st-level abjuration')
+  await makePage('Vexa', { props: { type: 'pc' } })
+  await app.reload()
+  await openPage(app, 'Vexa')
+  await app.getByRole('button', { name: 'Build a character' }).click()
+  const d = app.getByRole('dialog', { name: 'Build a character' })
+  const next = d.getByRole('button', { name: 'Next' })
+  await d.getByRole('radio', { name: /^Warlock/ }).click()
+  await next.click()
+  await d.getByRole('radio', { name: /^Dragonborn/ }).click()
+  await next.click()
+  await d.getByRole('radio', { name: /^Sage/ }).click()
+  await next.click()
+  await next.click()
+  await d.getByRole('checkbox', { name: /Deception/ }).check()
+  await d.getByRole('checkbox', { name: /Intimidation/ }).check()
+  await next.click()
+
+  // a 2014 warlock chooses a patron at level 1, a dragonborn an ancestry, a sage two languages
+  await expect(d.getByRole('region', { name: 'Otherworldly patron' })).toBeVisible()
+  await expect(next).toBeDisabled()
+  await d.getByRole('radio', { name: /^The Fiend/ }).click()
+  await d.getByRole('radio', { name: /^Gold dragon/ }).click()
+  const langs = d.getByRole('region', { name: 'Languages' })
+  await langs.getByRole('button', { name: 'Elvish' }).click()
+  await expect(next).toBeDisabled()
+  await langs.getByRole('button', { name: 'Giant' }).click()
+  await expect(langs.getByRole('button', { name: 'Orc' })).toBeDisabled()
+  await next.click()
+
+  // the spells: ours are in the list; Next waits until the class's number is chosen
+  const cantrips = d.getByRole('region', { name: 'Cantrips' })
+  await expect(cantrips.getByRole('checkbox', { name: cantrip })).toBeVisible()
+  await expect(next).toBeDisabled()
+  for (const g of ['Cantrips', 'Level 1 spells']) {
+    const group = d.getByRole('region', { name: g })
+    const mine = group.getByRole('checkbox', { name: g === 'Cantrips' ? cantrip : first })
+    await mine.click()
+    // other tests' libraries may add spells: fill the rest of the count with whatever is offered
+    while (await group.locator('input:not(:checked):not(:disabled)').count()) await group.locator('input:not(:checked):not(:disabled)').first().click()
+  }
+  await next.click()
+
+  // gold in place of the kit
+  await d.getByRole('radio', { name: /^Gold: 100 gp/ }).click()
+  await next.click()
+  const summary = d.getByLabel('The finished character')
+  await expect(summary).toContainText('Otherworldly patron: The Fiend')
+  await expect(summary).toContainText('Common, Draconic, Elvish, Giant')
+  await expect(summary).toContainText('100 gp')
+  await expect(summary).toContainText(cantrip)
+  await expect(summary).toContainText('Gear: none')
+  await d.getByRole('button', { name: 'Create the character' }).click()
+  await expect(d).toHaveCount(0)
+  const sheet = app.getByLabel('Character sheet')
+  await expect(sheet).toContainText(first)
+  await api.json('delete', `/api/library/collections/${lib.id}`)
 })
 
 test('a page names who plays it, and a reader who plays it may change its sheet', { tag: '@feature:sheet.players' }, async ({ app, as, makePage, world, api }) => {

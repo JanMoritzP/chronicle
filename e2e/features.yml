@@ -514,6 +514,9 @@ areas:
       - id: sheet.builder
         name: "Build a character step by step: class, species, background, scores, skills, and a sheet with the numbers worked out"
         files: [web/src/components/CharacterBuilder.tsx, web/src/lib/builder.ts]
+      - id: sheet.builder-picks
+        name: "The builder asks for the level 1 picks (subclass, fighting style, ancestry or lineage, Origin feat, languages, extra skills and expertise), spells from the class list, and a kit or gold"
+        files: [web/src/components/CharacterBuilder.tsx, web/src/lib/builder.ts]
       - id: sheet.builder-library
         name: "The builder offers Open5e classes, species and backgrounds it does not have, and every homebrew one, with or without rules"
         files: [web/src/lib/open5eRules.ts, web/src/lib/homebrew.ts, web/src/components/CharacterBuilder.tsx]

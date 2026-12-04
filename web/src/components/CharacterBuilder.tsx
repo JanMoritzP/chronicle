@@ -1,9 +1,12 @@
 import { Check, ChevronLeft, ChevronRight, Dices, Plus, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import {
-  buildCharacter, finalScores, grantedSkills, POINT_BUDGET, POINT_COST, pointsSpent, problems, rollScores, STANDARD_ARRAY, suggestedScores,
-  type Choices, type Ruleset,
+  buildCharacter, expertiseCount, extraSkillCount, finalScores, grantedSkills, kitsOf, languagesOf, LANGUAGES, levelOnePicks, pickProblems, POINT_BUDGET,
+  POINT_COST, pointsSpent, problems, rollScores, spellPicks, STANDARD_ARRAY, startingGold, suggestedScores, type Choices, type Ruleset,
 } from '../lib/builder'
+import { api } from '../api'
+import { preferEdition } from '../lib/library'
+import type { ClassSpell } from '../types'
 import { classDef, homebrewCatalog, loadHomebrew, type HomebrewOption, type RulesCategory } from '../lib/homebrew'
 import { useStore } from '../store'
 import { HomebrewDialog } from './Homebrew'
@@ -15,16 +18,15 @@ import { LibraryInput } from './LibraryInput'
 // Making a character step by step, for a person page. Each step shows only what has to be decided there, says what the
 // choice does, and the last step shows the finished sheet's numbers before anything is written to the page.
 
-const STEPS = ['Class', 'Species', 'Background', 'Abilities', 'Skills', 'Finish'] as const
 type Method = 'standard' | 'points' | 'roll' | 'manual'
 const titleCase = (s: string) => s.replace(/\b\w+/g, (w) => (w === 'of' || w === 'and' ? w : w[0].toUpperCase() + w.slice(1)))
 
 export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset: Ruleset; name: string; onCreate: (sheet: Sheet) => void; onClose: () => void }) {
   const rules = useRules()
   const an = rules.abilities
-  const [step, setStepState] = useState(0)
-  const [reached, setReached] = useState(0)
-  const setStep = (i: number) => { setStepState(i); setReached((r) => Math.max(r, i)); setFilter('') }
+  const [stepId, setStepId] = useState('Class')
+  const [reached, setReached] = useState<string[]>(['Class'])
+  const setStep = (id: string) => { setStepId(id); setReached((r) => (r.includes(id) ? r : [...r, id])); setFilter('') }
   const [method, setMethod] = useState<Method>('standard')
   const [rolled, setRolled] = useState<number[]>([])
   const [c, setC] = useState<Choices>({
@@ -67,10 +69,33 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
   const pickClass = (id: string) => {
     const k = cat.classes.find((x) => x.id === id)!
     // the scores follow the class until the person places them by hand
-    set({ classId: id, skills: [], ...(method === 'standard' && !c.classId ? { base: suggestedScores(k) } : {}) })
+    set({ classId: id, skills: [], expertise: [], spells: undefined, kit: undefined, options: keepOptions('species'), ...(method === 'standard' && !c.classId ? { base: suggestedScores(k) } : {}) })
   }
-  const done = [!!cls, !!species, !!bg, ABILITIES.every((a) => c.base[a] >= 3) && (ruleset !== '5e-2024' || !bg?.abilities?.length || !!c.bonus.spread || (!!c.bonus.plus2 && !!c.bonus.plus1 && c.bonus.plus1 !== c.bonus.plus2)), !!cls && c.skills.length === cls.skills.count, !issues.length]
-  const canNext = done[step]
+  /** The picks that belong to the class (kept when the species changes) or to the species (kept when the class changes). */
+  const keepOptions = (of: 'class' | 'species') => Object.fromEntries(Object.entries(c.options ?? {}).filter(([k]) => (of === 'class' ? ['subclass', 'fightingStyle'] : ['ancestry', 'lineage', 'legacy', 'cantrip', 'originFeat']).includes(k)))
+  const picks = levelOnePicks(c, cat)
+  const langs = languagesOf(c, cat)
+  const extraCount = extraSkillCount(c, cat)
+  const exCount = expertiseCount(c)
+  const spellCount = spellPicks(c, cat)
+
+  // the class's spells from the library, for the spells step; an empty library leaves the class's suggestions on the sheet
+  const [library, setLibrary] = useState<ClassSpell[] | null>(null)
+  const spellClass = spellCount && (spellCount.cantrips || spellCount.spells) ? cls?.name ?? '' : ''
+  useEffect(() => {
+    setLibrary(null)
+    if (!spellClass) return
+    let live = true
+    api.librarySpells(spellClass).then((s) => live && setLibrary(preferEdition(s, ruleset).filter((x) => x.level <= 1))).catch(() => live && setLibrary([]))
+    return () => { live = false }
+  }, [spellClass, ruleset])
+  const chosenSpells = c.spells ?? []
+  const available = (lvl: 0 | 1) => (library ?? []).filter((s) => (lvl ? s.level === 1 : s.level === 0)).length
+  const need = { cantrips: Math.min(spellCount?.cantrips ?? 0, available(0)), spells: Math.min(spellCount?.spells ?? 0, available(1)) }
+  const spellsDone = !!library && (!library.length || (chosenSpells.filter((s) => s.level === 0).length === need.cantrips && chosenSpells.filter((s) => s.level === 1).length === need.spells))
+
+  const scoresDone = ABILITIES.every((a) => c.base[a] >= 3) && (ruleset !== '5e-2024' || !bg?.abilities?.length || !!c.bonus.spread || (!!c.bonus.plus2 && !!c.bonus.plus1 && c.bonus.plus1 !== c.bonus.plus2))
+  const skillsDone = !!cls && c.skills.length === cls.skills.count && (c.extraSkills ?? []).length === extraCount && (c.expertise ?? []).length === exCount
 
   // ---- the steps ----
   const classStep = (
@@ -94,7 +119,7 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
     {filterBox(cat.species.length, 'species')}
     <div className="cb-cards" role="radiogroup" aria-label="Species">
       {shown(cat.species, c.speciesId).map((s) => (
-        <button key={s.id} role="radio" aria-checked={c.speciesId === s.id} className={`cb-card${c.speciesId === s.id ? ' on' : ''}`} onClick={() => set({ speciesId: s.id, bonus: { ...c.bonus, free: [] } })}>
+        <button key={s.id} role="radio" aria-checked={c.speciesId === s.id} className={`cb-card${c.speciesId === s.id ? ' on' : ''}`} onClick={() => set({ speciesId: s.id, bonus: { ...c.bonus, free: [] }, options: keepOptions('class'), languages: [], extraSkills: [], expertise: [] })}>
           <b>{s.name}</b>
           {origin(s.id)}
           <span className="muted">{s.size}, speed {s.speed} ft{s.darkvision ? `, darkvision ${s.darkvision} ft` : ''}</span>
@@ -111,7 +136,7 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
     {filterBox(cat.backgrounds.length, 'backgrounds')}
     <div className="cb-cards" role="radiogroup" aria-label="Background">
       {shown(cat.backgrounds, c.backgroundId).map((b) => (
-        <button key={b.id} role="radio" aria-checked={c.backgroundId === b.id} className={`cb-card${c.backgroundId === b.id ? ' on' : ''}`} onClick={() => set({ backgroundId: b.id, skills: c.skills.filter((s) => !b.skills.includes(s)), bonus: { ...c.bonus, plus2: undefined, plus1: undefined } })}>
+        <button key={b.id} role="radio" aria-checked={c.backgroundId === b.id} className={`cb-card${c.backgroundId === b.id ? ' on' : ''}`} onClick={() => set({ backgroundId: b.id, skills: c.skills.filter((s) => !b.skills.includes(s)), bonus: { ...c.bonus, plus2: undefined, plus1: undefined }, languages: [], extraSkills: [], expertise: [] })}>
           <b>{b.name}</b>
           {origin(b.id)}
           <span className="muted">{b.skills.map(titleCase).join(' and ')}</span>
@@ -199,6 +224,8 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
   )
 
   const choosable = cls ? (cls.skills.from === 'any' ? Object.keys(SKILLS) : cls.skills.from) : []
+  const proficient = [...granted, ...c.skills, ...(c.extraSkills ?? [])].filter((k, i, a) => a.indexOf(k) === i)
+  const extraFrom = () => [ruleset === '5e' && species?.id === 'half-elf' && 'Skill Versatility', ruleset === '5e-2024' && species?.id === 'human' && 'Skillful', (bg?.feat === 'Skilled' || c.options?.originFeat === 'Skilled') && 'the Skilled feat'].filter(Boolean).join(', ')
   const skillsStep = cls && (
     <div>
       <p className="muted cb-hint">As a {cls.name.toLowerCase()}, choose {cls.skills.count}. {granted.length ? `You already have ${granted.map(titleCase).join(', ')} from your ${[bg && 'background', species?.skills?.length && 'species'].filter(Boolean).join(' and ')}.` : ''}</p>
@@ -208,12 +235,139 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
           const bonus = abilityMod(scores[SKILLS[k]]) + (has || picked ? 2 : 0)
           return (
             <label key={k} className={`cb-skill${has ? ' granted' : ''}${!allowed && !has ? ' off' : ''}`}>
-              <input type="checkbox" checked={has || picked} disabled={has || !allowed || (!picked && c.skills.length >= cls.skills.count)} onChange={(e) => set({ skills: e.target.checked ? [...c.skills, k] : c.skills.filter((x) => x !== k) })} />
+              <input type="checkbox" checked={has || picked} disabled={has || !allowed || (!picked && c.skills.length >= cls.skills.count)} onChange={(e) => set({ skills: e.target.checked ? [...c.skills, k] : c.skills.filter((x) => x !== k), ...(e.target.checked ? {} : { expertise: (c.expertise ?? []).filter((x) => x !== k) }) })} />
               <span className="grow">{titleCase(k)} <small className="muted">{an[SKILLS[k]].short}</small></span>
               <b>{signed(bonus)}</b>
             </label>
           )
         })}
+      </div>
+      {extraCount > 0 && (
+        <div className="cb-bonus" role="group" aria-label="Skills of your own">
+          <b>Choose {extraCount} more skill{extraCount === 1 ? '' : 's'} of your own <span className="muted">({extraFrom()})</span></b>
+          <div className="cb-row">{Object.keys(SKILLS).filter((k) => !granted.includes(k) && !c.skills.includes(k)).map((k) => {
+            const on = (c.extraSkills ?? []).includes(k)
+            return <button key={k} className={`btn sm${on ? ' primary' : ''}`} aria-pressed={on} disabled={!on && (c.extraSkills ?? []).length >= extraCount} onClick={() => set({ extraSkills: on ? (c.extraSkills ?? []).filter((x) => x !== k) : [...(c.extraSkills ?? []), k], expertise: on ? (c.expertise ?? []).filter((x) => x !== k) : c.expertise })}>{titleCase(k)}</button>
+          })}</div>
+        </div>
+      )}
+      {exCount > 0 && (
+        <div className="cb-bonus" role="group" aria-label="Expertise">
+          <b>Expertise: double your proficiency bonus for {exCount} of your skills</b>
+          <div className="cb-row">{proficient.map((k) => {
+            const on = (c.expertise ?? []).includes(k)
+            return <button key={k} className={`btn sm${on ? ' primary' : ''}`} aria-pressed={on} disabled={!on && (c.expertise ?? []).length >= exCount} onClick={() => set({ expertise: on ? (c.expertise ?? []).filter((x) => x !== k) : [...(c.expertise ?? []), k] })}>{titleCase(k)}</button>
+          })}</div>
+          {!proficient.length && <span className="muted">Choose your skills first.</span>}
+        </div>
+      )}
+    </div>
+  )
+
+  // ---- level 1 picks and languages
+  const choicesStep = (
+    <div className="cb-choices">
+      {picks.map((p) => {
+        const value = c.options?.[p.id] ?? ''
+        const choose = (v: string) => set({ options: { ...(c.options ?? {}), [p.id]: v } })
+        const typed = p.free && value && !p.options.some((o) => o.value === value)
+        return (
+          <section key={p.id} className="cb-pick-group" aria-label={p.label}>
+            <h4>{p.label}{p.default && !value ? <span className="muted"> · {p.default} unless you choose another</span> : null}</h4>
+            <p className="muted cb-hint">{p.hint}</p>
+            <div className="cb-cards small" role="radiogroup" aria-label={p.label}>
+              {p.options.map((o) => {
+                const on = (value || p.default) === o.value
+                return (
+                  <button key={o.value} role="radio" aria-checked={on} className={`cb-card${on ? ' on' : ''}`} onClick={() => choose(o.value)}>
+                    <b>{o.label}</b>
+                    {o.text && <small>{o.text}</small>}
+                  </button>
+                )
+              })}
+            </div>
+            {p.free && <input className={`input cb-free${typed ? ' on' : ''}`} aria-label={`${p.label} by name`} placeholder="Or type its name" value={typed ? value : ''} onChange={(e) => choose(e.target.value)} />}
+          </section>
+        )
+      })}
+      {langs.open > 0 && (
+        <section className="cb-pick-group" aria-label="Languages">
+          <h4>Languages</h4>
+          <p className="muted cb-hint">You speak {langs.known.join(' and ') || 'no language yet'}. Choose {langs.open} more ({(c.languages ?? []).length} chosen).</p>
+          <div className="cb-row">{LANGUAGES.filter((l) => !langs.known.includes(l)).map((l) => {
+            const on = (c.languages ?? []).includes(l)
+            return <button key={l} className={`btn sm${on ? ' primary' : ''}`} aria-pressed={on} disabled={!on && (c.languages ?? []).length >= langs.open} onClick={() => set({ languages: on ? (c.languages ?? []).filter((x) => x !== l) : [...(c.languages ?? []), l] })}>{l}</button>
+          })}</div>
+        </section>
+      )}
+    </div>
+  )
+
+  // ---- spells from the class's list
+  const toggleSpell = (s: ClassSpell) => {
+    const on = chosenSpells.some((x) => x.name === s.name && x.level === s.level)
+    set({ spells: on ? chosenSpells.filter((x) => !(x.name === s.name && x.level === s.level)) : [...chosenSpells, { name: s.name, level: s.level, key: s.key }] })
+  }
+  const spellSection = (lvl: 0 | 1, max: number) => {
+    const list = (library ?? []).filter((s) => s.level === lvl)
+    const count = chosenSpells.filter((s) => s.level === lvl).length
+    if (!max) return null
+    return (
+      <section className="cb-pick-group" aria-label={lvl ? 'Level 1 spells' : 'Cantrips'}>
+        <h4>{lvl ? (spellCount?.book ? 'Spells for your spellbook' : 'Level 1 spells') : 'Cantrips'} <span className="muted">· {count} of {max}</span></h4>
+        <div className="cb-skills">
+          {list.map((s) => {
+            const on = chosenSpells.some((x) => x.name === s.name && x.level === lvl)
+            return (
+              <label key={s.key} className={`cb-skill${!on && count >= max ? ' off' : ''}`}>
+                <input type="checkbox" checked={on} disabled={!on && count >= max} onChange={() => toggleSpell(s)} />
+                <span className="grow" data-lib-key={s.key}>{s.name} <small className="muted">{[s.school, s.ritual && 'ritual', s.concentration && 'concentration'].filter(Boolean).join(' · ')}</small></span>
+              </label>
+            )
+          })}
+        </div>
+      </section>
+    )
+  }
+  const spellsStep = cls && spellCount && (
+    <div>
+      {library == null ? <p className="muted">Loading the {cls.name.toLowerCase()} spells…</p>
+        : !library.length ? <p className="muted cb-hint">The library has no {cls.name.toLowerCase()} spells yet, so the sheet starts with suggested ones you can change there. The owner can download the library in Library.</p>
+          : <>
+            <p className="muted cb-hint">
+              {spellCount.book
+                ? `A wizard writes ${spellCount.spells} level 1 spells in their spellbook and prepares some of them each day on the sheet.`
+                : spellCount.prepares ? `A ${cls.name.toLowerCase()} prepares ${spellCount.spells} level 1 spells; you can change them after a long rest.` : `A ${cls.name.toLowerCase()} knows ${spellCount.spells} level 1 spells.`}
+              {' '}Click a name on the sheet later to read the spell.
+            </p>
+            {spellSection(0, need.cantrips)}
+            {spellSection(1, need.spells)}
+          </>}
+    </div>
+  )
+
+  // ---- equipment: a kit or gold
+  const kitId = c.kit || 'kit'
+  const finalMods = Object.fromEntries(ABILITIES.map((a) => [a, abilityMod(scores[a])])) as Record<Ability, number>
+  const equipmentStep = cls && (
+    <div>
+      <p className="muted cb-hint">Start with a ready kit, or take gold and buy your own gear from the equipment list with your GM.</p>
+      <div className="cb-cards" role="radiogroup" aria-label="Equipment">
+        {kitsOf(cls).map((k) => {
+          const ac = k.ac(finalMods)
+          return (
+            <button key={k.id} role="radio" aria-checked={kitId === k.id} className={`cb-card${kitId === k.id ? ' on' : ''}`} onClick={() => set({ kit: k.id })}>
+              <b>{k.id === 'kit' ? 'The usual kit' : k.label.split(':')[0]}</b>
+              <span className="muted">Armor class {ac.value} ({ac.note})</span>
+              <small>{k.kit.map((i) => (i.qty && i.qty > 1 ? `${i.qty} ${i.name.toLowerCase()}` : i.name)).join(', ')}</small>
+            </button>
+          )
+        })}
+        <button role="radio" aria-checked={kitId === 'gold'} className={`cb-card${kitId === 'gold' ? ' on' : ''}`} onClick={() => set({ kit: 'gold' })}>
+          <b>Gold: {startingGold(c)} gp</b>
+          <span className="muted">Buy your own equipment</span>
+          <small>{ruleset === '5e-2024' ? 'The class’s gold and the background’s 50 gp, in place of both kits.' : 'The average starting wealth of the class, in place of the class and background equipment.'}</small>
+        </button>
       </div>
     </div>
   )
@@ -233,20 +387,36 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
             <span><b>{preview.hp.max}</b>hit points</span>
             <span><b>{preview.ac.value}</b>armor class<small>{preview.ac.note}</small></span>
             <span><b>{preview.speed.walk}</b>ft speed</span>
-            <span><b>{signed(abilityMod(preview.abilities.dex))}</b>initiative</span>
+            <span><b>{signed(preview.initiative ?? abilityMod(preview.abilities.dex))}</b>initiative</span>
             <span><b>+2</b>proficiency</span>
           </div>
           <div className="cb-stats">{ABILITIES.map((a) => <span key={a}><b>{preview.abilities[a]}</b>{an[a].short} {signed(abilityMod(preview.abilities[a]))}</span>)}</div>
           <p><b>Saves:</b> {preview.profs!.saves.map((a) => an[a].name).join(', ')}. <b>Skills:</b> {Object.keys(preview.profs!.skills).map(titleCase).join(', ')}.</p>
+          {preview.classes?.[0]?.subclass && <p><b>{picks.find((p) => p.id === 'subclass')?.label ?? 'Subclass'}:</b> {preview.classes[0].subclass}.</p>}
           <p><b>Features:</b> {preview.features.traits.map((f) => f.name).join(', ')}.</p>
-          <p><b>Gear:</b> {preview.inventory!.length ? preview.inventory!.map((i) => (i.qty > 1 ? `${i.qty} ${i.name.toLowerCase()}` : i.name.toLowerCase())).join(', ') : 'none'}.</p>
-          {preview.spellcasting?.ability && <p><b>Spells:</b> {an[preview.spellcasting.ability].name}; {(preview.spellcasting.slots[0]?.total ?? 0) || 'no'} first-level slots. A starting list is on the sheet to change.</p>}
+          <p><b>Languages:</b> {preview.languages}.</p>
+          <p><b>Gear:</b> {preview.inventory!.length ? preview.inventory!.map((i) => (i.qty > 1 ? `${i.qty} ${i.name.toLowerCase()}` : i.name.toLowerCase())).join(', ') : 'none'}{preview.currency?.gp ? `; ${preview.currency.gp} gp` : ''}.</p>
+          {preview.spellcasting?.ability && <p><b>Spells:</b> {an[preview.spellcasting.ability].name}; {(preview.spellcasting.slots[0]?.total ?? 0) || 'no'} first-level slots.{preview.spellList?.length ? ` ${preview.spellList.map((x) => x.name).join(', ')}.` : ' A starting list is on the sheet to change.'}</p>}
         </div>
       )}
     </div>
   )
 
-  const body = [classStep, speciesStep, backgroundStep, abilitiesStep, skillsStep, finishStep][step]
+  // the steps this character needs: the picks, spells and equipment steps only when there is something to choose
+  const steps: { id: string; done: boolean; body: React.ReactNode }[] = [
+    { id: 'Class', done: !!cls, body: classStep },
+    { id: 'Species', done: !!species, body: speciesStep },
+    { id: 'Background', done: !!bg, body: backgroundStep },
+    { id: 'Abilities', done: scoresDone, body: abilitiesStep },
+    { id: 'Skills', done: skillsDone, body: skillsStep },
+    ...(picks.length || langs.open ? [{ id: 'Choices', done: !pickProblems(c, cat).length, body: choicesStep }] : []),
+    ...(spellClass ? [{ id: 'Spells', done: spellsDone, body: spellsStep }] : []),
+    ...(cls ? [{ id: 'Equipment', done: true, body: equipmentStep }] : []),
+    { id: 'Finish', done: !issues.length, body: finishStep },
+  ]
+  const step = Math.max(0, steps.findIndex((s) => s.id === stepId))
+  const canNext = steps[step].done
+  const body = steps[step].body
   return (
     <div className="overlay dialog-overlay" onMouseDown={onClose}>
       <div className="dialog cb" role="dialog" aria-modal="true" aria-label="Build a character" onMouseDown={(e) => e.stopPropagation()}>
@@ -258,18 +428,21 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
           <button className="icon-btn" aria-label="Close" onClick={onClose}><X size={16} /></button>
         </header>
         <ol className="cb-steps">
-          {STEPS.map((s, i) => (
-            <li key={s}><button className={`${i === step ? 'on' : ''}${done[i] && i < reached ? ' done' : ''}`} disabled={i > 0 && !done.slice(0, i).every(Boolean)} onClick={() => setStep(i)}>
-              <span className="cb-num">{done[i] && i < reached && i !== step ? <Check size={12} /> : i + 1}</span>{s}
-            </button></li>
-          ))}
+          {steps.map((s, i) => {
+            const was = reached.includes(s.id) && i !== step
+            return (
+              <li key={s.id}><button className={`${i === step ? 'on' : ''}${s.done && was ? ' done' : ''}`} disabled={i > 0 && !steps.slice(0, i).every((x) => x.done)} onClick={() => setStep(s.id)}>
+                <span className="cb-num">{s.done && was ? <Check size={12} /> : i + 1}</span>{s.id}
+              </button></li>
+            )
+          })}
         </ol>
         <div className="cb-body">{body}</div>
         <footer className="cb-foot">
           <span className="muted cb-sofar">{[cls?.name, species?.name, bg?.name].filter(Boolean).join(' · ') || 'Nothing chosen yet'}</span>
-          {step > 0 && <button className="btn" onClick={() => setStep(step - 1)}><ChevronLeft size={14} /> Back</button>}
-          {step < STEPS.length - 1
-            ? <button className="btn primary" disabled={!canNext} onClick={() => setStep(step + 1)}>Next <ChevronRight size={14} /></button>
+          {step > 0 && <button className="btn" onClick={() => setStep(steps[step - 1].id)}><ChevronLeft size={14} /> Back</button>}
+          {step < steps.length - 1
+            ? <button className="btn primary" disabled={!canNext} onClick={() => setStep(steps[step + 1].id)}>Next <ChevronRight size={14} /></button>
             : <button className="btn primary" disabled={!preview} onClick={() => preview && onCreate(preview)}><Dices size={14} /> Create the character</button>}
         </footer>
         {making && <HomebrewDialog category={making} ruleset={ruleset} onClose={() => setMaking(null)} onDone={(m) => {
@@ -279,9 +452,9 @@ export function CharacterBuilder({ ruleset, name, onCreate, onClose }: { ruleset
           const opt: HomebrewOption = { id: m.pageId ? `page:${m.pageId}` : `lib:${m.key}`, category, name: m.name, rules: m.rules, from: m.pageId ? 'this world' : 'a library', pageId: m.pageId, libKey: m.key }
           setHomebrew((h) => [...h, opt])
           // what was just made is chosen
-          if (category === 'class') set({ classId: opt.id, skills: [], ...(method === 'standard' && !c.classId ? { base: suggestedScores(classDef(opt.id, m.name, m.rules)) } : {}) })
-          if (category === 'species') set({ speciesId: opt.id, bonus: { ...c.bonus, free: [] } })
-          if (category === 'background') set({ backgroundId: opt.id, bonus: { ...c.bonus, plus2: undefined, plus1: undefined } })
+          if (category === 'class') set({ classId: opt.id, skills: [], expertise: [], spells: undefined, kit: undefined, options: keepOptions('species'), ...(method === 'standard' && !c.classId ? { base: suggestedScores(classDef(opt.id, m.name, m.rules)) } : {}) })
+          if (category === 'species') set({ speciesId: opt.id, bonus: { ...c.bonus, free: [] }, options: keepOptions('class'), languages: [], extraSkills: [], expertise: [] })
+          if (category === 'background') set({ backgroundId: opt.id, bonus: { ...c.bonus, plus2: undefined, plus1: undefined }, languages: [], extraSkills: [], expertise: [] })
         }} />}
       </div>
     </div>

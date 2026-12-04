@@ -27,7 +27,7 @@ The admin dashboard is on `http://localhost:3001`. Set `ADMIN_PANEL_PASSWORD` fo
 This repo contains a ready store in `umbrel/`. Umbrel pulls a prebuilt image, so the image has to exist first.
 
 1. Push this repo to GitHub.
-2. Publish the image: push a tag (`git tag v1.0.0 && git push --tags`). `.github/workflows/image.yml` builds `ghcr.io/<you>/chronicle:1.0.0` for amd64. Make the package public (GitHub → Packages → Package settings).
+2. Publish the image. No workflow does this yet, so build and push it by hand for amd64: `docker login ghcr.io`, then `docker build --platform linux/amd64 -t ghcr.io/<you>/chronicle:1.0.0 .` and `docker push ghcr.io/<you>/chronicle:1.0.0`. Make the package public (GitHub → Packages → Package settings).
 3. In `umbrel/chronicle-chronicle/docker-compose.yml` set `image:` to that name. Umbrel wants images pinned by digest: after the first publish, append `@sha256:<digest>` (shown on the package page). In `umbrel-app.yml` fill in `repo`, `support`, `submitter`, `submission`.
 4. Put the contents of `umbrel/` in the root of a GitHub repo of its own (or keep this repo and use a branch): the store file `umbrel-app-store.yml` must be in the root, next to the `chronicle-chronicle/` folder.
 5. In Umbrel: App Store → ⋯ → Community App Stores → add the repo URL → install Chronicle.

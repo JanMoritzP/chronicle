@@ -1,6 +1,6 @@
-import { buildCharacter, CLASSES, finalScores, grantedSkills, pointsSpent, problems, rollScores, suggestedScores, type Choices } from '../web/src/lib/builder'
+import { buildCharacter, CLASSES, extraSkillCount, finalScores, grantedSkills, languagesOf, levelOnePicks, pointsSpent, problems, rollScores, spellPicks, startingGold, suggestedScores, type Choices } from '../web/src/lib/builder'
 import { homebrewCatalog, type HomebrewOption } from '../web/src/lib/homebrew'
-import { characterLevel, proficiency, saveBonus, skillBonus, spellDC } from '../web/src/lib/sheet'
+import { characterLevel, initiativeBonus, proficiency, saveBonus, skillBonus, spellDC } from '../web/src/lib/sheet'
 
 let failed = 0
 const check = (name: string, ok: boolean, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${extra}`); if (!ok) failed++ }
@@ -79,5 +79,65 @@ check('nothing is left in the text when every spell went into the list', wiz.spe
 const cleric = buildCharacter({ ...base, classId: 'cleric', base: suggestedScores(CLASSES.find((c) => c.id === 'cleric')!), skills: ['insight', 'religion'] })
 check('a cleric has its spells prepared', (cleric.spellList ?? []).filter((x) => x.level === 1).every((x) => x.prepared) && (cleric.spellList ?? []).some((x) => x.name === 'Bless'))
 check('a fighter has no spells', !buildCharacter(base).spellList)
+
+// ---- level 1 picks: fighting style, subclass, species choices, languages, expertise, spells and equipment
+const archer = buildCharacter({ ...base, options: { fightingStyle: 'Archery' }, kit: 'archer' })
+check('an archer fighter: leather armor, +2 to hit with the longbow, no Defense', archer.ac.value === 11 + 2 && archer.features.actions[0].text.includes('+6 to hit') && archer.features.traits.some((f) => f.name === 'Fighting Style: Archery'), archer.features.actions[0].text)
+const duelist = buildCharacter({ ...base, options: { fightingStyle: 'Dueling' } })
+check('Dueling adds 2 to one-handed melee damage, not to the crossbow', duelist.features.actions[0].text.includes('1d8+4') && duelist.features.actions[1].text.includes('1d8+2'), duelist.features.actions.map((a) => a.text).join(' | '))
+check('Defense needs armor: a fighter with gold has none', buildCharacter({ ...base, kit: 'gold' }).ac.value === 10 + 2 && !buildCharacter({ ...base, kit: 'gold' }).ac.note.includes('Defense'))
+const goldFighter = buildCharacter({ ...base, kit: 'gold' })
+check('gold instead of a kit: no gear, the class gold and an unarmed strike', !goldFighter.inventory!.length && goldFighter.currency!.gp === startingGold(base) && goldFighter.features.actions[0].name === 'Unarmed strike', JSON.stringify(goldFighter.currency))
+check('a barbarian with gold keeps Unarmored Defense', buildCharacter({ ...base, classId: 'barbarian', kit: 'gold', skills: ['athletics', 'survival'] }).ac.note === 'Unarmored Defense')
+check('2024 gold adds the background 50 gp', startingGold({ ruleset: '5e-2024', classId: 'fighter' }) === 205 && startingGold({ ruleset: '5e', classId: 'fighter' }) === 125)
+
+const warlock: Choices = { ...base, classId: 'warlock', speciesId: 'tiefling', backgroundId: 'criminal', base: suggestedScores(CLASSES.find((c) => c.id === 'warlock')!), skills: ['arcana', 'history'] }
+check('a 2014 warlock picks a patron at level 1', levelOnePicks(warlock).some((p) => p.id === 'subclass' && p.options.some((o) => o.value === 'The Fiend')))
+check('no patron chosen is named', problems(warlock).some((p) => p.includes('otherworldly patron')), problems(warlock).join(' '))
+check('a 2024 warlock picks no subclass at level 1', !levelOnePicks({ ...warlock, ruleset: '5e-2024' }).some((p) => p.id === 'subclass'))
+const wl = buildCharacter({ ...warlock, options: { subclass: 'The Great Old One' } })
+check('a patron typed by name goes on the class', wl.classes?.[0]?.subclass === 'The Great Old One')
+check('a 2014 tiefling knows Thaumaturgy, which does not count as a warlock cantrip', (wl.spellList ?? []).some((s) => s.name === 'Thaumaturgy' && s.always))
+
+const dragon: Choices = { ...base, speciesId: 'dragonborn', options: { ancestry: 'Silver' } }
+const db = buildCharacter(dragon)
+check('a silver dragonborn resists cold and says so on the breath weapon', db.resistances === 'cold' && db.features.traits.some((t) => t.name === 'Breath Weapon' && t.text.includes('cold')) && db.species.includes('silver'))
+check('a dragonborn without an ancestry is asked for one', problems({ ...dragon, options: {} }).some((p) => p.includes('draconic ancestry')))
+
+const halfElfRogue: Choices = { ...base, classId: 'rogue', speciesId: 'half-elf', backgroundId: 'urchin', bonus: { free: ['dex', 'con'] }, skills: ['acrobatics', 'deception', 'insight', 'perception'], extraSkills: ['arcana', 'history'], expertise: ['stealth', 'perception'], languages: ['Draconic'] }
+check('a half-elf rogue has no open choices when everything is chosen', problems(halfElfRogue).length === 0, problems(halfElfRogue).join(' '))
+check('a half-elf chooses two skills of their own', extraSkillCount(halfElfRogue) === 2 && problems({ ...halfElfRogue, extraSkills: [] }).some((p) => p.includes('2 more skills')))
+check('a rogue is asked for expertise', problems({ ...halfElfRogue, expertise: [] }).some((p) => p.includes('expertise')))
+const rogue = buildCharacter(halfElfRogue)
+check('expertise doubles the proficiency bonus', rogue.profs!.skills.stealth === 'e' && skillBonus(rogue, 'stealth') === skillBonus(rogue, 'acrobatics') + 2, `${skillBonus(rogue, 'stealth')} ${skillBonus(rogue, 'acrobatics')}`)
+check('the chosen skills of your own count', rogue.profs!.skills.arcana === 'p' && rogue.profs!.skills.history === 'p')
+check('the chosen language joins the ones the species gives', rogue.languages === 'Common, Elvish, Draconic', rogue.languages)
+check('a language not yet chosen is named, and the sheet still says how many are open', problems({ ...halfElfRogue, languages: [] }).some((p) => p.includes('1 more language')) && buildCharacter({ ...halfElfRogue, languages: [] }).languages.endsWith('and 1 more'))
+check('a sage background leaves two languages open', languagesOf({ ruleset: '5e', speciesId: 'dwarf', backgroundId: 'sage' }).open === 2 && languagesOf({ ruleset: '5e', speciesId: 'dwarf', backgroundId: 'sage' }).known.join() === 'Common,Dwarvish')
+check('languages are not in the tools line any more', !buildCharacter({ ...base, backgroundId: 'sage', languages: ['Elvish', 'Giant'] }).profs!.tools.toLowerCase().includes('language'))
+
+const human24: Choices = { ...modern, speciesId: 'human', backgroundId: 'farmer', bonus: { spread: true }, options: { originFeat: 'Alert' }, extraSkills: ['stealth'], languages: ['Elvish', 'Orc'] }
+const h24 = buildCharacter(human24)
+check('a 2024 human farmer with Alert: Tough adds 2 hit points, Alert the proficiency bonus to initiative', h24.hp.max === 10 + Math.floor((finalScores(human24).con - 10) / 2) + 2 && initiativeBonus(h24) === Math.floor((h24.abilities.dex - 10) / 2) + 2, `${h24.hp.max} ${initiativeBonus(h24)}`)
+check('both feats are on the sheet with what they do', h24.features.traits.some((f) => f.name === 'Tough (feat)' && f.text.includes('2')) && h24.features.traits.some((f) => f.name === 'Alert (feat)'))
+check('the Skilled feat gives three skills of your own', extraSkillCount({ ...human24, options: { originFeat: 'Skilled' } }) === 4)
+check('a 2024 human is asked for their Versatile feat', problems({ ...human24, options: {} }).some((p) => p.includes('origin feat')))
+
+const drow = buildCharacter({ ...modern, speciesId: 'elf', options: { lineage: 'Drow' }, languages: ['Elvish', 'Undercommon'] })
+check('a drow sees 120 feet and knows Dancing Lights', drow.senses.darkvision === 120 && (drow.spellList ?? []).some((s) => s.name === 'Dancing Lights' && s.level === 0) && drow.species === 'Elf (drow)')
+check('a wood elf walks 35 feet', buildCharacter({ ...modern, speciesId: 'elf', options: { lineage: 'Wood elf' } }).speed.walk === 35)
+const infernal = buildCharacter({ ...modern, speciesId: 'tiefling', options: { legacy: 'Infernal' } })
+check('an infernal tiefling resists fire and knows Fire Bolt and Thaumaturgy', infernal.resistances === 'fire' && ['Fire Bolt', 'Thaumaturgy'].every((n) => (infernal.spellList ?? []).some((s) => s.name === n)))
+check('a fighter with species cantrips casts them with a set ability', infernal.spellcasting?.ability === 'int')
+check('a 2014 high elf is asked for a wizard cantrip', levelOnePicks({ ...base, speciesId: 'elf' }).some((p) => p.id === 'cantrip'))
+
+check('spells to choose: a 2014 cleric prepares Wisdom + 1', spellPicks({ ...base, classId: 'cleric', base: suggestedScores(CLASSES.find((c) => c.id === 'cleric')!) })?.spells === 3 + 1)
+check('spells to choose: a 2024 paladin prepares two and has no cantrips, a 2014 one casts nothing yet', spellPicks({ ...modern, classId: 'paladin' })?.spells === 2 && spellPicks({ ...modern, classId: 'paladin' })?.cantrips === 0 && spellPicks({ ...base, classId: 'paladin' }) === null)
+check('spells to choose: a wizard fills a spellbook of six', spellPicks({ ...base, classId: 'wizard' })?.book === true && spellPicks({ ...base, classId: 'wizard' })?.spells === 6)
+const pick: Choices = { ...base, classId: 'cleric', options: { subclass: 'Life Domain' }, skills: ['insight', 'history'], spells: [{ name: 'Guidance', level: 0, key: 'srd:guidance' }, { name: 'Bless', level: 1 }] }
+const pc = buildCharacter(pick)
+check('chosen spells replace the suggestions, prepared where the class prepares', (pc.spellList ?? []).length === 2 && pc.spellList!.find((s) => s.name === 'Bless')?.prepared === true && pc.spellList!.find((s) => s.name === 'Guidance')?.key === 'srd:guidance' && pc.spells === '')
+check('a domain chosen at level 1 is on the sheet', pc.classes?.[0]?.subclass === 'Life Domain')
+check('without chosen spells the suggestions stay', (buildCharacter({ ...pick, spells: undefined }).spellList ?? []).some((s) => s.name === 'Sacred Flame'))
 if (failed) { console.log(`${failed} failed`); process.exit(1) }
 console.log('all passed')

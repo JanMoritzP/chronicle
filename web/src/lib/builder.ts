@@ -1,6 +1,6 @@
 import { ABILITIES, abilityMod, emptyCharacter, type Ability, type Feature, type InventoryItem, type Proficiency, type Sheet, type SpellEntry } from './sheet'
 import { spellsFromText } from './spells'
-import { allSlots } from './levelup'
+import { allSlots, SUBCLASSES, subclassLevel } from './levelup'
 
 // Making a new 5e character step by step: class, species, background, ability scores, skills, equipment. The rules are the
 // System Reference Document's (5.1 for the 2014 rules, 5.2 for 2024), kept short: names, numbers and one line per feature,
@@ -223,7 +223,239 @@ export interface Choices {
   /** skills picked from the class's list */
   skills: string[]
   alignment?: string
+  /** skills of the player's choice on top of the class's: a 2014 half-elf (2), a 2024 human (1), the Skilled feat (3) */
+  extraSkills?: string[]
+  /** skills whose proficiency bonus is doubled (a rogue's two) */
+  expertise?: string[]
+  /** the level 1 picks by their id (see levelOnePicks): subclass, fightingStyle, ancestry, lineage, legacy, cantrip, originFeat */
+  options?: Record<string, string>
+  /** languages of the player's choice, where the species or background leaves some open */
+  languages?: string[]
+  /** cantrips and level 1 spells chosen from the class's list; missing: the class's suggested ones */
+  spells?: { name: string; level: number; key?: string }[]
+  /** the starting equipment: the class's kit (missing or 'kit'), another kit of the class by id, or 'gold' to buy your own */
+  kit?: string
 }
+
+// ---------- level 1 picks ----------
+
+export interface PickOption { value: string; label: string; text?: string }
+export interface LevelPick {
+  id: string
+  label: string
+  hint: string
+  options: PickOption[]
+  /** a name can be typed in place of the options (a subclass from another book) */
+  free?: boolean
+  /** what the sheet uses when nothing is picked; a pick without one must be made */
+  default?: string
+}
+
+const FIGHTING_STYLES: Record<Ruleset, PickOption[]> = {
+  '5e': [
+    { value: 'Archery', label: 'Archery', text: '+2 to attack rolls with ranged weapons.' },
+    { value: 'Defense', label: 'Defense', text: '+1 armor class while wearing armor.' },
+    { value: 'Dueling', label: 'Dueling', text: '+2 damage with a melee weapon in one hand and no other weapon.' },
+    { value: 'Great Weapon Fighting', label: 'Great Weapon Fighting', text: 'Reroll a 1 or 2 on a damage die of a two-handed or versatile melee weapon held in two hands.' },
+    { value: 'Protection', label: 'Protection', text: 'With a shield, use your reaction to give disadvantage to an attack on a creature next to you.' },
+    { value: 'Two-Weapon Fighting', label: 'Two-Weapon Fighting', text: 'Add your ability modifier to the damage of the second attack when fighting with two weapons.' },
+  ],
+  '5e-2024': [
+    { value: 'Archery', label: 'Archery', text: '+2 to attack rolls with ranged weapons.' },
+    { value: 'Defense', label: 'Defense', text: '+1 armor class while wearing light, medium or heavy armor.' },
+    { value: 'Great Weapon Fighting', label: 'Great Weapon Fighting', text: 'Treat a 1 or 2 on a damage die of a two-handed or versatile melee weapon held in two hands as a 3.' },
+    { value: 'Two-Weapon Fighting', label: 'Two-Weapon Fighting', text: 'Add your ability modifier to the damage of the extra attack of a light weapon.' },
+  ],
+}
+
+/** The dragons a dragonborn descends from and the damage of their breath. */
+export const DRAGON_ANCESTRIES: [string, string][] = [['Black', 'acid'], ['Blue', 'lightning'], ['Brass', 'fire'], ['Bronze', 'lightning'], ['Copper', 'acid'], ['Gold', 'fire'], ['Green', 'poison'], ['Red', 'fire'], ['Silver', 'cold'], ['White', 'cold']]
+
+interface Lineage extends PickOption { cantrip?: string; darkvision?: number; speed?: number; resistance?: string }
+const ELF_LINEAGES: Lineage[] = [
+  { value: 'Drow', label: 'Drow', text: 'Darkvision 120 feet and the Dancing Lights cantrip; Faerie Fire at level 3, Darkness at 5.', cantrip: 'Dancing Lights', darkvision: 120 },
+  { value: 'High elf', label: 'High elf', text: 'The Prestidigitation cantrip, swapped for another wizard cantrip after a long rest; Detect Magic at level 3, Misty Step at 5.', cantrip: 'Prestidigitation' },
+  { value: 'Wood elf', label: 'Wood elf', text: 'Speed 35 feet and the Druidcraft cantrip; Longstrider at level 3, Pass without Trace at 5.', cantrip: 'Druidcraft', speed: 35 },
+]
+const GNOME_LINEAGES: Lineage[] = [
+  { value: 'Forest gnome', label: 'Forest gnome', text: 'The Minor Illusion cantrip, and Speak with Animals proficiency bonus times per long rest.', cantrip: 'Minor Illusion' },
+  { value: 'Rock gnome', label: 'Rock gnome', text: 'The Mending and Prestidigitation cantrips, and tiny clockwork devices.', cantrip: 'Mending' },
+]
+const GIANT_ANCESTRIES: Lineage[] = [
+  { value: "Cloud's Jaunt", label: "Cloud's Jaunt", text: 'Bonus action: teleport up to 30 feet to a space you can see.' },
+  { value: "Fire's Burn", label: "Fire's Burn", text: 'When you hit with an attack, deal an extra 1d10 fire damage.' },
+  { value: "Frost's Chill", label: "Frost's Chill", text: 'When you hit with an attack, deal an extra 1d6 cold damage and reduce the speed of the target by 10 feet.' },
+  { value: "Hill's Tumble", label: "Hill's Tumble", text: 'When you hit a Large or smaller creature, knock it prone.' },
+  { value: "Stone's Endurance", label: "Stone's Endurance", text: 'Reaction when you take damage: reduce it by 1d12 + your Constitution modifier.' },
+  { value: "Storm's Thunder", label: "Storm's Thunder", text: 'Reaction when a creature within 60 feet damages you: deal 1d8 thunder damage to it.' },
+]
+const FIENDISH_LEGACIES: Lineage[] = [
+  { value: 'Abyssal', label: 'Abyssal', text: 'Resistance to poison damage and the Poison Spray cantrip; Ray of Sickness at level 3, Hold Person at 5.', cantrip: 'Poison Spray', resistance: 'poison' },
+  { value: 'Chthonic', label: 'Chthonic', text: 'Resistance to necrotic damage and the Chill Touch cantrip; False Life at level 3, Ray of Enfeeblement at 5.', cantrip: 'Chill Touch', resistance: 'necrotic' },
+  { value: 'Infernal', label: 'Infernal', text: 'Resistance to fire damage and the Fire Bolt cantrip; Hellish Rebuke at level 3, Darkness at 5.', cantrip: 'Fire Bolt', resistance: 'fire' },
+]
+/** The wizard cantrips of the 2014 rules, for a high elf's. */
+export const WIZARD_CANTRIPS = ['Acid Splash', 'Chill Touch', 'Dancing Lights', 'Fire Bolt', 'Light', 'Mage Hand', 'Mending', 'Message', 'Minor Illusion', 'Poison Spray', 'Prestidigitation', 'Ray of Frost', 'Shocking Grasp', 'True Strike']
+
+/** The Origin feats of the 2024 rules, one line each, for a background's feat and a human's Versatile. */
+export const ORIGIN_FEATS: Record<string, string> = {
+  Alert: 'Add your proficiency bonus to initiative (already added), and swap initiative with a willing ally.',
+  Crafter: "Proficiency with three artisan's tools, 20% off nonmagical gear, and quick crafting after a long rest.",
+  Healer: "Use a healer's kit to spend a hit die and heal that much plus your proficiency bonus; reroll 1s on healing dice.",
+  Lucky: 'Luck points equal to your proficiency bonus per long rest: advantage on a d20 test, or disadvantage on an attack against you.',
+  'Magic Initiate': 'Two cantrips and one level 1 spell of the class named, the spell once per long rest without a slot.',
+  Musician: 'Proficiency with three musical instruments; after a rest, give Heroic Inspiration to allies who hear you play.',
+  'Savage Attacker': 'Once per turn, roll the damage dice of a weapon hit twice and use either.',
+  Skilled: 'Proficiency in three skills or tools of your choice.',
+  'Tavern Brawler': 'Unarmed strikes deal 1d4 + Strength, reroll 1s on their damage, proficiency with improvised weapons, and push a creature 5 feet.',
+  Tough: 'Your hit point maximum rises by 2 for every level (already added).',
+}
+const featName = (f: string) => f.replace(/\s*\(.*\)$/, '').trim()
+
+/** Languages a character may learn. */
+export const LANGUAGES = ['Common', 'Dwarvish', 'Elvish', 'Giant', 'Gnomish', 'Goblin', 'Halfling', 'Orc', 'Abyssal', 'Celestial', 'Draconic', 'Deep Speech', 'Infernal', 'Primordial', 'Sylvan', 'Undercommon']
+const WORDS: Record<string, number> = { one: 1, two: 2, three: 3 }
+const openLanguages = (text: string) => { const m = /\b(one|two|three)\s+(?:more|languages?)\b/i.exec(text ?? ''); return m ? WORDS[m[1].toLowerCase()] : 0 }
+const withoutOpen = (text: string) => (text ?? '').replace(/\s*(?:,\s*)?(?:and\s+)?\b(?:one|two|three)\s+(?:more|languages?)\b/gi, '').replace(/^[,\s]+|[,\s]+$/g, '')
+
+/** The languages a character knows without choosing, and how many more they choose. */
+export function languagesOf(c: Pick2<'ruleset' | 'speciesId' | 'backgroundId'>, cat: Catalog = catalogFor(c.ruleset)): { known: string[]; open: number } {
+  const sp = cat.species.find((s) => s.id === c.speciesId)
+  const bg = cat.backgrounds.find((b) => b.id === c.backgroundId)
+  const known = withoutOpen(sp?.languages ?? '').split(/,\s*|\s+and\s+/).map((x) => x.trim()).filter(Boolean)
+  return { known: [...new Set(known)], open: openLanguages(sp?.languages ?? '') + openLanguages(bg?.tools ?? '') }
+}
+type Pick2<K extends keyof Choices> = Pick<Choices, K>
+
+/** The Origin feat a 2024 character has: the background's and a human's Versatile one. */
+export function originFeats(c: Choices, cat: Catalog = catalogFor(c.ruleset)): string[] {
+  if (c.ruleset !== '5e-2024') return []
+  const bg = cat.backgrounds.find((b) => b.id === c.backgroundId)
+  return [bg?.feat, c.speciesId === 'human' ? c.options?.originFeat : undefined].filter((f): f is string => !!f)
+}
+
+/** How many skills of the player's own choice the character gets beyond the class's. */
+export function extraSkillCount(c: Choices, cat: Catalog = catalogFor(c.ruleset)): number {
+  const skilled = originFeats(c, cat).filter((f) => featName(f) === 'Skilled').length * 3
+  if (c.ruleset === '5e') return (c.speciesId === 'half-elf' ? 2 : 0) + skilled
+  return (c.speciesId === 'human' ? 1 : 0) + skilled
+}
+/** How many skills get expertise at level 1 (a rogue's two). */
+export const expertiseCount = (c: Choices) => (c.classId === 'rogue' ? 2 : 0)
+
+/** The choices a level 1 character makes besides class, species, background, scores and skills. */
+export function levelOnePicks(c: Choices, cat: Catalog = catalogFor(c.ruleset)): LevelPick[] {
+  const out: LevelPick[] = []
+  const cls = cat.classes.find((x) => x.id === c.classId)
+  const r = c.ruleset
+  if (cls && subclassLevel(cls.name, r, { die: cls.die, caster: cls.caster, subclassLevel: cls.subclassLevel }) <= 1) {
+    const what = /cleric/i.test(cls.name) ? 'divine domain' : /sorcerer/i.test(cls.name) ? 'sorcerous origin' : /warlock/i.test(cls.name) ? 'otherworldly patron' : 'subclass'
+    const known = SUBCLASSES[r][cls.id] ?? []
+    out.push({ id: 'subclass', label: titleWord(what), hint: `A ${cls.name.toLowerCase()} chooses their ${what} at level 1. The rules here have ${known.length ? known.join(', ') : 'none'}; type the name of one from another book.`, options: known.map((v) => ({ value: v, label: v })), free: true })
+  }
+  if (c.classId === 'fighter') out.push({ id: 'fightingStyle', label: 'Fighting style', hint: 'A fighting style is your specialty in combat.', options: FIGHTING_STYLES[r], default: 'Defense' })
+  if (c.speciesId === 'dragonborn') out.push({ id: 'ancestry', label: 'Draconic ancestry', hint: 'The dragon you descend from sets the damage of your breath weapon and your resistance.', options: DRAGON_ANCESTRIES.map(([d, t]) => ({ value: d, label: `${d} dragon`, text: `${t[0].toUpperCase()}${t.slice(1)} damage` })) })
+  if (r === '5e' && c.speciesId === 'elf') out.push({ id: 'cantrip', label: 'High elf cantrip', hint: 'One wizard cantrip, cast with Intelligence.', options: WIZARD_CANTRIPS.map((v) => ({ value: v, label: v })) })
+  if (r === '5e-2024') {
+    if (c.speciesId === 'elf') out.push({ id: 'lineage', label: 'Elven lineage', hint: 'Your lineage gives a cantrip, and more spells at levels 3 and 5.', options: ELF_LINEAGES })
+    if (c.speciesId === 'gnome') out.push({ id: 'lineage', label: 'Gnomish lineage', hint: 'Your lineage gives you its magic.', options: GNOME_LINEAGES })
+    if (c.speciesId === 'goliath') out.push({ id: 'lineage', label: 'Giant ancestry', hint: 'A boon of your giant kin, proficiency bonus times per long rest.', options: GIANT_ANCESTRIES })
+    if (c.speciesId === 'tiefling') out.push({ id: 'legacy', label: 'Fiendish legacy', hint: 'Your legacy gives a resistance and a cantrip, and more spells at levels 3 and 5.', options: FIENDISH_LEGACIES })
+    if (c.speciesId === 'human') out.push({ id: 'originFeat', label: 'Origin feat (Versatile)', hint: 'Humans gain an Origin feat of their choice.', options: Object.entries(ORIGIN_FEATS).map(([v, t]) => ({ value: v, label: v, text: t })) })
+  }
+  return out
+}
+const titleWord = (s: string) => s[0].toUpperCase() + s.slice(1)
+
+/** What is still open in the level 1 picks, skills, expertise and languages, as sentences. */
+export function pickProblems(c: Choices, cat: Catalog = catalogFor(c.ruleset)): string[] {
+  const out: string[] = []
+  for (const p of levelOnePicks(c, cat)) if (!p.default && !c.options?.[p.id]?.trim()) out.push(`Choose a ${p.label.toLowerCase()}.`)
+  const open = languagesOf(c, cat).open
+  if ((c.languages ?? []).length !== open) out.push(`Choose ${open} more language${open === 1 ? '' : 's'}.`)
+  return out
+}
+export function skillProblems(c: Choices, cat: Catalog = catalogFor(c.ruleset)): string[] {
+  const out: string[] = []
+  const extra = extraSkillCount(c, cat), ex = expertiseCount(c)
+  if ((c.extraSkills ?? []).length !== extra) out.push(`Choose ${extra} more skill${extra === 1 ? '' : 's'} of your own.`)
+  if ((c.expertise ?? []).length !== ex) out.push(`Choose ${ex} skills for expertise.`)
+  return out
+}
+
+// ---------- spells to choose at level 1 ----------
+
+/** Cantrips and level 1 spells a class of the rules chooses at level 1; prepared count in 2014 comes from the score. */
+const SPELL_START: Record<Ruleset, Record<string, { cantrips: number; spells: number | Ability; prepares: boolean }>> = {
+  '5e': {
+    bard: { cantrips: 2, spells: 4, prepares: false }, cleric: { cantrips: 3, spells: 'wis', prepares: true }, druid: { cantrips: 2, spells: 'wis', prepares: true },
+    sorcerer: { cantrips: 4, spells: 2, prepares: false }, warlock: { cantrips: 2, spells: 2, prepares: false }, wizard: { cantrips: 3, spells: 6, prepares: false },
+  },
+  '5e-2024': {
+    bard: { cantrips: 2, spells: 4, prepares: true }, cleric: { cantrips: 3, spells: 4, prepares: true }, druid: { cantrips: 2, spells: 4, prepares: true },
+    paladin: { cantrips: 0, spells: 2, prepares: true }, ranger: { cantrips: 0, spells: 2, prepares: true },
+    sorcerer: { cantrips: 4, spells: 2, prepares: true }, warlock: { cantrips: 2, spells: 2, prepares: true }, wizard: { cantrips: 3, spells: 6, prepares: false },
+  },
+}
+/**
+ * How many cantrips and level 1 spells the character chooses from their class's list, or null when the builder does not know
+ * (a class that casts nothing at level 1, or a homebrew one). A wizard's spells go into the spellbook and are prepared there.
+ */
+export function spellPicks(c: Choices, cat: Catalog = catalogFor(c.ruleset)): { cantrips: number; spells: number; prepares: boolean; book: boolean } | null {
+  const cls = cat.classes.find((x) => x.id === c.classId)
+  const start = cls && CLASSES.some((k) => k.id === cls.id) ? SPELL_START[c.ruleset][cls.id] : undefined
+  if (!start) return null
+  const spells = typeof start.spells === 'number' ? start.spells : Math.max(1, abilityMod(finalScores(c, cat)[start.spells]) + 1)
+  return { cantrips: start.cantrips, spells, prepares: start.prepares, book: cls!.id === 'wizard' }
+}
+
+// ---------- starting equipment ----------
+
+export interface KitDef {
+  id: string; label: string
+  ac: (m: Record<Ability, number>) => { value: number; note: string }
+  kit: ClassDef['kit']
+  attacks: ClassDef['attacks']
+}
+const leather = (m: Record<Ability, number>) => ({ value: 11 + m.dex, note: 'leather armor' })
+/** Other kits a class may start with, besides its first one. */
+export const OTHER_KITS: Record<string, KitDef[]> = {
+  fighter: [
+    { id: 'archer', label: 'Archer: leather armor, longbow and two shortswords', ac: leather,
+      kit: [{ name: 'Leather armor', weight: 10, equipped: true }, { name: 'Longbow', weight: 2, equipped: true }, { name: 'Arrows', qty: 20, weight: 0.05 }, { name: 'Shortsword', qty: 2, weight: 2 }, { name: "Dungeoneer's pack", weight: 61.5 }],
+      attacks: [{ name: 'Longbow', ability: 'dex', damage: '1d8', note: 'piercing, range 150/600, heavy, two-handed' }, { name: 'Shortsword', ability: 'finesse', damage: '1d6', note: 'piercing, finesse, light' }] },
+    { id: 'greatsword', label: 'Greatsword: chain mail and a greatsword', ac: () => ({ value: 16, note: 'chain mail' }),
+      kit: [{ name: 'Chain mail', weight: 55, equipped: true }, { name: 'Greatsword', weight: 6, equipped: true }, { name: 'Javelin', qty: 4, weight: 2 }, { name: "Dungeoneer's pack", weight: 61.5 }],
+      attacks: [{ name: 'Greatsword', ability: 'str', damage: '2d6', note: 'slashing, heavy, two-handed' }, { name: 'Javelin', ability: 'str', damage: '1d6', note: 'piercing, thrown 30/120' }] },
+  ],
+  paladin: [
+    { id: 'greatsword', label: 'Greatsword: chain mail and a greatsword, no shield', ac: () => ({ value: 16, note: 'chain mail' }),
+      kit: [{ name: 'Chain mail', weight: 55, equipped: true }, { name: 'Greatsword', weight: 6, equipped: true }, { name: 'Javelin', qty: 5, weight: 2 }, { name: 'Holy symbol', weight: 1 }, { name: "Priest's pack", weight: 24 }],
+      attacks: [{ name: 'Greatsword', ability: 'str', damage: '2d6', note: 'slashing, heavy, two-handed' }, { name: 'Javelin', ability: 'str', damage: '1d6', note: 'piercing, thrown 30/120' }] },
+  ],
+  cleric: [
+    { id: 'light', label: 'Light: leather armor and a shield, for a nimble cleric', ac: (m) => ({ value: 13 + m.dex, note: 'leather armor and shield' }),
+      kit: [{ name: 'Leather armor', weight: 10, equipped: true }, { name: 'Shield', weight: 6, equipped: true, note: '+2 armor class' }, { name: 'Mace', weight: 4, equipped: true }, { name: 'Light crossbow', weight: 5 }, { name: 'Crossbow bolts', qty: 20, weight: 0.075 }, { name: 'Holy symbol', weight: 1 }, { name: "Priest's pack", weight: 24 }],
+      attacks: [{ name: 'Mace', ability: 'str', damage: '1d6', note: 'bludgeoning' }, { name: 'Light crossbow', ability: 'dex', damage: '1d8', note: 'piercing, range 80/320, loading' }] },
+  ],
+  ranger: [
+    { id: 'light', label: 'Light: leather armor, for a stealthy ranger', ac: leather,
+      kit: [{ name: 'Leather armor', weight: 10, equipped: true }, { name: 'Shortsword', qty: 2, weight: 2, equipped: true }, { name: 'Longbow', weight: 2 }, { name: 'Arrows', qty: 20, weight: 0.05 }, { name: "Explorer's pack", weight: 59 }],
+      attacks: [{ name: 'Longbow', ability: 'dex', damage: '1d8', note: 'piercing, range 150/600, heavy, two-handed' }, { name: 'Shortsword', ability: 'finesse', damage: '1d6', note: 'piercing, finesse, light' }] },
+  ],
+}
+/**
+ * Gold to buy your own equipment instead of a kit. 2014: the average of the class's starting wealth (it replaces the background's
+ * equipment too); 2024: the class's gold plus the background's 50.
+ */
+const STARTING_GOLD: Record<Ruleset, Record<string, number>> = {
+  '5e': { barbarian: 50, bard: 125, cleric: 125, druid: 50, fighter: 125, monk: 12, paladin: 125, ranger: 125, rogue: 100, sorcerer: 75, warlock: 100, wizard: 100 },
+  '5e-2024': { barbarian: 125, bard: 140, cleric: 160, druid: 100, fighter: 205, monk: 100, paladin: 200, ranger: 200, rogue: 150, sorcerer: 100, warlock: 150, wizard: 105 },
+}
+/** The gold a character buys their own equipment with: the class's, or 4d4 × 10 on average for a homebrew class. */
+export const startingGold = (c: Pick2<'ruleset' | 'classId'>) => STARTING_GOLD[c.ruleset][c.classId] ?? (c.ruleset === '5e-2024' ? 150 : 100)
+/** The kits to choose from for the class: its own first. */
+export const kitsOf = (cls: ClassDef): KitDef[] => [{ id: 'kit', label: 'The usual kit', ac: cls.ac, kit: cls.kit, attacks: cls.attacks }, ...(OTHER_KITS[cls.id] ?? [])]
 
 /** The final scores: the base, plus what the species (2014) or the background (2024) adds. Never above 20. */
 export function finalScores(c: Choices, cat: Catalog = catalogFor(c.ruleset)): Record<Ability, number> {
@@ -265,6 +497,7 @@ export function problems(c: Choices, cat: Catalog = catalogFor(c.ruleset)): stri
   if (ABILITIES.some((a) => !(c.base[a] >= 3 && c.base[a] <= 20))) out.push('Every ability score is between 3 and 20.')
   if (cls && c.skills.length !== cls.skills.count) out.push(`Choose ${cls.skills.count} skills from the ${cls.name.toLowerCase()} list (${c.skills.length} chosen).`)
   if (c.ruleset === '5e-2024' && bg?.abilities?.length && !c.bonus.spread && (!c.bonus.plus2 || !c.bonus.plus1 || c.bonus.plus1 === c.bonus.plus2)) out.push('Choose which scores the background raises.')
+  if (cls && bg && cat.species.some((x) => x.id === c.speciesId)) out.push(...skillProblems(c, cat), ...pickProblems(c, cat))
   return out
 }
 
@@ -289,47 +522,101 @@ export function buildCharacter(c: Choices, cat: Catalog = catalogFor(c.ruleset))
   const bg = cat.backgrounds.find((b) => b.id === c.backgroundId)!
   const scores = finalScores(c, cat)
   const mods = Object.fromEntries(ABILITIES.map((a) => [a, abilityMod(scores[a])])) as Record<Ability, number>
-  const tough = species.hpPerLevel ?? 0
+  const pb = 2
+  const opt = c.options ?? {}
+  const picks = levelOnePicks(c, cat)
+  const picked = (id: string) => { const p = picks.find((x) => x.id === id); return p ? (opt[id]?.trim() || p.default || '') : '' }
+  const feats = originFeats(c, cat)
+  const hasFeat = (n: string) => feats.some((f) => featName(f) === n)
+  const tough = (species.hpPerLevel ?? 0) + (hasFeat('Tough') ? 2 : 0)
   const hp = Math.max(1, cls.die + mods.con + tough)
   const skills: Record<string, Proficiency> = {}
-  for (const s of [...grantedSkills(c, cat), ...c.skills]) skills[s] = 'p'
-  const ac = cls.ac(mods)
-  const fighterDefense = cls.id === 'fighter'
-  const pb = 2
-  const attacks: Feature[] = cls.attacks.map((w) => {
+  for (const s of [...grantedSkills(c, cat), ...c.skills, ...(c.extraSkills ?? [])]) skills[s] = 'p'
+  for (const s of c.expertise ?? []) if (skills[s]) skills[s] = 'e'
+
+  // the equipment: the class's kit, another of its kits, or gold and nothing but what the class needs no money for
+  const gold = c.kit === 'gold'
+  const kitDef = gold ? undefined : kitsOf(cls).find((k) => k.id === (c.kit || 'kit')) ?? kitsOf(cls)[0]
+  const unarmoredAc = /unarmored/i.test(cls.ac(mods).note) ? cls.ac(mods) : unarmored(mods)
+  const ac0 = kitDef ? kitDef.ac(mods) : unarmoredAc
+  const armored = !/no armor|unarmored/i.test(ac0.note)
+  const weapons = kitDef ? kitDef.attacks : cls.attacks.filter((w) => /unarmed/i.test(w.name)).concat(cls.attacks.some((w) => /unarmed/i.test(w.name)) ? [] : [{ name: 'Unarmed strike', ability: 'str', damage: '1', note: 'bludgeoning' }])
+  const style = picked('fightingStyle')
+  const defense = style === 'Defense' && armored
+  const attacks: Feature[] = weapons.map((w) => {
     const m = attackBonus(w.ability, mods)
-    return { name: w.name, text: `Weapon attack: ${sign(m + pb)} to hit. Hit: ${w.damage}${m ? sign(m) : ''} damage${w.note ? ` (${w.note})` : ''}.` }
+    const ranged = /\brange\b/.test(w.note ?? '') && w.ability === 'dex'
+    const hit = m + pb + (style === 'Archery' && ranged ? 2 : 0)
+    const dueling = style === 'Dueling' && !ranged && !/two-handed|thrown/.test(w.note ?? '') && !/unarmed/i.test(w.name)
+    const dmg = m + (dueling ? 2 : 0)
+    return { name: w.name, text: `Weapon attack: ${sign(hit)} to hit. Hit: ${w.damage}${dmg ? sign(dmg) : ''} damage${w.note ? ` (${w.note})` : ''}.` }
   })
+
+  // what the level 1 picks add: a style, an ancestry, a lineage and its cantrip, a resistance
+  const choiceOf = (id: string) => { const v = picked(id); return v ? picks.find((p) => p.id === id)?.options.find((o) => o.value === v) as Lineage | undefined : undefined }
+  const ancestry = DRAGON_ANCESTRIES.find(([d]) => d === picked('ancestry'))
+  const lineage = choiceOf('lineage') ?? choiceOf('legacy')
+  const resist = [ancestry?.[1], lineage?.resistance].filter(Boolean)
+  const classFeatures = cls.features.map((f) => (f.name === 'Fighting Style' && style
+    ? { name: `Fighting Style: ${style}`, text: FIGHTING_STYLES[c.ruleset].find((s) => s.value === style)?.text ?? f.text }
+    : { name: f.name, text: f.text }))
+  const speciesTraits = species.traits.map((t) => {
+    if (ancestry && (t.name === 'Breath Weapon' || t.name === 'Damage Resistance')) return { name: t.name, text: `${t.text} ${ancestry[0]} dragon: ${ancestry[1]}.` }
+    if (lineage && ['Elven Lineage', 'Giant Ancestry', 'Fiendish Legacy'].includes(t.name)) return { name: `${t.name}: ${lineage.value}`, text: lineage.text ?? t.text }
+    if (t.name === 'Cantrip' && picked('cantrip')) return { name: t.name, text: `${picked('cantrip')}, cast with Intelligence.` }
+    return { name: t.name, text: t.text }
+  })
+  if (lineage && c.speciesId === 'gnome') speciesTraits.push({ name: lineage.value, text: lineage.text ?? '' })
   const traits: Feature[] = [
-    ...cls.features.map((f) => ({ name: f.name, text: f.text })),
-    ...species.traits.map((t) => ({ name: t.name, text: t.text })),
-    ...(bg.feat ? [{ name: `${bg.feat} (feat)`, text: `Origin feat from the ${bg.name.toLowerCase()} background.` }] : []),
+    ...classFeatures,
+    ...speciesTraits,
+    ...feats.map((f) => ({ name: `${f} (feat)`, text: ORIGIN_FEATS[featName(f)] ?? `Origin feat from the ${bg.name.toLowerCase()} background.` })),
   ]
-  const kit: InventoryItem[] = cls.kit.map((k) => ({ name: k.name, qty: k.qty ?? 1, equipped: !!k.equipped, note: k.note ?? '', ...(k.weight ? { weight: k.weight } : {}) }))
+  const kit: InventoryItem[] = (kitDef?.kit ?? []).map((k) => ({ name: k.name, qty: k.qty ?? 1, equipped: !!k.equipped, note: k.note ?? '', ...(k.weight ? { weight: k.weight } : {}) }))
   const slots = allSlots([{ name: cls.name, level: 1 }], c.ruleset, { [cls.name.trim().toLowerCase()]: { die: cls.die, caster: cls.caster ?? null } }) ?? []
+
+  // spells: the chosen ones (or the class's suggestions), and the cantrips the species gives, which do not count against the class's
+  const sp = spellPicks(c, cat)
+  const chosen: { spells: string; spellList?: SpellEntry[] } = c.spells && sp
+    ? { spells: '', spellList: c.spells.map((s) => ({ name: s.name, level: s.level, ...(s.key ? { key: s.key } : {}), ...(sp.prepares && s.level > 0 ? { prepared: true } : {}) })) }
+    : startingSpells(cls)
+  const speciesCantrips = [
+    picked('cantrip'), lineage?.cantrip, ...(lineage?.value === 'Rock gnome' ? ['Prestidigitation'] : []),
+    ...(c.speciesId === 'tiefling' ? ['Thaumaturgy'] : []),
+  ].filter((n): n is string => !!n).filter((n) => !(chosen.spellList ?? []).some((s) => s.name === n)).map((name): SpellEntry => ({ name, level: 0, always: true }))
+  const spellList = [...speciesCantrips, ...(chosen.spellList ?? [])].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
+  const spellAbility = cls.spell ?? (speciesCantrips.length ? (c.ruleset === '5e' && c.speciesId === 'tiefling' ? 'cha' : 'int') : '')
+
+  const langs = languagesOf(c, cat)
+  const languages = [...langs.known, ...(c.languages ?? [])].filter((l, i, a) => a.indexOf(l) === i)
+  const tools = withoutOpen(bg.tools)
+  const subclass = picked('subclass')
   const base = emptyCharacter(c.ruleset)
   return {
     ...base,
     name: c.name.trim(),
     player: c.player?.trim() || undefined,
-    species: species.name,
+    species: lineage && c.speciesId !== 'goliath' ? `${species.name} (${lineage.value.toLowerCase()})` : ancestry ? `${species.name} (${ancestry[0].toLowerCase()})` : species.name,
     background: bg.name,
     alignment: c.alignment ?? '',
     size: species.size,
     type: 'humanoid',
     abilities: scores,
-    ac: { value: ac.value + (fighterDefense ? 1 : 0), note: fighterDefense ? `${ac.note}, Defense` : ac.note },
+    ac: { value: ac0.value + (defense ? 1 : 0), note: defense ? `${ac0.note}, Defense` : ac0.note },
     hp: { max: hp, formula: '', current: hp, temp: 0 },
-    speed: { walk: species.speed },
-    senses: species.darkvision ? { darkvision: species.darkvision } : {},
-    languages: species.languages,
-    classes: [{ name: cls.name, level: 1 }],
+    speed: { walk: lineage?.speed ?? species.speed },
+    senses: (lineage?.darkvision ?? species.darkvision) ? { darkvision: lineage?.darkvision ?? species.darkvision } : {},
+    ...(hasFeat('Alert') ? { initiative: mods.dex + pb } : {}),
+    resistances: resist.join(', '),
+    languages: languages.join(', ') + (langs.open > (c.languages ?? []).length ? `${languages.length ? ' and ' : ''}${langs.open - (c.languages ?? []).length} more` : ''),
+    classes: [{ name: cls.name, level: 1, ...(subclass ? { subclass } : {}) }],
     hitDice: [{ sides: cls.die, total: 1, used: 0 }],
-    profs: { saves: [...cls.saves], skills, tools: [bg.tools, species.languages].filter(Boolean).join('; ') },
-    spellcasting: { ability: cls.spell ?? '', slots: slots.map((n) => ({ total: n, used: 0 })) },
-    ...startingSpells(cls),
+    profs: { saves: [...cls.saves], skills, tools },
+    spellcasting: { ability: spellAbility, slots: slots.map((n) => ({ total: n, used: 0 })) },
+    spells: chosen.spells,
+    ...(spellList.length ? { spellList } : {}),
     inventory: kit,
-    currency: { cp: 0, sp: 0, ep: 0, gp: c.ruleset === '5e-2024' ? 50 : 10, pp: 0 },
+    currency: { cp: 0, sp: 0, ep: 0, gp: gold ? startingGold(c) : c.ruleset === '5e-2024' ? 50 : 10, pp: 0 },
     features: { ...base.features, actions: attacks, traits },
   }
 }

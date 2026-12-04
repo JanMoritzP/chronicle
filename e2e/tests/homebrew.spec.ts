@@ -83,6 +83,11 @@ test('the builder offers Open5e species it does not have and homebrew without ru
   await d.getByRole('button', { name: 'Next' }).click()
   for (const box of (await d.locator('.cb-skill input:not(:disabled):not(:checked)').all()).slice(0, 2)) await box.check()
   await d.getByRole('button', { name: 'Next' }).click()
+  // a sage learns two languages of their choice
+  const langs = d.getByRole('region', { name: 'Languages' })
+  while (await langs.locator('button:not([disabled]):not([aria-pressed="true"])').count()) await langs.locator('button:not([disabled]):not([aria-pressed="true"])').first().click()
+  await d.getByRole('button', { name: 'Next' }).click()
+  await d.getByRole('button', { name: 'Next' }).click()
   await expect(d.getByLabel('The finished character')).toContainText('malkin (catfolk) tide warden')
   await expect(d.getByLabel('The finished character')).toContainText("Hunter's Senses")
 })
