@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.116.1 (2026-12-04)
+
+### Bug Fixes
+- every theme's buttons are readable and dark themes draw dark controls, the hit point bar and number format follow the theme and the app, the sheet's library card takes the keyboard, and classes get their features of every level without a library: texts that follow the level, domain and oath spells, Primal Knowledge, Feral Instinct, more weapon masteries, species uses counted and kit weapons as attacks
+
 ## 0.116.0 (2026-12-04)
 
 ### Features
