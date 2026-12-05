@@ -19,6 +19,8 @@ export function TokenMenu({ id, x, y, onClose, onEdit }: { id: string; x: number
   const sceneId = useTable((s) => s.sceneId)
   const gridSize = useTable((s) => s.scenes.find((x) => x.id === s.sceneId)?.gridSize ?? 70)
   const box = useRef<HTMLDivElement>(null)
+  // the right-click that opened the menu is followed by the browser's own context menu event; that one must not close it
+  const opened = useRef(performance.now())
   // keep the whole menu on the screen
   useLayoutEffect(() => {
     const el = box.current
@@ -56,7 +58,7 @@ export function TokenMenu({ id, x, y, onClose, onEdit }: { id: string; x: number
   const targeted = group.every((t) => myTargets.includes(t.id))
   const title = many ? `${group.length} tokens` : token.name || 'Token'
   return (
-    <div className="overlay" style={{ background: 'transparent', padding: 0 }} onMouseDown={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }}>
+    <div className="overlay" style={{ background: 'transparent', padding: 0 }} onMouseDown={onClose} onContextMenu={(e) => { e.preventDefault(); if (performance.now() - opened.current > 400) onClose() }}>
       <div className="menu tt-token-menu" role="menu" aria-label={`${title}: actions`} ref={box} style={{ left: x, top: y }} onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}>
         <div className="tt-menu-title ellipsis">{title}</div>

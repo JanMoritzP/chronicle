@@ -6,6 +6,7 @@ import type { DrawKind, Drawing, Tile } from './state'
 import { formatDistance, gridOrigin, hexCentres, hexCorners, inTemplate, measure, snap, snapHalf, tokenPixels, type Pt } from './grid'
 import { blockedPath, reach } from './movement'
 import { terrainExtra } from './terrain'
+import { fitInside, needsPieces, pieceLimit, pieces, type Piece } from './picture'
 import { isLightSource, type Cursor, type Ruler, type Scene, type Token, type Weather } from './state'
 
 // The picture of a scene: background, grid, tokens, rulers, pings and other people's cursors, drawn with WebGL.
@@ -62,6 +63,30 @@ function loadTexture(url: string) {
   if (!p) {
     p = fetch(url).then((r) => (r.ok ? r.blob() : Promise.reject(new Error('missing')))).then((b) => createImageBitmap(b)).then((bmp) => Texture.from(bmp)).catch(() => null)
     textures.set(url, p)
+  }
+  return p
+}
+
+/** A map picture ready to draw: one texture, or for a picture too large for the graphics card, pieces of it side by side; small is the whole of it at a size the card holds (for the darkvision view). */
+interface Picture { parts: { tex: Texture; at: Piece }[]; w: number; h: number; small: Texture }
+const pictures = new Map<string, Promise<Picture | null>>()
+function loadPicture(url: string, maxTexture: number) {
+  let p = pictures.get(url)
+  if (!p) {
+    p = (async (): Promise<Picture | null> => {
+      const r = await fetch(url)
+      if (!r.ok) return null
+      const bmp = await createImageBitmap(await r.blob())
+      const w = bmp.width, h = bmp.height
+      if (!needsPieces(w, h, maxTexture)) { const tex = Texture.from(bmp); return { parts: [{ tex, at: { x: 0, y: 0, w, h } }], w, h, small: tex } }
+      const size = Math.min(4096, pieceLimit(maxTexture))
+      const parts = await Promise.all(pieces(w, h, size).map(async (at) => ({ at, tex: Texture.from(await createImageBitmap(bmp, at.x, at.y, at.w, at.h)) })))
+      const f = fitInside(w, h, size)
+      const small = Texture.from(await createImageBitmap(bmp, { resizeWidth: f.w, resizeHeight: f.h, resizeQuality: 'medium' }))
+      bmp.close()
+      return { parts, w, h, small }
+    })().catch(() => null)
+    pictures.set(url, p)
   }
   return p
 }
@@ -293,15 +318,37 @@ export class TableEngine {
     if (!scene.bg) return
     this.videoEl?.pause(); this.videoEl = null
     const video = (await isVideoUrl(scene.bg)) ? await makeVideo(scene.bg) : null
-    const tex = video ? Texture.from(video) : await loadTexture(scene.bg)
+    const pic = video ? null : await loadPicture(scene.bg, this.maxTexture())
     this.poke()
-    if (!tex || this.scene?.id !== scene.id || this.scene.bg !== scene.bg || this.gone) { video?.pause(); return }
-    if (video) { this.videoEl = video; if (this.perf.light) video.pause() }
-    const sprite = new Sprite(tex)
-    sprite.width = scene.width
-    sprite.height = scene.height
-    this.bg.addChild(sprite)
-    this.fog.setNightPicture(tex)
+    if ((!video && !pic) || this.scene?.id !== scene.id || this.scene.bg !== scene.bg || this.gone) { video?.pause(); return }
+    if (video) {
+      this.videoEl = video
+      if (this.perf.light) video.pause()
+      const tex = Texture.from(video)
+      const sprite = new Sprite(tex)
+      sprite.width = scene.width
+      sprite.height = scene.height
+      this.bg.addChild(sprite)
+      this.fog.setNightPicture(tex)
+      return
+    }
+    // the picture is stretched over the scene; a large one is drawn in pieces, each where it belongs
+    const kx = scene.width / pic!.w, ky = scene.height / pic!.h
+    for (const { tex, at } of pic!.parts) {
+      const sprite = new Sprite(tex)
+      sprite.position.set(at.x * kx, at.y * ky)
+      sprite.width = at.w * kx
+      sprite.height = at.h * ky
+      this.bg.addChild(sprite)
+    }
+    this.fog.setNightPicture(pic!.small)
+  }
+
+  /** The largest texture this graphics card takes, in pixels a side. */
+  private maxTexture(): number {
+    const r = this.app.renderer as unknown as { gl?: WebGLRenderingContext; gpu?: { device?: { limits?: { maxTextureDimension2D?: number } } } }
+    const n = r.gl ? Number(r.gl.getParameter(r.gl.MAX_TEXTURE_SIZE)) : r.gpu?.device?.limits?.maxTextureDimension2D
+    return n && Number.isFinite(n) ? n : 4096
   }
 
   private drawGrid() {
@@ -643,7 +690,9 @@ export class TableEngine {
     this.targetLayer.removeChildren().forEach((c) => c.destroy({ children: true }))
     if (!this.targets.length) return
     const at = (id: string) => { const v = this.views.get(id); return v ? { x: v.box.x, y: v.box.y, t: v.token } : null }
-    const fromId = [...this.selected].find((id) => this.views.has(id)) ?? [...this.tokens.values()].find((t) => t.owners.includes(this.me.id) && this.views.has(t.id))?.id
+    // measured from a selected token that is not itself one's target, or else one's own token
+    const mine = new Set(this.targets.find((x) => x.user === this.me.id)?.ids ?? [])
+    const fromId = [...this.selected].find((id) => this.views.has(id) && !mine.has(id)) ?? [...this.tokens.values()].find((t) => t.owners.includes(this.me.id) && this.views.has(t.id))?.id
     const ring = new Map<string, number>()
     for (const entry of this.targets) {
       const color = this.hooks.colorOf(entry.user)
@@ -652,16 +701,18 @@ export class TableEngine {
         if (!p) continue
         const n = ring.get(id) ?? 0
         ring.set(id, n + 1)
-        const r = this.px(p.t) / 2 + 8 + n * 5
-        const g = new Graphics().circle(p.x, p.y, r).stroke({ width: 2.5, color, alpha: 0.95 })
-        for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) g.moveTo(p.x + Math.cos(a) * (r - 6), p.y + Math.sin(a) * (r - 6)).lineTo(p.x + Math.cos(a) * (r + 6), p.y + Math.sin(a) * (r + 6))
-        g.stroke({ width: 3, color })
+        // sized from the token, so the ring reads the same on a map of small cells or large ones
+        const half = this.px(p.t) / 2
+        const r = half * (1.2 + n * 0.14), tick = half * 0.16, width = Math.max(2, half * 0.06)
+        const g = new Graphics().circle(p.x, p.y, r).stroke({ width, color, alpha: 0.95 })
+        for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) g.moveTo(p.x + Math.cos(a) * (r - tick), p.y + Math.sin(a) * (r - tick)).lineTo(p.x + Math.cos(a) * (r + tick), p.y + Math.sin(a) * (r + tick))
+        g.stroke({ width: width * 1.3, color })
         this.targetLayer.addChild(g)
         if (entry.user !== this.me.id || !fromId || fromId === id || !this.scene) continue
         const from = at(fromId)!
-        const label = new Text({ text: formatDistance(measure([{ x: from.x, y: from.y }, { x: p.x, y: p.y }], this.scene).distance, this.scene.unit), style: { fontSize: 13, fill: 0xffffff, fontFamily: 'sans-serif', fontWeight: '700', stroke: { color, width: 4 } } })
+        const label = new Text({ text: formatDistance(measure([{ x: from.x, y: from.y }, { x: p.x, y: p.y }], this.scene).distance, this.scene.unit), style: { fontSize: Math.max(13, half * 0.36), fill: 0xffffff, fontFamily: 'sans-serif', fontWeight: '700', stroke: { color, width: Math.max(4, half * 0.1) } } })
         label.anchor.set(0.5, 1)
-        label.position.set(p.x, p.y - r - 4)
+        label.position.set(p.x, p.y - r - tick)
         this.targetLayer.addChild(label)
       }
     }

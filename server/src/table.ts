@@ -2151,7 +2151,7 @@ export function attachTable(server: HttpServer) {
         c.queue = c.queue.then(() => handle(c, r.data)).catch((e) => { console.error('table message failed:', r.data.t, e); nack(c, r.data, 'The table could not do that. Reload the page and try again.') })
       })
       socket.on('pong', () => { c.alive = true })
-      socket.on('close', () => { conns.delete(c); if (!inWorld(c.ws).some((x) => x.user.id === c.user.id)) leaveCall(c.ws, c.user.id); presenceChanged(); announce(c.ws); sameScene(c, () => true, { t: 'cursor.gone', user: c.user.id }) })
+      socket.on('close', () => { conns.delete(c); if (!inWorld(c.ws).some((x) => x.user.id === c.user.id)) leaveCall(c.ws, c.user.id); presenceChanged(); announce(c.ws); if (!inWorld(c.ws).some((x) => x.user.id === c.user.id && x.scene === c.scene)) sameScene(c, () => true, { t: 'cursor.gone', user: c.user.id }) })
       socket.on('error', () => socket.terminate())
     })
   })
