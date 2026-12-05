@@ -13,6 +13,16 @@ Size is a rough guess: S is under a day, M is a few days, L is a week or more.
 
 ---
 
+## Done since this audit
+
+Built on the branch `vtt-audit-features`; each item is described in `docs/ROADMAP.md` under Tabletop.
+
+- All of section 8's top ten, except the assistant GM and limited access (10): the token right-click menu; dropping pages and pictures on the map with a default token per page (not yet from the Library, which is its own view); the grid offset and the Align tool; tiled large map pictures; undo and redo of the GM's edits to walls, props, pins, lights and tokens; dice rerolls, success counting and arithmetic; targets with distances; the combat comforts; editing drawings, pins and spell areas (aiming and resizing an area; attaching one to a token is still open); health in words for players.
+- The quick fixes: z-order buttons, numbered pasted tokens, `/w gm`, chat delete, the turn chime and notice, PNG install icons, and the doc fixes in section 4 (item 7 of section 4 is replaced by this list).
+- Also `/blindroll`, a player's Roll button for their own initiative, and legendary actions counted from the sheet.
+
+Everything else in section 3 is still open.
+
 ## 1. Summary
 
 The tabletop is far beyond a first version. It covers scenes, tokens, walls, dynamic light, per-player fog, combat, chat and dice, rules automation, encounters, a map editor with a dungeon generator, handouts, decks, roll tables, a jukebox, triggers, weather, replay, several tables per world, and a phone layout. The server decides what each person is sent, including hiding tokens by line of sight. Few self-hosted VTTs do that.
