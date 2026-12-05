@@ -12,6 +12,8 @@ export interface PageRow {
   aliases: string; content: string; text: string; outline: string; props: string
   word_count: number; has_stats: number; source_zettel_id: string | null
   created_at: number; updated_at: number; deleted_at: number | null
+  /** where the page stands among those in its folder when someone put it there by hand; null keeps it in A to Z order */
+  position?: number | null
 }
 
 export function resolveTarget(workspaceId: string, name: string): string | null {
@@ -34,11 +36,11 @@ export function reindexTodos(pageId: string, workspaceId: string, doc: DocNode) 
   const old = new Map((db.prepare('SELECT todo_id, done, created_at, done_at FROM todos WHERE page_id = ?').all(pageId) as
     { todo_id: string; done: number; created_at: number; done_at: number | null }[]).map((r) => [r.todo_id, r]))
   db.prepare('DELETE FROM todos WHERE page_id = ?').run(pageId)
-  const ins = db.prepare('INSERT INTO todos(page_id,todo_id,workspace_id,message,done,context,pos,created_at,done_at) VALUES(?,?,?,?,?,?,?,?,?)')
+  const ins = db.prepare('INSERT INTO todos(page_id,todo_id,workspace_id,message,done,context,pos,created_at,done_at,due,assignee) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
   extractTodos(doc).forEach((t, i) => {
     const o = old.get(t.id)
     const done = t.done ? 1 : 0
-    ins.run(pageId, t.id, workspaceId, t.message, done, t.context, i, o?.created_at ?? now(), done ? (o?.done ? o.done_at : now()) : null)
+    ins.run(pageId, t.id, workspaceId, t.message, done, t.context, i, o?.created_at ?? now(), done ? (o?.done ? o.done_at : now()) : null, t.due, t.who)
   })
 }
 
@@ -57,7 +59,7 @@ export function reindexComments(pageId: string, workspaceId: string, doc: DocNod
 
 export function todosOf(pageId: string) {
   return db.prepare(
-    `SELECT page_id AS pageId, todo_id AS id, message, done, context, created_at AS createdAt, done_at AS doneAt
+    `SELECT page_id AS pageId, todo_id AS id, message, done, context, created_at AS createdAt, done_at AS doneAt, due, assignee AS who
      FROM todos WHERE page_id = ? ORDER BY pos`,
   ).all(pageId).map((r: any) => ({ ...r, done: !!r.done }))
 }

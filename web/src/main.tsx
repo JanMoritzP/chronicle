@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { JoinPage } from './components/JoinPage'
 import { PublicPage } from './components/PublicPage'
+import { Lightbox } from './components/Lightbox'
 import './fontfaces'
 import { applyFonts } from './fonts'
 import { renderLook } from './themes'
@@ -16,6 +17,6 @@ const invited = /^\/join\/([\w-]+)\/?$/.exec(location.pathname)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {shared ? <PublicPage token={shared[1]} /> : invited ? <JoinPage token={invited[1]} /> : <App />}
+    {shared ? <><PublicPage token={shared[1]} /><Lightbox /></> : invited ? <JoinPage token={invited[1]} /> : <App />}
   </StrictMode>,
 )

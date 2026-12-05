@@ -2,7 +2,7 @@ import { Extension, type Editor } from '@tiptap/core'
 import Suggestion from '@tiptap/suggestion'
 import { PluginKey } from '@tiptap/pm/state'
 import {
-  AlignLeft, CalendarDays, CheckSquare, Code, FileInput, Heading1, Heading2, Heading3, Image as ImageIcon, ImagePlus, LayoutTemplate, List, ListOrdered, ListTodo,
+  AlignLeft, CalendarDays, CheckSquare, Code, FileInput, Heading1, Heading2, Heading3, Image as ImageIcon, ImagePlus, LayoutTemplate, List, ListFilter, ListOrdered, ListTodo,
   BookOpen, CalendarClock, CircleHelp, ChevronsRight, ChevronsUpDown, Columns2, Dices, Flag, Info, Landmark, ListTree, Lock, MapPin, NotebookPen, PanelRight, ScrollText, Store, Swords, TriangleAlert, User, Minus, Quote, Shield, Sparkles, Users, Table as TableIcon,
 } from 'lucide-react'
 import { createElement } from 'react'
@@ -13,6 +13,8 @@ import { suggestRender, type SuggestItem } from './suggest'
 import { parseDice } from './dice'
 import { alertDialog, askText } from '../lib/dialog'
 import { useStore } from '../store'
+import { useWorld } from '../lib/world'
+import { worldDateText } from '../components/WorldClock'
 
 interface Cmd {
   id: string
@@ -66,12 +68,24 @@ const COMMANDS: Cmd[] = [
   { id: 'sidebox', label: 'Side box', sub: 'A box beside the text, like an infobox. The text flows around it.', keywords: 'aside infobox float sidebar facts wrap', icon: PanelRight, run: (e, r) => e.chain().focus().deleteRange(r).insertContent({ type: 'aside', attrs: { side: 'right', size: 'm' }, content: [{ type: 'paragraph' }] }).run() },
   { id: 'toc', label: 'Table of contents', sub: 'Links to the headings of this page', keywords: 'outline contents headings', icon: ListTree, run: viaChain('toc') },
   { id: 'date', label: 'Date today', sub: 'The real date, e.g. for session notes', keywords: 'day time now', icon: CalendarClock, run: viaChain('date') },
+  { id: 'worlddate', label: 'Date in the world', sub: "Today in the world's own calendar, as set on the timeline", keywords: 'day time now calendar world game ingame', icon: CalendarClock, run: (e, r) => {
+    const st = useStore.getState()
+    const clock = st.workspaces.find((w) => w.id === st.wsId)?.settings?.clock
+    e.chain().focus().deleteRange(r).run()
+    if (!clock) { alertDialog('Set today in the world first: on the timeline, "Set today in the world".', 'No date in the world yet'); return }
+    e.chain().focus().insertContent(worldDateText(useWorld.getState().calendar, clock)).run()
+  } },
   { id: 'dice', label: 'Dice roll', sub: 'A chip that rolls when clicked, e.g. 2d6+3 Damage. Or type [[2d6+3]].', keywords: 'dice roll d20 check attack damage', icon: Dices, run: async (e, r) => {
     e.chain().focus().deleteRange(r).run()
     const text = await askText('Dice roll', { label: 'Dice, and a name if you like', placeholder: '1d20+5 Stealth', okLabel: 'Insert' })
     const d = text ? parseDice(text) : null
     if (text && !d) alertDialog('That is not a roll. Write dice and numbers, such as 2d6+3, 1d20+5 adv or 4d6.')
     if (d) e.chain().focus().insertContent({ type: 'diceRoll', attrs: d }).insertContent(' ').run()
+  } },
+  { id: 'list', label: 'List of pages', sub: 'A table of every page that fits, e.g. type:person #npc, that keeps itself up to date', keywords: 'query table pages filter database index', icon: ListFilter, run: async (e, r) => {
+    e.chain().focus().deleteRange(r).run()
+    const q = await askText('List of pages', { label: 'Which pages: type:, in: (a folder), #tags and words. Empty lists every page.', placeholder: 'type:person in:Saltmarsh #npc', okLabel: 'Insert' })
+    if (q !== null) e.chain().focus().insertContent({ type: 'pageList', attrs: { query: q.trim() } }).run()
   } },
   { id: 'roll', label: 'Roll table', sub: 'A d6 table to fill in (roll20 for a d20)', keywords: 'random dice table', icon: Dices, run: viaChain('roll') },
   ...Object.entries(PRESETS).map<Cmd>(([id, p]) => ({ id, label: p.label, sub: p.sub, keywords: 'preset starter structure', icon: PRESET_ICONS[id], run: viaChain(id) })),
@@ -155,9 +169,9 @@ function chainItems(editor: Editor, query: string): SuggestItem[] {
 const GROUPS: [string, string[]][] = [
   ['Text', ['text', 'h1', 'h2', 'h3', 'bullet', 'number', 'checklist', 'quote', 'code', 'divider', 'table']],
   ['Boxes and layout', ['callout', 'warning', 'aloud', 'secret', 'fold', 'columns', 'sidebox', 'toc']],
-  ['Pictures and pages', ['image', 'imgframe', 'embed']],
+  ['Pictures and pages', ['image', 'imgframe', 'embed', 'list']],
   ['At the table', ['dice', 'roll', 'stat-']],
-  ['World', ['pin', 'teven', 'relation', 'todo', 'date']],
+  ['World', ['pin', 'teven', 'relation', 'todo', 'date', 'worlddate']],
   ['Starters', Object.keys(PRESETS)],
   ['More', ['chain', 'help']],
 ]
@@ -206,8 +220,10 @@ function items(editor: Editor, query: string): SuggestItem[] {
     const kw = query && cmd.keywords ? fuzzy(query, cmd.keywords) : null
     const idHit = query ? fuzzy(query, cmd.id) : null
     const best = [hit, idHit, kw].filter(Boolean).sort((a, b) => b!.score - a!.score)[0]
+    // a name that starts with what was typed always comes before a loose match in the keywords
+    const starts = cmd.label.toLowerCase().startsWith(query.toLowerCase()) || cmd.id.toLowerCase().startsWith(query.toLowerCase())
     // small bonus for list order so ties (e.g. "/stat") keep the declared order instead of favouring short labels
-    if (best) out.push({ cmd, score: best.score + (best === idHit ? 20 : 0) + (all.length - order) * 2, indices: best === hit ? hit!.indices : [] })
+    if (best) out.push({ cmd, score: best.score + (best === idHit ? 20 : 0) + (starts ? 200 : 0) + (all.length - order) * 2, indices: best === hit ? hit!.indices : [] })
   }
   out.sort((a, b) => b.score - a.score)
   return out.slice(0, 12).map(({ cmd, indices }) => toItem(editor, cmd, indices))

@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
-import { itemTimes, itemStateAt, journeyAt, journeyTimes, niceNumber, pathLength, formatDistance, formatMeters, isPoint } from '../lib/mapTime'
+import { itemTimes, itemStateAt, journeyAt, journeyTimes, niceNumber, pathLength, formatDistance, formatMeters, isPoint, PACES, travelTime, savedPace, savePace, type PaceId } from '../lib/mapTime'
 import { liveBus } from '../lib/bus'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { startMapUpload } from '../lib/mapUpload'
@@ -73,6 +73,7 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
   const [selected, setSelected] = useState<string | null>(null)
   const [activeLayer, setActiveLayer] = useState<string | null>(full.layers[0]?.id ?? null)
   const [draft, setDraft] = useState<Pt[]>([])
+  const [pace, setPace] = useState<PaceId>(savedPace)
   const [zoom, setZoom] = useState(0)
   const [showLayers, setShowLayers] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
@@ -500,6 +501,14 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
         {measuring && (
           <div className="map-hint">
             <b>{draft.length ? formatDistance(measureLen, scale) : 'Click to start measuring'}</b>
+            {draft.length > 1 && scale && (
+              <span className="map-travel">
+                <span aria-label="Travel time">{travelTime(measureLen * scale, pace)}</span>
+                <Select value={pace} onChange={(v) => { setPace(v as PaceId); savePace(v as PaceId) }} title="How the party travels">
+                  {PACES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                </Select>
+              </span>
+            )}
             {draft.length > 1 && !scale && canMap && <button className="btn sm" onClick={calibrate}>Use as scale…</button>}
             {draft.length > 0 && <button className="btn sm" onClick={() => setDraft([])}>Clear</button>}
             {!scale && <span className="muted"> · no scale set yet</span>}

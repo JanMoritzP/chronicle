@@ -23,6 +23,10 @@ export type View =
   | { type: 'party' }
   | { type: 'permissions' }
   | { type: 'todos' }
+  | { type: 'quests' }
+  | { type: 'generators' }
+  | { type: 'boards' }
+  | { type: 'board'; id: string }
   | { type: 'comments' }
   | { type: 'library'; key?: string }
   | { type: 'templates' }
@@ -90,7 +94,9 @@ interface State {
 
   patchPageMeta: (id: string, patch: Partial<PageMeta>) => void
   setLinksFor: (sourceId: string, links: LinkRow[]) => void
-  createPage: (opts?: { title?: string; folderId?: string | null; content?: any; props?: any; tags?: string[]; type?: string; sourceZettelId?: string; open?: boolean }) => Promise<PageMeta | null>
+  createPage: (opts?: { title?: string; folderId?: string | null; content?: any; props?: any; tags?: string[]; type?: string; sourceZettelId?: string; open?: boolean; imported?: boolean }) => Promise<PageMeta | null>
+  /** A copy of a page (as this person reads it) next to it, called "… (copy)", opened. */
+  duplicatePage: (id: string) => Promise<PageMeta | null>
   createPageFromName: (name: string) => Promise<PageMeta | null>
   deletePage: (id: string) => Promise<void>
   addFolder: (name: string, parentId: string | null) => Promise<void>
@@ -290,7 +296,7 @@ export const useStore = create<State>((set, get) => ({
     const created = await api.createPage(ws, {
       title: opts.title ?? '', folderId: opts.folderId ?? null, content: type ? startingDoc(type, opts.content) : opts.content,
       props: type ? { ...opts.props, type: type.id } : opts.props,
-      tags: tags.length ? tags : undefined, sourceZettelId: opts.sourceZettelId,
+      tags: tags.length ? tags : undefined, sourceZettelId: opts.sourceZettelId, ...(opts.imported ? { imported: true } : {}),
     })
     const meta: PageMeta = {
       id: created.id, folderId: created.folderId, title: created.title, icon: created.icon, aliases: created.aliases ?? [],
@@ -300,6 +306,13 @@ export const useStore = create<State>((set, get) => ({
     await get().refresh()
     if (opts.open !== false) get().navigate({ type: 'page', id: meta.id })
     return meta
+  },
+
+  async duplicatePage(id) {
+    const p = await api.getPage(id, true)
+    // who plays a character stays with the original; a copy is a new page with nothing to fill in
+    const { players: _players, ...props } = p.props ?? {}
+    return get().createPage({ title: `${p.title || 'Untitled'} (copy)`, folderId: p.folderId, content: p.content, props, tags: p.tags, imported: true })
   },
 
   async createPageFromName(name) {

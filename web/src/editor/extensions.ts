@@ -19,6 +19,7 @@ import { SlashCommands } from './slash'
 import { StatBlock } from './StatBlock'
 import { BlockFont } from './blockFont'
 import { DiceRoll } from './dice'
+import { PageList } from './pageList'
 import { MarkdownPaste } from './markdownPaste'
 import { FindReplace } from './find'
 import { LinkHints } from './linkHints'
@@ -53,6 +54,7 @@ export function buildExtensions(opts: { readOnly?: boolean; collab?: CollabOptio
     StatBlock,
     BlockFont,
     DiceRoll,
+    PageList.configure({ pageId: opts.pageId ?? null }),
     FindReplace,
   ]
   if (opts.readOnly) return base

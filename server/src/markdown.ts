@@ -108,6 +108,8 @@ function block(n: DocNode, ctx: MdContext): string[] {
     case 'callout': return ['> **' + (CALLOUT_LABEL[String(n.attrs?.kind)] ?? 'Note') + '**', '>', ...blocks(n.content, ctx).map((l) => (l ? '> ' + l : '>'))]
     case 'fold': return ['<details><summary>' + html(String(n.attrs?.title || 'Section')) + '</summary>', '', ...blocks(n.content, ctx), '', '</details>']
     case 'embed': return [wikiSyntax(n.attrs ?? {}, true, ctx.titles)]
+    // a page list fills itself in the app; in a file it says what it lists
+    case 'pageList': return ['*List of pages: ' + esc(String(n.attrs?.query || 'every page')) + '*']
     case 'statblock': {
       const a = n.attrs ?? {}
       const data = (a.data ?? {}) as Record<string, string>

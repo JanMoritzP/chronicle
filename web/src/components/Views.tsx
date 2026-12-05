@@ -1,4 +1,8 @@
-import { Check, Download, FilePlus2, Pencil, Plus, UserPlus, RotateCcw, Search, Trash2, Upload, X, Zap } from 'lucide-react'
+import { Check, Download, FilePlus2, Pencil, Plus, UserPlus, RotateCcw, Search, Sparkles, Trash2, Upload, X, Zap } from 'lucide-react'
+import { usePrefs } from '../lib/prefs'
+import { WorldClockBar } from './WorldClock'
+import { NextSessionPanel } from './NextSession'
+import { PreviouslyOn } from './PreviouslyOn'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { BackupsSection } from './Backups'
@@ -23,9 +27,12 @@ import type { PageMeta, Zettel } from '../types'
 
 /** The page's words without its headings: the text joins every block with a line break, and a heading read straight into
  * the paragraph after it ("Overview A fishing town…") looks like a typo on a card. */
-function excerpt(p: PageMeta, max: number): string {
+export function excerpt(p: PageMeta, max: number): string {
   const headings = new Set(p.outline.map((h) => h.text.trim()))
-  return p.text.split('\n').map((l) => l.trim()).filter((l) => l && !headings.has(l)).join(' ').slice(0, max)
+  // the starter todo ("Fill me") of a new page is a reminder, not its words
+  const st = useStore.getState()
+  const starter = (st.workspaces.find((w) => w.id === st.wsId)?.settings?.newPageTodo ?? 'Fill me').trim()
+  return p.text.split('\n').map((l) => l.trim()).filter((l) => l && !headings.has(l) && l !== starter).join(' ').slice(0, max)
 }
 
 function PageCard({ p, lead = false }: { p: PageMeta; lead?: boolean }) {
@@ -43,6 +50,29 @@ function PageCard({ p, lead = false }: { p: PageMeta; lead?: boolean }) {
         <span className="muted card-time">{ago(p.updatedAt)}</span>
       </div>
     </div>
+  )
+}
+
+/** Pages someone else changed since this person's last visit, with who changed them. */
+function WhatsNewCard() {
+  const news = usePrefs((s) => s.news)
+  const pages = useStore((s) => s.data.pages)
+  const navigate = useStore((s) => s.navigate)
+  if (!news?.since || !news.pages.length) return null
+  const shown = news.pages.map((n) => ({ ...n, page: pages.find((p) => p.id === n.pageId) })).filter((n) => n.page)
+  if (!shown.length) return null
+  return (
+    <section className="whats-new" aria-label="Changed since your last visit">
+      <div className="row"><Sparkles size={16} /><b className="grow">Changed since your last visit</b><span className="muted" style={{ fontSize: 12 }}>{ago(news.since)}</span></div>
+      <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+        {shown.slice(0, 12).map((n) => (
+          <button key={n.pageId} className="chip" title={n.who.length ? `By ${n.who.join(', ')}` : undefined} onClick={() => navigate({ type: 'page', id: n.pageId })}>
+            {n.page!.title || 'Untitled'}{n.who.length ? <span className="muted"> · {n.who[0]}{n.who.length > 1 ? ` +${n.who.length - 1}` : ''}</span> : null}
+          </button>
+        ))}
+        {shown.length > 12 && <span className="muted">and {shown.length - 12} more</span>}
+      </div>
+    </section>
   )
 }
 
@@ -79,6 +109,12 @@ export function HomeView() {
           <button className="btn row" onClick={() => useStore.getState().setUi({ searchOpen: true, searchInitial: '' })}><Search size={15} /> Find anything <kbd className="kbd">Ctrl K</kbd></button>
         </div>
       </header>
+      <div className="home-now">
+        <WorldClockBar compact hideEmpty />
+        <NextSessionPanel compact />
+        <PreviouslyOn compact />
+        <WhatsNewCard />
+      </div>
       {!data.pages.length && <p className="muted home-empty">Nothing here yet. Write your first page, or capture a quick thought and sort it out later.</p>}
       {recent.length > 0 && <><h3 className="home-h">Recently edited</h3><div className="grid home-grid">{recent.map((p, i) => <PageCard key={p.id} p={p} lead={i === 0} />)}</div></>}
       {missing.length > 0 && !readOnly && (
@@ -100,9 +136,25 @@ export function HomeView() {
 export function TagView({ tag }: { tag: string }) {
   const pages = useStore((s) => s.data.pages)
   const list = pages.filter((p) => p.tags.some((t) => t === tag || t.startsWith(`${tag}/`)))
+  const writes = useStore((s) => s.user?.role !== 'viewer')
+  const rename = async () => {
+    const to = await askText('Rename or merge tag', { label: `New name for #${tag}. Tags under it move along. A name already in use merges the two.`, initial: tag, okLabel: 'Rename' })
+    const name = to?.trim().replace(/^#/, '').toLowerCase().replace(/\s+/g, '-')
+    if (!name || name === tag) return
+    const st = useStore.getState()
+    try {
+      const r = await api.renameTag(st.wsId!, tag, name)
+      await st.refresh()
+      st.navigate({ type: 'tag', tag: name })
+      if (r.skipped) alertDialog(`${r.skipped} ${r.skipped === 1 ? 'page keeps' : 'pages keep'} #${tag}: you can not change ${r.skipped === 1 ? 'it' : 'them'}.`, 'Some pages kept the old name')
+    } catch (e: any) { alertDialog(e.message ?? String(e)) }
+  }
   return (
     <div className="view">
-      <h1>#{tag}</h1>
+      <div className="row" style={{ alignItems: 'baseline' }}>
+        <h1 className="grow">#{tag}</h1>
+        {writes && list.length > 0 && <button className="btn sm" onClick={rename}><Pencil size={14} /> Rename or merge</button>}
+      </div>
       <div className="grid">{list.map((p) => <PageCard key={p.id} p={p} />)}</div>
       {!list.length && <p className="muted">No pages with this tag.</p>}
     </div>

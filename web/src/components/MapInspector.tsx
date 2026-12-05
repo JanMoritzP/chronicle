@@ -4,7 +4,7 @@ import { formatDate, formatShort, type Calendar } from '../lib/calendar'
 import { api } from '../api'
 import { useIsGm } from '../lib/access'
 import { alertDialog, confirmDialog } from '../lib/dialog'
-import { dist, formatDistance, formatMeters, journeyTimes } from '../lib/mapTime'
+import { dist, formatDistance, formatMeters, journeyTimes, pathLength, PACES, savedPace, travelTime } from '../lib/mapTime'
 import { useStore } from '../store'
 import type { Geometry, MapItem, MapLayer, MapMeta, Pt } from '../types'
 import { DateField } from './DateField'
@@ -107,6 +107,12 @@ export function MapInspector(p: Props) {
         {canEdit && <button className="icon-btn" title="Delete (Del)" onClick={p.onDelete}><Trash2 size={15} /></button>}
         <button className="icon-btn" title="Close (Esc)" onClick={p.onClose}><X size={15} /></button>
       </div>
+      {item.kind === 'line' && p.scale && (() => {
+        // how long the road is, and how long it takes at the pace last picked while measuring
+        const m = pathLength(item.geometry as Pt[]) * p.scale
+        const pace = savedPace()
+        return <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>{formatMeters(m)} · {travelTime(m, pace)} {PACES.find((x) => x.id === pace)!.label.toLowerCase()}</div>
+      })()}
 
       <label className="field"><span>Name</span>
         <input className="input" value={title} disabled={!canEdit} placeholder={page?.title || 'Unnamed'}

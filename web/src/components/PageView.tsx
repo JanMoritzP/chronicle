@@ -1,5 +1,5 @@
 import { EditorContent, useEditor } from '@tiptap/react'
-import { BookMarked, BookUp, Check, Clock, CloudSun, Link2, Copy, Globe, ImagePlus, LayoutTemplate, Lock, Maximize2, MoreHorizontal, MoveHorizontal, PanelRightOpen, Printer, Trash2, Users } from 'lucide-react'
+import { BookMarked, BookUp, Check, Clock, CloudSun, Link2, Copy, CopyPlus, Download, Globe, ImagePlus, LayoutTemplate, Lock, Maximize2, MoreHorizontal, MoveHorizontal, PanelRightOpen, Printer, Star, Trash2, Users } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MOODS, setPageMood, type Mood } from '../themes'
 import { api, ApiError } from '../api'
@@ -9,7 +9,7 @@ import { EventDialog, PageWorldSection, PinDialog } from './PageWorld'
 import { PageRelationsSection, RelationDialog } from './Relations'
 import { ShareDialog } from './ShareDialog'
 import { AccessDialog } from './AccessDialog'
-import { canNow, folderRule, hasRule, ruleSummary, useIsGm } from '../lib/access'
+import { canNow, folderRule, hasRule, ruleSummary, useCan, useIsGm } from '../lib/access'
 import { liveBus } from '../lib/bus'
 import { CollabProvider, colorFor, type CollabStatus } from '../lib/collab'
 import { ago, backlinksOf } from '../lib/data'
@@ -44,6 +44,9 @@ import { LinkHintPopup } from '../editor/LinkHintPopup'
 import { linkAllMentions } from '../editor/linkHints'
 import { FormatBubble } from '../editor/FormatBubble'
 import { PAGE_WIDTHS, setPageWidth, usePageWidth } from '../lib/pageWidth'
+import { useDismiss } from '../lib/useDismiss'
+import { useIsFavourite, usePrefs } from '../lib/prefs'
+import { downloadMarkdown } from './PageMenu'
 
 type SaveState = 'saved' | 'saving' | 'dirty' | 'error'
 
@@ -107,6 +110,13 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
   const [words, setWords] = useState(page.wordCount)
   const [showHistory, setShowHistory] = useState(false)
   const [showMenu, setShowMenu] = useState(false)
+  const menuBox = useRef<HTMLDivElement>(null)
+  const favourite = useIsFavourite(page.id)
+  const canPages = useCan('pages')
+  // an opened page is no longer "changed since your last visit"
+  useEffect(() => { usePrefs.getState().read(page.id) }, [page.id])
+  const closeMenu = useCallback(() => setShowMenu(false), [])
+  useDismiss(menuBox, showMenu, closeMenu)
   const [showShare, setShowShare] = useState(false)
   const [pushing, setPushing] = useState(false)
   const pending = useRef<Pending>({})
@@ -195,6 +205,15 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
     const offs = [
       p.subscribe(() => { setConn(p.status); if (p.synced) setLive(true) }),
       p.onReloadNotice(() => { api.invalidate(page.id); reloadRef.current() }),
+      // the page was replaced (a version restored) while this browser wrote offline: what was written becomes a copy
+      p.onConflictNotice(async (doc) => {
+        api.invalidate(page.id)
+        const copy = await useStore.getState().createPage({ title: `${page.title || 'Untitled'} (written offline)`, folderId: page.folderId, content: doc, open: false, imported: true }).catch(() => null)
+        alertDialog(copy
+          ? `This page was replaced while you were offline, so what you wrote offline is in a new page, "${copy.title}". Compare the two and copy over what you need.`
+          : 'This page was replaced while you were offline, and what you wrote offline could not be saved as a copy.', 'Written offline')
+        reloadRef.current()
+      }),
     ]
     setProvider(p)
     return () => { offs.forEach((off) => off()); setProvider(null); setLive(false); p.destroy() }
@@ -514,18 +533,22 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
           <span className="save-state" data-state={state}>{readOnly ? (conn === 'offline' ? 'Offline' : 'Read-only') : conn === 'offline' ? 'Offline, changes sync later' : !live ? 'Connecting…' : save === 'saved' ? 'Saved' : save === 'saving' ? 'Saving…' : save === 'error' ? 'Offline, retrying…' : 'Unsaved'}</span>
           <button className="icon-btn" aria-label="Page width" title={`Page width: ${PAGE_WIDTHS.find((w) => w.id === width)?.label}. Click for ${nextWidth.label.toLowerCase()}.`} onClick={() => setPageWidth(nextWidth.id)}><MoveHorizontal size={16} /></button>
           <button className="icon-btn" title="Zen mode (Alt+Z)" onClick={() => useStore.getState().setUi({ zen: true })}><Maximize2 size={16} /></button>
+          <button className={`icon-btn ${favourite ? 'on' : ''}`} title={favourite ? 'Remove from favourites' : 'Add to favourites (top of the sidebar)'} aria-label={favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={favourite}
+            onClick={() => usePrefs.getState().toggleFavourite(page.id).catch((e) => alertDialog(e.message))}><Star size={16} fill={favourite ? 'currentColor' : 'none'} /></button>
           <button className="icon-btn" title="Open in split view" onClick={() => nav({ type: 'page', id: page.id }, { split: true })}><PanelRightOpen size={16} /></button>
           <button className="icon-btn" title="Version history" onClick={() => setShowHistory(true)}><Clock size={16} /></button>
           <button className="icon-btn" title="Print or save as PDF (Ctrl+P)" aria-label="Print" onClick={() => window.print()}><Printer size={16} /></button>
           {!viewer && (
-            <div style={{ position: 'relative' }}>
-            <button className="icon-btn" title="More actions" onClick={() => setShowMenu(!showMenu)}><MoreHorizontal size={16} /></button>
+            <div style={{ position: 'relative' }} ref={menuBox}>
+            <button className="icon-btn" title="More actions" aria-haspopup="menu" aria-expanded={showMenu} onClick={() => setShowMenu(!showMenu)}><MoreHorizontal size={16} /></button>
               {showMenu && (
-                <div className="menu" style={{ position: 'absolute', right: 0, top: 30 }} onMouseLeave={() => setShowMenu(false)}>
+                <div className="menu" role="menu" aria-label="More actions" style={{ position: 'absolute', right: 0, top: 30 }}>
                   {own ? <>
                     <button onClick={() => { setShowMenu(false); setShowAccess(true) }}><Lock size={15} /> Who can see this…</button>
                     <button onClick={async () => { await flush(); await useStore.getState().deletePage(page.id) }}><Trash2 size={15} /> Move to trash</button>
                   </> : <>
+                  {canPages && <button onClick={async () => { setShowMenu(false); await flush(); useStore.getState().duplicatePage(page.id).catch((e) => alertDialog(e.message)) }}><CopyPlus size={15} /> Duplicate</button>}
+                  <button onClick={async () => { setShowMenu(false); await flush(); downloadMarkdown(page.id) }}><Download size={15} /> Export as Markdown</button>
                   <button onClick={async () => { setShowMenu(false); await flush(); useStore.getState().setUi({ copyPages: [page.id] }) }}><Copy size={15} /> Copy to another world…</button>
                   <button onClick={async () => {
                     setShowMenu(false)

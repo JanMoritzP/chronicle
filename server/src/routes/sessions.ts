@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { requireEditor, requireUser } from '../auth.js'
 import { accessOf } from '../access.js'
 import { db, now } from '../db.js'
-import { emptyDoc, ensureHeadingIds, extract } from '../doc.js'
+import { emptyDoc, ensureHeadingIds, extract, type DocNode } from '../doc.js'
+import { isSecret, type WorldAccess } from '../pageAccess.js'
 import { recordActivity, reindexLinks, setTags, today, uid } from '../pages.js'
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -43,13 +44,59 @@ function list(ws: string) {
   }).reverse()
 }
 
-function sessionDoc(number: number, title: string, playedOn: string) {
+const textOf = (n: DocNode): string => (n.text ?? '') + (n.content ?? []).map(textOf).join('')
+
+/** The blocks under a level 2 heading of this name, up to the next heading of that level or higher. */
+export function sectionOf(doc: DocNode, name: string): DocNode[] {
+  const blocks = doc.content ?? []
+  const i = blocks.findIndex((b) => b.type === 'heading' && (b.attrs?.level ?? 1) <= 2 && textOf(b).trim().toLowerCase() === name.toLowerCase())
+  if (i < 0) return []
+  const out: DocNode[] = []
+  for (const b of blocks.slice(i + 1)) {
+    if (b.type === 'heading' && (b.attrs?.level ?? 1) <= 2) break
+    out.push(b)
+  }
+  return out
+}
+
+/** What is still open in a section: ticked checklist items and todos that are done go, empty lines go, the rest stays. Ids are dropped so they are made anew. */
+export function stillOpen(blocks: DocNode[]): DocNode[] {
+  const clean = (n: DocNode): DocNode | null => {
+    if (n.type === 'taskItem' && n.attrs?.checked) return null
+    if (n.type === 'todo' && n.attrs?.done) return null
+    const content = n.content?.map(clean).filter((x): x is DocNode => !!x)
+    if ((n.type === 'taskList' || n.type === 'bulletList' || n.type === 'orderedList') && !content?.length) return null
+    const attrs = n.attrs && 'id' in n.attrs ? { ...n.attrs, id: undefined } : n.attrs
+    return { ...n, ...(attrs ? { attrs } : {}), ...(n.content ? { content } : {}) }
+  }
+  return blocks.map(clean).filter((b): b is DocNode => !!b && !(b.type === 'paragraph' && !textOf(b).trim() && !b.content?.some((c) => c.type !== 'text')))
+}
+
+/** The page of the last session that has one, read for its open loose ends and its plans for next time. */
+function carriedFrom(ws: string, a: WorldAccess): { title: string; looseEnds: DocNode[]; planned: DocNode[] } | null {
+  const row = db.prepare(
+    `SELECT p.id, p.title, p.content FROM game_sessions s JOIN pages p ON p.id = s.page_id
+     WHERE s.workspace_id = ? AND p.deleted_at IS NULL ORDER BY s.played_on DESC, s.number DESC LIMIT 1`,
+  ).get(ws) as { id: string; title: string; content: string } | undefined
+  // only from a page this person reads, and without the GM's secrets unless they are a GM
+  if (!row || !a.sees(row.id)) return null
+  let doc: DocNode
+  try { doc = JSON.parse(row.content) } catch { return null }
+  const strip = (n: DocNode): DocNode => ({ ...n, ...(n.content ? { content: n.content.filter((c) => !isSecret(c)).map(strip) } : {}) })
+  if (!a.gm) doc = strip(doc)
+  return { title: row.title, looseEnds: stillOpen(sectionOf(doc, 'Loose ends')), planned: stillOpen(sectionOf(doc, 'Next session')) }
+}
+
+function sessionDoc(number: number, title: string, playedOn: string, carried: ReturnType<typeof carriedFrom> = null) {
   const h = (text: string) => ({ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text }] })
   const p = (text?: string) => (text ? { type: 'paragraph', content: [{ type: 'text', text }] } : { type: 'paragraph' })
+  const from = (what: string) => ({ type: 'paragraph', content: [{ type: 'text', text: `${what} ${carried!.title}:`, marks: [{ type: 'italic' }] }] })
+  const planned = carried?.planned.length ? [h('Planned last time'), from('From'), ...carried.planned] : []
+  const loose = carried?.looseEnds.length ? [from('Still open from'), ...carried.looseEnds] : [p()]
   return ensureHeadingIds({
     type: 'doc',
-    content: [p(`Session ${number}${title ? `: ${title}` : ''} · played ${playedOn}`), h('Recap'), p(), h('Decisions and consequences'), p(), h('Loose ends'), p(), h('Next session'), p()],
-  })
+    content: [p(`Session ${number}${title ? `: ${title}` : ''} · played ${playedOn}`), ...planned, h('Recap'), p(), h('Decisions and consequences'), p(), h('Loose ends'), ...loose, h('Next session'), p()],
+  } as DocNode)
 }
 
 function ensureSessionFolder(ws: string): string {
@@ -83,7 +130,8 @@ export async function sessionRoutes(app: FastifyInstance) {
       if (d.createPage && !pageId) {
         pageId = uid()
         const title = `Session ${number}${d.title.trim() ? `: ${d.title.trim()}` : ''}`
-        const doc = sessionDoc(number, d.title.trim(), playedOn)
+        // the last session's open loose ends and its plans for this one come along
+        const doc = sessionDoc(number, d.title.trim(), playedOn, carriedFrom(ws, accessOf(req, ws)))
         const t = now()
         db.prepare('INSERT INTO pages(id,workspace_id,folder_id,title,content,props,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')
           .run(pageId, ws, ensureSessionFolder(ws), title, JSON.stringify(doc), '{}', t, t)

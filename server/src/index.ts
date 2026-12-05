@@ -21,6 +21,7 @@ import { sessionRoutes } from './routes/sessions.js'
 import { shareRoutes } from './routes/shares.js'
 import { exportRoutes } from './routes/export.js'
 import { relationRoutes } from './routes/relations.js'
+import { boardRoutes } from './routes/boards.js'
 import { timelineRoutes } from './routes/timeline.js'
 import { todoRoutes } from './routes/todos.js'
 import { commentRoutes } from './routes/comments.js'
@@ -41,6 +42,7 @@ import { packRoutes } from './routes/packs.js'
 import { mapDocRoutes } from './routes/mapdocs.js'
 import { dungeonPresetRoutes } from './routes/dungeonpresets.js'
 import { accessRuleRoutes } from './routes/access.js'
+import { playRoutes } from './routes/play.js'
 import { closeLibrary } from './library.js'
 import { pluginRoutes, startPlugins, stopPlugins } from './plugins.js'
 
@@ -85,6 +87,7 @@ await app.register(assetPackRoutes)
 await app.register(mapRoutes)
 await app.register(timelineRoutes)
 await app.register(relationRoutes)
+await app.register(boardRoutes)
 await app.register(copyRoutes)
 await app.register(sessionRoutes)
 await app.register(shareRoutes)
@@ -106,6 +109,7 @@ await app.register(packRoutes)
 await app.register(mapDocRoutes)
 await app.register(dungeonPresetRoutes)
 await app.register(accessRuleRoutes)
+await app.register(playRoutes)
 await app.register(backupRoutes)
 await app.register(pluginRoutes)
 await startPlugins(app)

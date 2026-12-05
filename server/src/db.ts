@@ -702,6 +702,29 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
     PRIMARY KEY (workspace_id, subject)
   );
   `,
+  // what one person keeps for themselves in a world (favourite pages, when they last looked, answers about the next session);
+  // a due date and a person for todos; boards; and an order of one's own for pages and folders in the sidebar
+  `
+  CREATE TABLE user_world_prefs (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    data TEXT NOT NULL DEFAULT '{}',
+    PRIMARY KEY (user_id, workspace_id)
+  );
+  ALTER TABLE todos ADD COLUMN due TEXT;
+  ALTER TABLE todos ADD COLUMN assignee TEXT;
+  CREATE TABLE boards (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    data TEXT NOT NULL DEFAULT '{"cards":[],"links":[]}',
+    created_by TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX boards_ws ON boards(workspace_id);
+  ALTER TABLE pages ADD COLUMN position REAL;
+  `,
 ]
 
 export const SCHEMA_VERSION = migrations.length

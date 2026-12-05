@@ -1,8 +1,10 @@
 import { useUnreadComments } from './Comments'
 import {
   BookOpen, Swords, CalendarDays, Check, ChevronDown, ChevronRight, ChevronsUpDown, CircleHelp, FilePlus2, FolderPlus, Hash, Home, Inbox, LayoutTemplate, Library, ListTodo, Lock, Map as MapIcon, MessageSquare, Network, Plus, ScrollText, Search, Settings, Shapes, Trash2, Upload, Users, Zap,
-  HeartPulse, ShieldCheck, UserPlus,
+  HeartPulse, ShieldCheck, UserPlus, Star, ArrowDownAZ, Flag, StickyNote, Dices,
 } from 'lucide-react'
+import { usePrefs } from '../lib/prefs'
+import { PageMenu } from './PageMenu'
 import { useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { hasRule, useIsGm, useCan } from '../lib/access'
@@ -31,6 +33,14 @@ function TagItem({ node, depth }: { node: TagNode; depth: number }) {
 }
 
 // Editor views belong to the list they were opened from, so the list stays highlighted.
+/** Moves a menu opened near the bottom or right edge back into the window. */
+const fitMenu = (el: HTMLDivElement | null) => {
+  if (!el) return
+  const r = el.getBoundingClientRect()
+  if (r.bottom > innerHeight - 4) el.style.top = `${Math.max(4, innerHeight - r.height - 4)}px`
+  if (r.right > innerWidth - 4) el.style.left = `${Math.max(4, innerWidth - r.width - 4)}px`
+}
+
 const NAV_PARENT: Partial<Record<View['type'], View['type']>> = { template: 'templates', pagetype: 'pagetypes', stattemplate: 'stattemplates' }
 
 function NavItem({ icon, label, to, badge = 0, badgeTitle }: { icon: React.ReactNode; label: string; to: View; badge?: number; badgeTitle?: string }) {
@@ -62,6 +72,11 @@ export function Sidebar() {
   const gm = useIsGm()
   const canPages = useCan('pages'), canCharacters = useCan('characters'), canFolders = useCan('folders'), canNotes = useCan('quicknotes')
   const [accessFor, setAccessFor] = useState<string | null>(null)
+  const [pageMenu, setPageMenu] = useState<{ x: number; y: number; pageId: string } | null>(null)
+  const favIds = usePrefs((s) => s.prefs?.favourites)
+  const favourites = useMemo(() => (favIds ?? []).map((id) => data.pages.find((p) => p.id === id)).filter((p): p is PageMeta => !!p), [favIds, data.pages])
+  const newsPages = usePrefs((s) => s.news?.pages)
+  const news = useMemo(() => new Set((newsPages ?? []).map((n) => n.pageId)), [newsPages])
   const tab = tabs.find((t) => t.id === activeTab) ?? tabs[0]
   const view = currentView(tab)
   const activeId = view.type === 'page' ? view.id : null
@@ -76,7 +91,8 @@ export function Sidebar() {
       const k = p.folderId && data.folders.some((f) => f.id === p.folderId) ? p.folderId : null
       ;(m.get(k) ?? m.set(k, []).get(k)!).push(p)
     }
-    for (const list of m.values()) list.sort((a, b) => (a.title || 'zzz').localeCompare(b.title || 'zzz'))
+    // pages put in order by hand first, in that order, then the rest A to Z
+    for (const list of m.values()) list.sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity) || (a.title || 'zzz').localeCompare(b.title || 'zzz'))
     return m
   }, [data.pages, data.folders])
 
@@ -84,6 +100,21 @@ export function Sidebar() {
     const next = { ...open, [id]: !open[id] }
     setOpen(next)
     localStorage.setItem('folders-open', JSON.stringify(next))
+  }
+
+  /** Puts a dragged page just before another one (into that page's folder if it was elsewhere), and keeps that order. */
+  const placeBefore = async (pageId: string, beforeId: string) => {
+    if (pageId === beforeId) return
+    const st = useStore.getState()
+    const target = st.data.pages.find((p) => p.id === beforeId)
+    if (!target || !st.wsId) return
+    const folderId = target.folderId && st.data.folders.some((f) => f.id === target.folderId) ? target.folderId : null
+    await movePage(pageId, folderId)
+    const order = (byFolder.get(folderId) ?? []).map((p) => p.id).filter((id) => id !== pageId)
+    order.splice(order.indexOf(beforeId), 0, pageId)
+    order.forEach((id, i) => st.patchPageMeta(id, { position: i + 1 }))
+    try { await api.pageOrder(st.wsId, folderId, order) } catch (e: any) { alertDialog(e.message ?? 'Could not change the order') }
+    await st.refresh()
   }
 
   const movePage = async (pageId: string, folderId: string | null) => {
@@ -181,12 +212,22 @@ export function Sidebar() {
       onDragStart={startDrag('page', p.id)}
       onDragEnd={endDrag}
       {...dragProps(p.folderId && data.folders.some((f) => f.id === p.folderId) ? p.folderId : null)}
+      onDrop={(e) => {
+        // a page dropped on a page goes just before it; a folder dropped on a page goes into that page's folder
+        const d = dragging.current
+        if (!d || readOnly) return
+        e.preventDefault(); e.stopPropagation(); endDrag()
+        if (d.kind === 'page') void placeBefore(d.id, p.id)
+        else void moveFolder(d.id, p.folderId && data.folders.some((f) => f.id === p.folderId) ? p.folderId : null)
+      }}
+      onContextMenu={(e) => { e.preventDefault(); setPageMenu({ x: e.clientX, y: e.clientY, pageId: p.id }) }}
       onClick={() => navigate({ type: 'page', id: p.id })}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate({ type: 'page', id: p.id }) } }}
       onAuxClick={(e) => { if (e.button === 1) navigate({ type: 'page', id: p.id }, { newTab: true }) }}
     >
       <PageIcon page={p} />
       <span className="grow ellipsis">{p.title || 'Untitled'}</span>
+      {news.has(p.id) && <span className="new-dot" title="Changed since your last visit" aria-label="Changed since your last visit" />}
       {(gm || p.mine) && hasRule(p.access) && <Lock size={12} className="muted" aria-label="Has its own access setting" />}
     </div>
   )
@@ -227,6 +268,7 @@ export function Sidebar() {
           {worldGm && <NavItem icon={<HeartPulse size={15} />} label="Party" to={{ type: 'party' }} />}
           {worldGm && <NavItem icon={<ShieldCheck size={15} />} label="Permissions" to={{ type: 'permissions' }} />}
           <NavItem icon={<ListTodo size={15} />} label="Todos" badge={openTodos} to={{ type: 'todos' }} />
+          <NavItem icon={<Flag size={15} />} label="Quest log" to={{ type: 'quests' }} />
           <NavItem icon={<MessageSquare size={15} />} label="Comments" badge={unreadComments} badgeTitle="Open comments for you" to={{ type: 'comments' }} />
         </nav>
         <nav className="nav-group" aria-label="World">
@@ -234,13 +276,37 @@ export function Sidebar() {
           <NavItem icon={<MapIcon size={15} />} label="Maps" to={{ type: 'maps' }} />
           <NavItem icon={<CalendarDays size={15} />} label="Timeline" to={{ type: 'timeline' }} />
           <NavItem icon={<Users size={15} />} label="Relations" to={{ type: 'relations' }} />
+          <NavItem icon={<StickyNote size={15} />} label="Boards" to={{ type: 'boards' }} />
         </nav>
         <nav className="nav-group" aria-label="Toolkit">
           <NavItem icon={<Library size={15} />} label="Library" to={{ type: 'library' }} />
           <NavItem icon={<LayoutTemplate size={15} />} label="Templates" to={{ type: 'templates' }} />
+          <NavItem icon={<Dices size={15} />} label="Generators" to={{ type: 'generators' }} />
           <NavItem icon={<Shapes size={15} />} label="Special pages" to={{ type: 'pagetypes' }} />
           <NavItem icon={<ScrollText size={15} />} label="Stat block forms" to={{ type: 'stattemplates' }} />
         </nav>
+
+        {favourites.length > 0 && (
+          <>
+            <div className="side-label">Favourites</div>
+            <div role="list" aria-label="Favourites">
+              {favourites.map((p, i) => (
+                <div key={p.id} role="listitem" className={`side-item ${activeId === p.id ? 'active' : ''}`} tabIndex={0} aria-label={p.title || 'Untitled'}
+                  draggable onDragStart={(e) => { e.dataTransfer.setData('fav', p.id); e.dataTransfer.effectAllowed = 'move' }}
+                  onDragOver={(e) => { if (e.dataTransfer.types.includes('fav')) e.preventDefault() }}
+                  onDrop={(e) => { const id = e.dataTransfer.getData('fav'); if (id) { e.preventDefault(); void usePrefs.getState().moveFavourite(id, i) } }}
+                  onClick={() => navigate({ type: 'page', id: p.id })}
+                  onAuxClick={(e) => { if (e.button === 1) navigate({ type: 'page', id: p.id }, { newTab: true }) }}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate({ type: 'page', id: p.id }) } }}
+                  onContextMenu={(e) => { e.preventDefault(); setPageMenu({ x: e.clientX, y: e.clientY, pageId: p.id }) }}>
+                  <Star size={14} className="fav-star" />
+                  <span className="grow ellipsis">{p.title || 'Untitled'}</span>
+                  {news.has(p.id) && <span className="new-dot" title="Changed since your last visit" />}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
 
         <div className="side-label">Pages</div>
         <div {...dragProps(null)} className={dropFolder === null ? 'side-item drop' : ''} style={{ display: 'block', padding: 0, minHeight: 40 }}>
@@ -286,7 +352,7 @@ export function Sidebar() {
       )}
       {typeMenu && (
         <div className="overlay" style={{ background: 'transparent', padding: 0 }} onMouseDown={() => setTypeMenu(null)}>
-          <div className="menu" style={{ left: typeMenu.x, top: typeMenu.y }} onMouseDown={(e) => e.stopPropagation()}>
+          <div className="menu" ref={fitMenu} style={{ left: typeMenu.x, top: typeMenu.y }} onMouseDown={(e) => e.stopPropagation()}>
             {types.map((t) => (
               <button key={t.id} onClick={() => { const folderId = typeMenu.folderId; setTypeMenu(null); useStore.getState().createPage({ type: t.id, folderId }).catch((e) => alertDialog(e.message)) }}>
                 <TypeIcon name={t.icon} size={15} /> {t.name}
@@ -298,7 +364,7 @@ export function Sidebar() {
       )}
       {menu && (
         <div className="overlay" style={{ background: 'transparent', padding: 0 }} onMouseDown={() => setMenu(null)}>
-          <div className="menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
+          <div className="menu" ref={fitMenu} style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
             {!readOnly && <>
               <button onClick={() => { const id = menu.folderId; setTypeMenu({ x: menu.x, y: menu.y, folderId: id }); setMenu(null) }}>New special page here…</button>
               {canFolders && <button onClick={() => { newFolder(menu.folderId); setMenu(null) }}>New subfolder</button>}
@@ -321,10 +387,16 @@ export function Sidebar() {
                 if (await confirmDialog('Its pages and subfolders move up one level.', { title: 'Delete folder?', okLabel: 'Delete', danger: true })) { await api.deleteFolder(id); await useStore.getState().refresh() }
               }} hidden={!canFolders}>Delete</button>
             </>}
+            {!readOnly && <button onClick={async () => {
+              const id = menu.folderId
+              setMenu(null)
+              if (wsId) { await api.pageOrder(wsId, id, [], true).catch((e) => alertDialog(e.message)); await useStore.getState().refresh() }
+            }}><ArrowDownAZ size={14} /> Sort pages A to Z</button>}
             {gm && <button onClick={() => { setAccessFor(menu.folderId); setMenu(null) }}><Lock size={14} /> Who can see this…</button>}
           </div>
         </div>
       )}
+      {pageMenu && <PageMenu {...pageMenu} onClose={() => setPageMenu(null)} />}
       {accessFor && <AccessDialog kind="folder" id={accessFor} onClose={() => setAccessFor(null)} />}
     </>
   )

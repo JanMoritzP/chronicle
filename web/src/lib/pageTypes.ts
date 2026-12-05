@@ -213,6 +213,15 @@ const BUILTIN_LAYOUTS: Record<string, { name: string; icon: string; tag: string;
       main: [{ type: 'body' }],
     },
   },
+  // the quest log (components/Quests.tsx) reads these fields; status is one of Rumoured, Active, Done, Failed
+  quest: {
+    name: 'Quest', icon: 'flag', tag: 'quest',
+    starter: 'p+h2{What happened so far}+p+h2{Leads}+(ul>li*2)+h2{Next steps}+p+secret',
+    layout: { inText: true, columns: 'side-right', flow: 'wrap',
+      side: [{ type: 'fields', title: 'Quest', fields: [f('status', 'Status', { placeholder: 'Rumoured, Active, Done or Failed' }), f('giver', 'Given by'), f('location', 'Where'), f('reward', 'Reward', { multiline: true })] }],
+      main: [{ type: 'body' }],
+    },
+  },
 }
 
 const STARTERS: Record<string, string | undefined> = Object.fromEntries(Object.entries(BUILTIN_LAYOUTS).map(([id, t]) => [id, t.starter]))

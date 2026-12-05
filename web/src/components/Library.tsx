@@ -41,7 +41,8 @@ export async function addToWorld(key: string): Promise<void> {
 
 function useLibraryReady() {
   const { status, index, loaded } = useLibrary()
-  useEffect(() => { if (!loaded) useLibrary.getState().load().catch((e) => alertDialog(e.message)) }, [loaded])
+  // without a connection the library simply waits; that is not worth a notice
+  useEffect(() => { if (!loaded) useLibrary.getState().load().catch((e) => { if (!(e instanceof ApiError && e.status === 0)) alertDialog(e.message) }) }, [loaded])
   return { status, index, loaded }
 }
 

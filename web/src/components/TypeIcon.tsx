@@ -1,5 +1,5 @@
 import {
-  Anchor, Axe, Book, Castle, Crown, Feather, FileText, Flame, Gem, Ghost, Home, Landmark, Leaf, Map as MapIcon, MapPin, Moon, Mountain,
+  Anchor, Axe, Book, Castle, Crown, Feather, FileText, Flag, Flame, Gem, Ghost, Home, Landmark, Leaf, Map as MapIcon, MapPin, Moon, Mountain,
   Scroll, Shapes, Shield, Skull, Sparkles, Star, Sword, Swords, TreePine, User, Users, WandSparkles, type LucideIcon,
 } from 'lucide-react'
 import { useStore } from '../store'
@@ -12,7 +12,7 @@ export const TYPE_ICONS: Record<string, LucideIcon> = {
   'file-text': FileText, user: User, users: Users, skull: Skull, 'map-pin': MapPin, shapes: Shapes, sparkles: Sparkles, castle: Castle,
   crown: Crown, sword: Sword, swords: Swords, shield: Shield, axe: Axe, 'wand-sparkles': WandSparkles, ghost: Ghost, flame: Flame, gem: Gem,
   book: Book, scroll: Scroll, feather: Feather, mountain: Mountain, 'tree-pine': TreePine, leaf: Leaf, anchor: Anchor, home: Home,
-  landmark: Landmark, map: MapIcon, moon: Moon, star: Star,
+  landmark: Landmark, map: MapIcon, moon: Moon, star: Star, flag: Flag,
 }
 
 export function TypeIcon({ name, size = 14, className }: { name: string; size?: number; className?: string }) {

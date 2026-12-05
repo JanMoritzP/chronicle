@@ -8,6 +8,7 @@ import { publishWorld } from '../live.js'
 import { appendLive, revalidateCollab } from '../collab.js'
 import { may, permissionLabel, permissionsOf } from '../permissions.js'
 import { emptyDoc, ensureHeadingIds, type DocNode } from '../doc.js'
+import { docToMarkdown } from '../markdown.js'
 import { parseSheet, patchSheet } from '../sheet.js'
 import { templatesOf } from './templates.js'
 import { pageTypesOf } from './pagetypes.js'
@@ -69,6 +70,14 @@ const settingsSchema = z.object({
   font: z.object({ body: z.string().regex(FONT_ID).nullable(), display: z.string().regex(FONT_ID).nullable() }).partial().nullable(),
   /** Players see only what is shared with them (and what they play or made themselves): a page or folder without a rule is for GMs. */
   sharedOnly: z.boolean(),
+  /** Today in the world: a day of the world's calendar (as the timeline counts days) and the hour. */
+  clock: z.object({ t: z.number().int().min(-10_000_000).max(10_000_000), hour: z.number().int().min(0).max(23) }).nullable(),
+  /** The next game: when (ms since 1970), a line about it, and dates to ask the players about. Answers are kept apart (prefs). */
+  nextSession: z.object({
+    at: z.number().int().min(0).nullable(),
+    note: z.string().max(300).default(''),
+    options: z.array(z.number().int().min(0)).max(8).default([]),
+  }).nullable(),
 }).partial()
 
 export const DEFAULT_WORLD_SETTINGS = {
@@ -76,6 +85,8 @@ export const DEFAULT_WORLD_SETTINGS = {
   look: null as string | null, mood: null as Mood | null, sharedOnly: false,
   customLook: null as { name: string; base: string; bg: string; text: string; accent: string } | null,
   font: null as { body?: string | null; display?: string | null } | null,
+  clock: null as { t: number; hour: number } | null,
+  nextSession: null as { at: number | null; note: string; options: number[] } | null,
 }
 
 export function worldSettings(raw: string | null | undefined) {
@@ -92,6 +103,8 @@ export function worldSettings(raw: string | null | undefined) {
     ...(saved.sharedOnly === true ? { sharedOnly: true } : {}),
     ...(saved.customLook && typeof saved.customLook === 'object' ? { customLook: saved.customLook } : {}),
     ...(saved.font && typeof saved.font === 'object' ? { font: saved.font } : {}),
+    ...(saved.clock && Number.isInteger(saved.clock.t) ? { clock: { t: saved.clock.t as number, hour: Number(saved.clock.hour) || 0 } } : {}),
+    ...(saved.nextSession && typeof saved.nextSession === 'object' ? { nextSession: { at: saved.nextSession.at ?? null, note: String(saved.nextSession.note ?? ''), options: Array.isArray(saved.nextSession.options) ? saved.nextSession.options : [] } } : {}),
   }
 }
 
@@ -159,6 +172,12 @@ export async function contentRoutes(app: FastifyInstance) {
     if (look && worldRole(req.user!, id) !== 'gm') return reply.code(403).send({ error: 'Only a GM can change how the world looks.' })
     const sharing = b.data.settings?.sharedOnly !== undefined
     if (sharing && worldRole(req.user!, id) !== 'gm') return reply.code(403).send({ error: 'Only a GM can change who sees what.' })
+    // the date in the world goes with the calendar, the next game with the session log (permissions.ts)
+    const role = worldRole(req.user!, id)
+    const clock = b.data.settings?.clock !== undefined
+    if (clock && (!role || !may(id, req.user!.id, role, 'calendar'))) return reply.code(403).send({ error: 'A GM has not allowed you to change the date in the world.' })
+    const plan = b.data.settings?.nextSession !== undefined
+    if (plan && (!role || !may(id, req.user!.id, role, 'sessions'))) return reply.code(403).send({ error: 'A GM has not allowed you to plan sessions.' })
     if (b.data.name) db.prepare('UPDATE workspaces SET name = ? WHERE id = ?').run(b.data.name, id)
     if (b.data.settings) {
       const next: Record<string, unknown> = { ...worldSettings(row.settings), ...b.data.settings }
@@ -173,13 +192,14 @@ export async function contentRoutes(app: FastifyInstance) {
         // choosing one of the built-in rules leaves any pack
         next.pack = null
       }
-      for (const k of ['pack', 'look', 'mood', 'customLook', 'font']) if (next[k] === null) delete next[k]
+      for (const k of ['pack', 'look', 'mood', 'customLook', 'font', 'clock', 'nextSession']) if (next[k] === null) delete next[k]
       db.prepare('UPDATE workspaces SET settings = ? WHERE id = ?').run(JSON.stringify(next), id)
     }
     const settings = worldSettings((db.prepare('SELECT settings FROM workspaces WHERE id = ?').get(id) as { settings: string }).settings)
     if (look) publishWorld(id, { k: 'look', look: settings.look, mood: settings.mood, customLook: settings.customLook, font: settings.font })
     // who sees what changed for everyone: their lists reload and live editors are checked again
     if (sharing) { revalidateCollab(); publishWorld(id, { k: 'refresh', area: 'access' }) }
+    if (clock || plan) publishWorld(id, { k: 'time', clock: settings.clock, nextSession: settings.nextSession })
     return { ok: true, settings }
   })
 
@@ -235,6 +255,7 @@ export async function contentRoutes(app: FastifyInstance) {
           outline: v ? v.outline : JSON.parse(p.outline), text: (v ? v.text : p.text).slice(0, 4000),
           hasStats: v ? v.hasStats : !!p.has_stats, portrait: v ? (props?.portrait ? String(props.portrait) : v.firstImage) : portraitOf(p, props), type: props?.type ?? null, library: props?.library ?? null,
           wordCount: v ? v.wordCount : p.word_count, createdAt: p.created_at, updatedAt: p.updated_at,
+          position: p.position ?? null,
           todos: v ? openTodosIn(p.id, v.todos) : todoMap.get(p.id) ?? 0,
           ...(a.gm ? { access: parseRule(p.access) } : { level: a.level(p.id) }),
           // made by this player: theirs to share and delete
@@ -363,6 +384,62 @@ export async function contentRoutes(app: FastifyInstance) {
     return pageSummary(db.prepare('SELECT * FROM pages WHERE id = ?').get(id) as PageRow)
   })
 
+  /**
+   * The order of the pages in one folder (or at the top), as someone put them by hand: the ids in order. Pages not listed keep
+   * their place after them, in A to Z order. With `reset` the folder goes back to A to Z. Only pages this person may change move.
+   */
+  /**
+   * Renames a tag on every page of the world that has it, with the tags under it (#npc/guard moves along with #npc). When the new
+   * name is already in use the two become one. Only on pages the person may change; the rest keep the old name.
+   */
+  app.post('/api/workspaces/:ws/tags/rename', { preHandler: requireEditor }, async (req, reply) => {
+    const { ws } = req.params as { ws: string }
+    const clean = (t: string) => t.trim().replace(/^#/, '').toLowerCase().replace(/\s+/g, '-').replace(/\/+$/, '')
+    const b = z.object({ from: z.string().min(1).max(100), to: z.string().min(1).max(100) }).safeParse(req.body)
+    if (!b.success) return reply.code(400).send({ error: 'bad request' })
+    const from = clean(b.data.from), to = clean(b.data.to)
+    if (!from || !to) return reply.code(400).send({ error: 'A tag needs a name.' })
+    if (from === to) return { pages: 0, skipped: 0 }
+    if (to.startsWith(`${from}/`)) return reply.code(400).send({ error: 'A tag can not move under itself.' })
+    const a = accessOf(req, ws)
+    const rows = db.prepare(
+      `SELECT t.page_id AS pageId, t.tag FROM page_tags t JOIN pages p ON p.id = t.page_id
+       WHERE p.workspace_id = ? AND p.deleted_at IS NULL AND (t.tag = ? OR substr(t.tag, 1, ?) = ?)`,
+    ).all(ws, from, from.length + 1, `${from}/`) as { pageId: string; tag: string }[]
+    const pages = new Set<string>(), skipped = new Set<string>()
+    const del = db.prepare('DELETE FROM page_tags WHERE page_id = ? AND tag = ?')
+    const ins = db.prepare('INSERT OR IGNORE INTO page_tags(page_id, tag) VALUES(?, ?)')
+    const touch = db.prepare('UPDATE pages SET updated_at = ? WHERE id = ?')
+    const t = Date.now()
+    db.transaction(() => {
+      for (const r of rows) {
+        if (!a.gm && a.level(r.pageId) !== 'edit') { skipped.add(r.pageId); continue }
+        del.run(r.pageId, r.tag)
+        ins.run(r.pageId, to + r.tag.slice(from.length))
+        if (!pages.has(r.pageId)) touch.run(t, r.pageId)
+        pages.add(r.pageId)
+      }
+    })()
+    return { pages: pages.size, skipped: skipped.size }
+  })
+
+  app.put('/api/workspaces/:ws/page-order', { preHandler: requireEditor }, async (req, reply) => {
+    const { ws } = req.params as { ws: string }
+    const b = z.object({ folderId: z.string().nullable(), ids: z.array(z.string()).max(2000).default([]), reset: z.boolean().optional() }).safeParse(req.body)
+    if (!b.success) return reply.code(400).send({ error: 'bad request' })
+    const a = accessOf(req, ws)
+    if (b.data.folderId && !sameWorld('folders', b.data.folderId, ws)) return reply.code(400).send({ error: 'bad request' })
+    if (!a.gm && a.folderLevel(b.data.folderId) !== 'edit') return reply.code(403).send({ error: 'You can not change the order in this folder.' })
+    const inFolder = db.prepare('SELECT id FROM pages WHERE workspace_id = ? AND deleted_at IS NULL AND folder_id IS ?').all(ws, b.data.folderId) as { id: string }[]
+    const here = new Set(inFolder.map((r) => r.id))
+    const set = db.prepare('UPDATE pages SET position = ? WHERE id = ?')
+    db.transaction(() => {
+      if (b.data.reset) { for (const id of here) set.run(null, id); return }
+      b.data.ids.filter((id) => here.has(id) && (a.gm || a.level(id) === 'edit')).forEach((id, i) => set.run(i + 1, id))
+    })()
+    return { ok: true }
+  })
+
   app.get('/api/pages/:id', { preHandler: requireUser }, async (req, reply) => {
     const { id } = req.params as { id: string }
     const p = db.prepare('SELECT * FROM pages WHERE id = ?').get(id) as PageRow | undefined
@@ -376,6 +453,32 @@ export async function contentRoutes(app: FastifyInstance) {
       ...(view ? { secretsHidden: true } : {}),
       ...(a.gm ? { accessInfo: ruleInfo(p.id) } : {}),
     }
+  })
+
+  /** One page as a Markdown file, as this person reads it (secrets kept from them are not in it), with links by title. */
+  app.get('/api/pages/:id/markdown', { preHandler: requireUser }, async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const p = db.prepare('SELECT * FROM pages WHERE id = ? AND deleted_at IS NULL').get(id) as PageRow | undefined
+    if (!p) return reply.code(404).send({ error: 'not found' })
+    const a = accessOf(req, p.workspace_id)
+    if (!a.sees(p.id)) return reply.code(404).send({ error: 'not found' })
+    const view = readerView(p, req.user!.id, a.gm)
+    // pictures keep working outside the app with the server's full address
+    const origin = `${req.protocol}://${req.headers.host ?? 'localhost'}`
+    const full = (n: DocNode): DocNode => ({
+      ...n,
+      ...(typeof n.attrs?.src === 'string' && n.attrs.src.startsWith('/api/') ? { attrs: { ...n.attrs, src: origin + n.attrs.src } } : {}),
+      ...(n.content ? { content: n.content.map(full) } : {}),
+    })
+    const doc = full((view ? view.doc : JSON.parse(p.content)) as DocNode)
+    const titles = new Map((db.prepare('SELECT id, title FROM pages WHERE workspace_id = ? AND deleted_at IS NULL').all(p.workspace_id) as { id: string; title: string }[])
+      .filter((r) => a.sees(r.id)).map((r) => [r.id, r.title]))
+    const body = `# ${p.title || 'Untitled'}\n\n${docToMarkdown(doc, { root: '', images: new Map(), titles })}`
+    const name = `${(p.title || 'Untitled').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'page'}.md`
+    return reply
+      .header('content-type', 'text/markdown; charset=utf-8')
+      .header('content-disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`)
+      .send(body)
   })
 
   // Blocks added at the end of a page: a block moved from another page, a line of quick capture. Goes through the shared
@@ -502,6 +605,8 @@ export async function contentRoutes(app: FastifyInstance) {
       // linked fields live in props, so a props-only save has to refresh the link index too
       if (d.props && !d.content) reindexLinks(id, p.workspace_id, JSON.parse(p.content) as DocNode, d.props)
       if (d.tags) setTags(id, d.tags)
+      // a page moved to another folder starts there in A to Z order, not at the place it had in the old one
+      if (d.folderId !== undefined && d.folderId !== p.folder_id) db.prepare('UPDATE pages SET position = NULL WHERE id = ?').run(id)
       if (d.title !== undefined || d.aliases) relinkByName(p.workspace_id, id, title, aliases)
       recordRevision(id, req.user!)
     })()

@@ -2,8 +2,19 @@ import { get, set } from 'idb-keyval'
 import type { Calendar } from './lib/calendar'
 import type { PackData } from './lib/systems'
 import type { DungeonPreset } from './tabletop/dungeon'
-import type { AccessRule, Member, PartyMember, TableInfo, WorldRole, BuilderEntry, ClassSpell, HomebrewEntry, LibraryCollection, LibraryCollectionEntry, CommentItem, Macro, Encounter, EncounterBody, Invite, Person, LibraryEntry, LibraryIndex, LibraryStatus, BackupInfo, PluginInfo, Bootstrap, EventRow, FullPage, MapFull, MapItem, MapLayer, CopyPreview, CopyResult, GameSession, MapMeta, PageType, PageVersion, Relation, StatsResult, StatTemplateRow, Template, TodoItem, User, Workspace, WorldSettings } from './types'
+import type { AccessRule, Member, PartyMember, TableInfo, WorldRole, BuilderEntry, ClassSpell, HomebrewEntry, LibraryCollection, LibraryCollectionEntry, CommentItem, Macro, Encounter, EncounterBody, Invite, Person, LibraryEntry, LibraryIndex, LibraryStatus, BackupInfo, PluginInfo, Bootstrap, EventRow, FullPage, MapFull, MapItem, MapLayer, CopyPreview, CopyResult, GameSession, MapMeta, PageType, PageVersion, Relation, StatsResult, StatTemplateRow, Template, TodoItem, User, Workspace, WorldSettings, Answer, MyPrefs, WhatsNew } from './types'
 
+/** what the search finds besides pages (map markers, handouts, sessions), each as this person may see it */
+export interface BoardCard { id: string; kind: 'note' | 'page'; x: number; y: number; w?: number; text?: string; pageId?: string; color?: number }
+export interface BoardLink { id: string; from: string; to: string; label?: string }
+export interface BoardData { cards: BoardCard[]; links: BoardLink[] }
+export interface Board { id: string; name: string; data: BoardData; createdAt: number; updatedAt: number }
+
+export interface FoundThings {
+  markers: { id: string; title: string; mapId: string; mapName: string; pageId: string | null }[]
+  handouts: { id: string; title: string; text: string }[]
+  sessions: { id: string; number: number; title: string; playedOn: string; pageId: string | null }[]
+}
 export interface StatTemplateBody { name: string; sections: any[]; look?: Record<string, any> }
 export interface PageTypeBody { name: string; icon: string; tag: string; source: string; definition: Record<string, any> }
 
@@ -45,6 +56,19 @@ export const api = {
   createPage: (ws: string, b: any) => req<any>('POST', `/api/workspaces/${ws}/pages`, b),
   /** Adds blocks at the end of a page (through its shared document when someone is writing in it). */
   appendToPage: (id: string, content: any[]) => req<{ ok: true }>('POST', `/api/pages/${id}/append`, { content }),
+  myPrefs: (ws: string) => req<MyPrefs>('GET', `/api/workspaces/${ws}/me`),
+  patchMe: (ws: string, b: { favourites?: string[]; seen?: true; answer?: { at: number; value: Answer | null } }) => req<MyPrefs>('PATCH', `/api/workspaces/${ws}/me`, b),
+  nextAnswers: (ws: string) => req<{ userId: string; username: string; answers: Record<string, Answer> }[]>('GET', `/api/workspaces/${ws}/next-session/answers`),
+  whatsNew: (ws: string) => req<WhatsNew>('GET', `/api/workspaces/${ws}/whats-new`),
+  pageOrder: (ws: string, folderId: string | null, ids: string[], reset = false) => req<{ ok: true }>('PUT', `/api/workspaces/${ws}/page-order`, { folderId, ids, reset }),
+  pageFields: (ws: string, ids: string[], keys: string[]) => req<Record<string, Record<string, string | null>>>('POST', `/api/workspaces/${ws}/page-fields`, { ids, keys }),
+  renameTag: (ws: string, from: string, to: string) => req<{ pages: number; skipped: number }>('POST', `/api/workspaces/${ws}/tags/rename`, { from, to }),
+  boards: (ws: string) => req<{ id: string; name: string; cards: number; updatedAt: number }[]>('GET', `/api/workspaces/${ws}/boards`),
+  createBoard: (ws: string, name: string) => req<Board>('POST', `/api/workspaces/${ws}/boards`, { name }),
+  board: (id: string) => req<Board>('GET', `/api/boards/${id}`),
+  patchBoard: (id: string, b: { name?: string; data?: BoardData }) => req<Board>('PATCH', `/api/boards/${id}`, b),
+  deleteBoard: (id: string) => req<{ ok: true }>('DELETE', `/api/boards/${id}`),
+  find: (ws: string, q: string) => req<FoundThings>('GET', `/api/workspaces/${ws}/find?q=${encodeURIComponent(q)}`),
   patchPage: async (id: string, b: any) => {
     const r = await req<any>('PATCH', `/api/pages/${id}`, b)
     pageCache.delete(id)
@@ -90,7 +114,7 @@ export const api = {
     return data.url as string
   },
   todos: (ws: string) => req<TodoItem[]>('GET', `/api/workspaces/${ws}/todos`),
-  patchTodo: async (pageId: string, todoId: string, b: { done?: boolean; message?: string }) => {
+  patchTodo: async (pageId: string, todoId: string, b: { done?: boolean; message?: string; due?: string | null; who?: string | null }) => {
     const r = await req('PATCH', `/api/pages/${pageId}/todos/${todoId}`, b)
     pageCache.delete(pageId)
     return r

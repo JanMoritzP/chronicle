@@ -15,7 +15,7 @@ test('todo filters and search', { tag: '@feature:todos.filters' }, async ({ app,
   await app.reload()
   await openView(app, 'Todos')
   for (const name of [/^Open/, 'Done', 'All']) await app.getByRole('button', { name }).click()
-  await app.getByRole('textbox', { name: 'Filter by text or page' }).fill('holder')
+  await app.getByRole('textbox', { name: 'Filter by text, page or person' }).fill('holder')
   await expect(app.locator('main')).toContainText('Todo holder')
 })
 

@@ -9,7 +9,7 @@ A World Anvil-style worldbuilding notebook. Self-hosted, React frontend, Node + 
 | Auth | Username + password, session cookie (HttpOnly, SameSite=Lax, Secure in prod). Roles: `owner`, `editor`, `viewer` (read-only). Rate-limited login. |
 | Storage | SQLite (WAL) via better-sqlite3. Images on disk in `data/uploads`. |
 | Editing | Block-based documents (TipTap/ProseMirror). Last-write-wins; no CRDT yet. |
-| Client cache | Workspace metadata and opened pages are cached in IndexedDB, so the app starts and reads offline. Offline *writes* are only retried while the page stays open. |
+| Client cache | Workspace metadata, opened pages and their live documents are cached in IndexedDB, and the service worker keeps the app, so it starts, reads and writes offline (see "Writing offline"). |
 | Links | `{{Name}}`, `{{Name\|shown text}}`, `{{Name#Section}}`. Stored as page ids, so renames never break links. Unresolved links create the page on demand. |
 | Workspaces | A workspace is a **world**. Cross-workspace copy: unresolved "ghost" links (A) plus a prompt to also copy linked pages (B). |
 | Stat blocks | Template-driven (data in `web/src/editor/templates.ts`), no computed fields. 5e templates first. |
@@ -344,7 +344,7 @@ What it does: more than one person works in the same Chronicle at the same time,
 - **Fields on special pages.** `PATCH /api/pages/:id` takes `propsPatch` (`data`, `portrait`, `type`) merged on the server, so two people editing different fields do not overwrite each other. Title and tags are still last write wins.
 - **Restore.** Backup restore keeps accounts, memberships (pruned to worlds that exist) and admin accounts, and resets all rooms.
 - **Tests.** `node scripts/smoke-multiuser.mjs <url> <user> <pass> <admin-url> <admin-user> <admin-pass>` (access, dashboard, live editing, live stream), `scripts/test-ydoc.ts` (conversion and merging).
-- **Not covered.** Maps, the timeline and relations refresh their lists live but an open map view does not follow another person's edits to its items. Offline edits to a page are kept and merged while the tab stays open; a page opened while offline is read-only.
+- **Not covered.** Maps, the timeline and relations refresh their lists live but an open map view does not follow another person's edits to its items. Offline edits to a page are kept in the browser and merged on the next connection (see "Writing offline").
 
 ## Tabletop (phase 1, built)
 
@@ -688,14 +688,38 @@ What it does: pages come in from other tools. The world menu and Settings, World
 - **Not verified with real exports.** The LegendKeeper, World Anvil and Roam readers were written from the shape of their export files, not tested against real ones. Pictures other than PNG, JPEG, WebP, GIF and AVIF are left out. Large imports run four pages at a time.
 - **Tests.** `scripts/test-import.ts` (bundle with esbuild, see its first line); `e2e/tests/access.spec.ts` (`import`).
 
+## Planning and finding (built)
+
+What it does: helps a GM between sessions and everyone find their way. Found in the third audit.
+
+- **Today in the world.** `settings.clock` (`{ t, hour }`, a day of the world's calendar and an hour) is set on the timeline ("Set today in the world") and moved on from there, from Home (`WorldClockBar` in `components/WorldClock.tsx`: a day back, +1 h, +8 h, the next morning, +7 days, a day on) and from the table's daylight control, which follows the hour (`ClockToTable`). The timeline marks the day among its events, new events start on it, and `/worlddate` writes it into a page. Changing it needs the calendar permission and is sent to everyone (`{ k: 'time' }` on the live stream).
+- **The next session.** `settings.nextSession` (`{ at, note, options }`) is planned in Sessions and on Home (`components/NextSession.tsx`). Without a fixed date, up to eight dates can be proposed; everyone answers can come, maybe or can not come, and the GM picks one. Answers are each person's own (`PATCH /api/workspaces/:ws/me` with `answer`, shown to all through `GET /api/workspaces/:ws/next-session/answers`). Planning needs the sessions permission.
+- **What carries over.** A new session page (`POST /api/workspaces/:ws/sessions` with `createPage`) takes the open loose ends of the last session page (ticked tasks, done todos and empty lines left out) under "Loose ends", and its "Next session" section as "Planned last time" (`carriedFrom` in `routes/sessions.ts`), only from a page the person reads and without secrets kept from them.
+- **Previously on.** Home and Sessions show the "Recap" section of the latest of the last three session pages that has one (`components/PreviouslyOn.tsx`).
+- **What's new.** Each person's last visit per world is kept (`user_world_prefs`, `seenAt` and `prevSeenAt`; a visit is everything within an hour). Home lists the pages someone else changed since the visit before (`GET /api/workspaces/:ws/whats-new`, from the page history), and the sidebar marks them with a dot until opened.
+- **Search.** Ctrl+K matches every word in any order, without minding accents, and takes filters: `type:person`, `in:Folder`, `#tag` and quoted phrases (`lib/searchQuery.ts`). It also finds timeline events, templates, and from the server map markers, handouts and sessions as the person may see them (`GET /api/workspaces/:ws/find`). With nothing typed it offers the favourites.
+- **Favourites.** A star in the page toolbar or the page's menu; the sidebar lists them at the top, in an order changed by dragging. They are each person's own (`user_world_prefs`).
+- **Page menu in the sidebar.** A right click on a page: open in a new tab or split view, favourite, rename, duplicate, move to a folder, copy a link, export as Markdown, move to the trash (`components/PageMenu.tsx`).
+- **Duplicate and export one page.** Duplicate makes "Title (copy)" next to it, as the person reads it. `GET /api/pages/:id/markdown` gives one page as a Markdown file, with picture links made absolute.
+- **Own order in the sidebar.** Dropping a page on another puts it before that one (`pages.position`, `PUT /api/workspaces/:ws/page-order`); "Sort pages A to Z" on a folder's menu goes back to the alphabet. Moving a page to another folder forgets its place.
+- **Page lists.** `/list` puts a table of the pages that fit a search (the same filters as Ctrl+K) into a page, kept up to date as pages change (`editor/pageList.tsx`, node `pageList`). Columns are type, folder, tags, open todos, words, changed, or any field of special pages, stat blocks and character sheets (`POST /api/workspaces/:ws/page-fields`, which reads only pages the person sees). A click on a column head sorts. Markdown export writes what it lists.
+- **Todos with a date and a person.** A todo marker has a small calendar button for a due date and a person of the world (attributes `due` and `who`, indexed in `todos.due` and `todos.assignee`). It shows "tomorrow", "in 3 days" or "2 days late". The Todos view filters to "For me", sorts by date and counts what is late.
+- **Rename or merge a tag.** On a tag's page, "Rename or merge" changes it on every page the person may change, with the tags under it; a name already in use merges the two (`POST /api/workspaces/:ws/tags/rename`).
+- **Quest log.** A built-in special page type Quest (fields status, given by, where, reward). "Quest log" in the sidebar lists quests as rumoured, active, done or failed, and the status can be changed there (`components/Quests.tsx`).
+- **Generators.** Names in six styles, people (species, job, looks, manner, wants, a secret), inns, shops, adventure hooks and loot, from the app's own lists (`lib/generators.ts`). A result is copied or made into a page: a person, a location or a rumoured quest.
+- **Boards.** A canvas of notes and pages joined by strings with labels (`components/Boards.tsx`, table `boards`, routes in `routes/boards.ts`). Pages are added from a picker or dragged from the sidebar. Everyone reads boards; making and changing them is the permission "boards". A card of a page someone does not see is left out for them and kept when they save. `world.json` includes boards.
+- **Travel time.** Measuring on a map with a scale shows how long the way takes at a pace (on foot slow, normal or fast, horseback, cart, sailing ship, airship), and a line's inspector shows its length and time at the last pace picked (`PACES` and `travelTime` in `lib/mapTime.ts`).
+- **Lightbox.** A double click on a picture in a page (a single click where the page is only read, also on shared pages) shows it big, fitted or at full size (`components/Lightbox.tsx`).
+- **Writing offline.** The live document of every page opened is kept in the browser (IndexedDB, `ydoc:<pageId>`, in `lib/collab.ts`). Without a connection a page opens from it after a short wait and can be written in ("Offline, changes sync later"); the next connection merges what was written like any other edit, also after a reload. Before answering the server, the client checks that the server's document still shares its history: when the page was replaced meanwhile (a version restored), what was written offline becomes a new page "Title (written offline)" instead of doubling the text. The service worker (`web/public/sw.js`) keeps the app itself, so it starts without a connection; the API is never answered from it.
+- **Tests.** `e2e/tests/planning.spec.ts`.
+
 ## Operations
 - Password change: `POST /api/auth/password` (own), owner can set another user's.
 - Docker: health check on `/api/health`, graceful shutdown on SIGTERM (WAL checkpoint), `/data` owned by uid 1000, compose uses a named volume. Session cookie `Secure` follows `req.protocol` (behind cloudflared it is https).
 - Umbrel: community store files in `umbrel/` (amd64 only). There is no workflow that publishes the image yet: build and push it by hand (docs/DEPLOY.md). Not tested on a real Umbrel.
 
 ## Known limitations / things to watch
-- Offline edits are not queued across reloads.
-- The service worker is a stub (installability only).
+- Offline, only page text is written: making pages, moving them and other changes need a connection.
 - Deleting a folder moves its contents up a level rather than trashing them.
 - Copying between worlds carries custom page types, timeline events, page history and map pins, but a pin only when the target world has a map of the same name (the copy dialog says how many were left behind). World templates, maps themselves and scenes are not copied; stat block forms are matched by name.
 - Viewers cannot share. `/todo` is unavailable in read-only mode.

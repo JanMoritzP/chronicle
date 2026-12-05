@@ -11,6 +11,38 @@ export function formatMeters(m: number): string {
   return `${km >= 100 ? Math.round(km) : km < 10 ? km.toFixed(2) : km.toFixed(1)} km`
 }
 
+/**
+ * Ways to travel, with how far they get in a day of travel: on foot or by cart for about eight hours, a ship or an airship the
+ * whole day through. Close to the usual paces of fantasy games, rounded to kilometres.
+ */
+export const PACES = [
+  { id: 'slow', label: 'On foot, slow and careful', kmPerDay: 29, hoursPerDay: 8 },
+  { id: 'foot', label: 'On foot', kmPerDay: 39, hoursPerDay: 8 },
+  { id: 'fast', label: 'On foot, fast', kmPerDay: 48, hoursPerDay: 8 },
+  { id: 'horse', label: 'On horseback', kmPerDay: 60, hoursPerDay: 8 },
+  { id: 'cart', label: 'By cart or wagon', kmPerDay: 30, hoursPerDay: 8 },
+  { id: 'ship', label: 'By sailing ship', kmPerDay: 115, hoursPerDay: 24 },
+  { id: 'airship', label: 'By airship', kmPerDay: 320, hoursPerDay: 24 },
+] as const
+export type PaceId = typeof PACES[number]['id']
+
+/** How long a distance takes at a pace: "5 hours", "2 days and 3 hours", "about 3 weeks". */
+export function travelTime(meters: number, pace: PaceId): string {
+  const p = PACES.find((x) => x.id === pace) ?? PACES[1]
+  const days = meters / 1000 / p.kmPerDay
+  const hours = days * p.hoursPerDay
+  if (hours < 1) return `${Math.max(1, Math.round(hours * 60))} minutes`
+  if (days < 1) return `${Math.round(hours)} ${Math.round(hours) === 1 ? 'hour' : 'hours'}`
+  if (days >= 21) return `about ${Math.round(days / 7)} weeks`
+  const d = Math.floor(days), h = Math.round((days - d) * p.hoursPerDay)
+  const dd = `${d} ${d === 1 ? 'day' : 'days'}`
+  return h ? `${dd} and ${h} ${h === 1 ? 'hour' : 'hours'}` : dd
+}
+
+/** The pace this person last picked for travel times, kept in the browser. */
+export const savedPace = (): PaceId => { const v = localStorage.getItem('chronicle-pace'); return (PACES.some((p) => p.id === v) ? v : 'foot') as PaceId }
+export const savePace = (p: PaceId) => localStorage.setItem('chronicle-pace', p)
+
 export function formatDistance(px: number, scale: number | null): string {
   return scale ? formatMeters(px * scale) : `${Math.round(px)} px`
 }

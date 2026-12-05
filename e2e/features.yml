@@ -89,6 +89,9 @@ areas:
         name: "First run with no world asks to create one"
         status: planned
         note: "Needs a server with no worlds, which this shared server never has."
+      - id: shell.palette-themes
+        name: "The command palette offers Auto and themes of one's own"
+        files: [web/src/components/Search.tsx]
 
   - id: settings
     name: Settings
@@ -200,6 +203,33 @@ areas:
         files: [web/src/components/Views.tsx]
       - id: zettels.process
         name: "Turn a zettel into a page"
+      - id: pages.menu-stays
+        name: "The page menu stays open when the mouse leaves it"
+        files: [web/src/components/PageView.tsx, web/src/lib/useDismiss.ts]
+      - id: home.excerpt
+        name: "Home cards leave out the starter todo"
+        files: [web/src/components/Views.tsx]
+      - id: search.filters
+        name: "Search takes words in any order and filters by type, folder and tag"
+        files: [web/src/components/Search.tsx, web/src/lib/searchQuery.ts]
+      - id: search.things
+        name: "Search finds sessions, timeline events, map markers, handouts and templates"
+        files: [web/src/components/Search.tsx, server/src/routes/play.ts]
+      - id: pages.favourites
+        name: "Favourite pages at the top of the sidebar"
+        files: [web/src/lib/prefs.ts, web/src/components/Sidebar.tsx]
+      - id: pages.context-menu
+        name: "A right click on a page in the sidebar opens its menu, with Duplicate"
+        files: [web/src/components/PageMenu.tsx]
+      - id: pages.export-md
+        name: "Export one page as a Markdown file"
+        files: [web/src/components/PageMenu.tsx, server/src/routes/content.ts]
+      - id: pages.order
+        name: "An order of one's own for pages in the sidebar, by dragging"
+        files: [web/src/components/Sidebar.tsx]
+      - id: tags.rename
+        name: "Rename a tag across the world, or merge it into another"
+        files: [web/src/components/Views.tsx, server/src/routes/content.ts]
 
   - id: editor
     name: Editor
@@ -292,6 +322,15 @@ areas:
         files: [web/src/components/PageView.tsx]
       - id: editor.tables
         name: "Edit table rows and columns"
+      - id: editor.page-list
+        name: "/list: a table of the pages that fit a search, kept up to date"
+        files: [web/src/editor/pageList.tsx]
+      - id: editor.lightbox
+        name: "A picture opens big in a lightbox"
+        files: [web/src/components/Lightbox.tsx, web/src/editor/ImageNode.tsx]
+      - id: todos.due
+        name: "Todos with a due date and a person, sorted by date"
+        files: [web/src/editor/Todo.tsx, web/src/components/Todos.tsx]
 
   - id: special
     name: Special pages, templates and stat forms
@@ -414,6 +453,33 @@ areas:
       - id: graph.filter
         name: "Filter the graph by tag"
         files: [web/src/components/Graph.tsx]
+      - id: world.clock
+        name: "Today in the world, moved on from the timeline, Home and the table"
+        files: [web/src/components/WorldClock.tsx]
+      - id: sessions.next
+        name: "The next session: dates proposed, answered and one picked"
+        files: [web/src/components/NextSession.tsx]
+      - id: sessions.carry-over
+        name: "A new session page carries over open loose ends and plans"
+        files: [server/src/routes/sessions.ts]
+      - id: sessions.previously
+        name: "Previously on: the recap of the last session on Home"
+        files: [web/src/components/PreviouslyOn.tsx]
+      - id: whats-new
+        name: "What someone else changed since one's last visit"
+        files: [web/src/components/Views.tsx, server/src/routes/play.ts]
+      - id: quests
+        name: "The quest log, by status"
+        files: [web/src/components/Quests.tsx]
+      - id: generators
+        name: "Generators for names, people, inns, shops, hooks and loot"
+        files: [web/src/components/Generators.tsx, web/src/lib/generators.ts]
+      - id: boards
+        name: "Boards of notes and pages joined by strings"
+        files: [web/src/components/Boards.tsx, server/src/routes/boards.ts]
+      - id: maps.travel
+        name: "Travel time at a pace when measuring on a map"
+        files: [web/src/components/MapView.tsx, web/src/lib/mapTime.ts]
 
   - id: library
     name: Library
@@ -527,6 +593,12 @@ areas:
       - id: errors
         name: "A failing request shows a plain message"
         files: [web/src/lib/dialog.ts]
+      - id: offline.writing
+        name: "A page opened before is written in offline and its words arrive later"
+        files: [web/src/lib/collab.ts]
+      - id: offline.conflict
+        name: "Words written offline into a page replaced meanwhile become a copy"
+        files: [web/src/lib/collab.ts]
 
   - id: sheet
     name: Creature sheet

@@ -46,6 +46,9 @@ export function openLive(wsId: string | null): () => void {
     } else if (ev.k === 'look') {
       // a GM changed the world's look or the table's mood
       useStore.setState((s) => ({ workspaces: s.workspaces.map((w) => (w.id === wsId ? { ...w, settings: { newPageTodo: 'Fill me', ...w.settings, look: ev.look ?? null, mood: ev.mood ?? null, customLook: ev.customLook ?? null, font: ev.font ?? null } } : w)) }))
+    } else if (ev.k === 'time') {
+      // the date in the world moved on, or the next session was planned
+      useStore.setState((s) => ({ workspaces: s.workspaces.map((w) => (w.id === wsId ? { ...w, settings: { newPageTodo: 'Fill me', ...w.settings, clock: ev.clock ?? null, nextSession: ev.nextSession ?? null } } : w)) }))
     } else if (ev.k === 'worlds') {
       st.refreshWorlds().catch(() => {})
     }

@@ -54,7 +54,7 @@ export function templateDoc(doc: DocNode): DocNode {
   return walk(doc)
 }
 
-export interface ExtractedTodo { id: string; message: string; done: boolean; context: string }
+export interface ExtractedTodo { id: string; message: string; done: boolean; context: string; /** a real date, YYYY-MM-DD */ due: string | null; /** who should do it, a username */ who: string | null }
 
 /** Todo markers in document order, each with the text of the paragraph it sits in (minus the marker itself). */
 export function extractTodos(doc: DocNode): ExtractedTodo[] {
@@ -66,7 +66,9 @@ export function extractTodos(doc: DocNode): ExtractedTodo[] {
       if (id && !seen.has(id)) {
         seen.add(id)
         const context = block ? plain(block, true).replace(/\s+/g, ' ').trim().slice(0, 240) : ''
-        out.push({ id, message: String(n.attrs?.message ?? '').replace(/\s+/g, ' ').trim().slice(0, 500), done: !!n.attrs?.done, context })
+        const due = typeof n.attrs?.due === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(n.attrs.due) ? n.attrs.due : null
+        const who = typeof n.attrs?.who === 'string' && n.attrs.who.trim() ? n.attrs.who.trim().slice(0, 64) : null
+        out.push({ id, message: String(n.attrs?.message ?? '').replace(/\s+/g, ' ').trim().slice(0, 500), done: !!n.attrs?.done, context, due, who })
       }
       return
     }

@@ -7,6 +7,8 @@ import { ImportDialog } from './components/ImportDialog'
 import { GraphView } from './components/Graph'
 import { Ambience } from './components/Ambience'
 import { setWorldFonts } from './fonts'
+import { usePrefs } from './lib/prefs'
+import { Lightbox } from './components/Lightbox'
 import { setWorldLook } from './themes'
 import { HoverPreview } from './components/HoverPreview'
 import { MapView } from './components/MapView'
@@ -22,6 +24,9 @@ import { PageTypeEditor, PageTypesView } from './components/PageTypes'
 import { StatTemplateEditor, StatTemplatesView } from './components/StatTemplates'
 import { resolveTemplates } from './editor/templates'
 import { TodosView } from './components/Todos'
+import { QuestsView } from './components/Quests'
+import { GeneratorsView } from './components/Generators'
+import { BoardsView, BoardView } from './components/Boards'
 import { ManualView } from './components/Manual'
 import { CommentsView } from './components/Comments'
 import { useWorld } from './lib/world'
@@ -83,6 +88,10 @@ function viewTitle(v: View, pages: { id: string; title: string }[]) {
     case 'party': return 'Party'
     case 'permissions': return 'Permissions'
     case 'todos': return 'Todos'
+    case 'quests': return 'Quest log'
+    case 'generators': return 'Generators'
+    case 'boards': return 'Boards'
+    case 'board': return 'Board'
     case 'comments': return 'Comments'
     case 'library': return 'Library'
     case 'templates': return 'Templates'
@@ -113,6 +122,10 @@ function ViewRouter({ view }: { view: View }) {
     case 'party': return <PartyView />
     case 'permissions': return <PermissionsView />
     case 'todos': return <TodosView />
+    case 'quests': return <QuestsView />
+    case 'generators': return <GeneratorsView />
+    case 'boards': return <BoardsView />
+    case 'board': return <BoardView key={view.id} id={view.id} />
     case 'comments': return <CommentsView />
     case 'library': return <LibraryView entryKey={view.key} />
     case 'templates': return <TemplatesView />
@@ -258,6 +271,7 @@ function Shell() {
       <SearchDialog />
       <CaptureDialog />
       <SessionNoteDialog />
+      <Lightbox />
       <LibraryDialog />
       <CopyDialog />
       <ImportDialog />
@@ -271,6 +285,9 @@ export function App() {
   const { user, authChecked } = useStore()
   const world = useStore((s) => s.workspaces.find((w) => w.id === s.wsId))
   useEffect(() => { useStore.getState().init() }, [])
+  // one's own favourites, last visit and answers in the open world
+  const wsId = useStore((s) => (s.user ? s.wsId : null))
+  useEffect(() => { if (wsId) usePrefs.getState().load(wsId).catch(() => {}) }, [wsId])
   // the open world's look and the mood its GM set
   const custom = world?.settings?.customLook ?? null
   const font = world?.settings?.font ?? null

@@ -1,4 +1,11 @@
-import { FileText, Hash, Inbox, Terminal } from 'lucide-react'
+import { BookOpen, CalendarDays, FileText, Hash, Inbox, LayoutTemplate, MapPin, ScrollText, Star, Terminal } from 'lucide-react'
+import { api, type FoundThings } from '../api'
+import { fold, filterPages, hasFilters, parseQuery, wordsAt } from '../lib/searchQuery'
+import { resolveTypes } from '../lib/pageTypes'
+import { usePrefs } from '../lib/prefs'
+import { useWorld } from '../lib/world'
+import { formatDate } from '../lib/calendar'
+import type { PageMeta } from '../types'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { worldRoleNow } from '../lib/access'
 import { alertDialog } from '../lib/dialog'
@@ -6,7 +13,7 @@ import { highlight } from '../lib/fuzzy'
 import { fuzzy } from '../lib/fuzzy'
 import { searchPages } from '../lib/linkSearch'
 import { ACTION_LABELS, prettyCombo } from '../lib/keys'
-import { ATMOSPHERES, MOODS, THEMES, applyAtmosphere, applyTheme, type Mood } from '../themes'
+import { ATMOSPHERES, MOODS, allThemes, applyAtmosphere, applyTheme, type Mood } from '../themes'
 import { useStore } from '../store'
 import { PageIcon } from './TypeIcon'
 
@@ -17,6 +24,15 @@ export function SearchDialog() {
   const [q, setQ] = useState('')
   const [idx, setIdx] = useState(0)
   const input = useRef<HTMLInputElement>(null)
+  const wsId = useStore((s) => s.wsId)
+  // markers, handouts and sessions come from the server, a moment after typing stops
+  const [things, setThings] = useState<({ q: string } & FoundThings) | null>(null)
+  useEffect(() => {
+    if (!searchOpen || !wsId || q.trim().length < 2 || q.startsWith('/') || hasFilters(parseQuery(q))) return
+    let alive = true
+    const t = setTimeout(() => { api.find(wsId, parseQuery(q).text || q).then((r) => alive && setThings({ q, ...r })).catch(() => {}) }, 220)
+    return () => { alive = false; clearTimeout(t) }
+  }, [q, searchOpen, wsId])
   const close = () => useStore.getState().setUi({ searchOpen: false })
 
   useEffect(() => { if (searchOpen) { setQ(searchInitial); setIdx(0); setTimeout(() => input.current?.focus(), 0) } }, [searchOpen, searchInitial])
@@ -50,6 +66,9 @@ export function SearchDialog() {
         { id: 'templates', label: 'Open templates', run: () => st.navigate({ type: 'templates' }) },
         ...(st.user?.role === 'viewer' ? [] : [{ id: 'library', label: 'Add from the library', hint: bindings.library[0], run: () => st.setUi({ libraryOpen: true }) }]),
         { id: 'libraryview', label: 'Open library', run: () => st.navigate({ type: 'library' }) },
+        { id: 'quests', label: 'Open the quest log', run: () => st.navigate({ type: 'quests' }) },
+        { id: 'boards', label: 'Open boards', run: () => st.navigate({ type: 'boards' }) },
+        { id: 'generators', label: 'Generators: names, people, inns, loot', run: () => st.navigate({ type: 'generators' }) },
         { id: 'todos', label: 'Open todos', hint: bindings.todos[0], run: () => st.navigate({ type: 'todos' }) },
         { id: 'comments', label: 'Open comments', run: () => st.navigate({ type: 'comments' }) },
         ...(() => {
@@ -64,7 +83,8 @@ export function SearchDialog() {
         { id: 'sidebar', label: 'Toggle sidebar', hint: bindings.toggleSidebar[0], run: () => st.setUi({ sidebarOpen: !st.sidebarOpen }) },
         { id: 'split', label: 'Close split view', run: () => st.setSplit(null) },
         { id: 'logout', label: 'Log out', run: () => st.logout() },
-        ...THEMES.map((t) => ({ id: `theme-${t.id}`, label: `Theme: ${t.name}`, run: () => applyTheme(t.id) })),
+        { id: 'theme-auto', label: 'Theme: Auto (follows the device)', run: () => applyTheme('auto') },
+        ...allThemes().map((t) => ({ id: `theme-${t.id}`, label: `Theme: ${t.name}`, run: () => applyTheme(t.id) })),
         ...ATMOSPHERES.map(([l, name]) => ({ id: `atmosphere-${l}`, label: `Atmosphere: ${name}`, run: () => applyAtmosphere(l) })),
         ...(st.wsId && worldRoleNow() === 'gm'
           ? [{ id: 'mood-none', label: 'Mood: none' }, ...MOODS.map((m) => ({ id: `mood-${m.id}`, label: `Mood: ${m.name}` }))].map((c) => ({
@@ -81,20 +101,44 @@ export function SearchDialog() {
     }
 
     const out: Row[] = []
+    const parsed = parseQuery(q)
+    const filtered = hasFilters(parsed)
+    // filters (type:, in:, #tags) narrow the pages; the words are then looked for in titles and text
+    if (filtered) {
+      const types = resolveTypes(data.pageTypes)
+      const list = filterPages(data.pages, data.folders, parsed, (id) => types.find((t) => t.id === id)?.name ?? 'page')
+      const scored = list.map((p) => {
+        const title = parsed.text ? fuzzy(parsed.text, p.title || 'Untitled') : null
+        const at = wordsAt(`${p.title}\n${p.aliases.join('\n')}\n${p.text}`, parsed.words)
+        return { p, title, at }
+      }).filter((x) => !parsed.words.length || x.title || x.at >= 0)
+        .sort((a, b) => (b.title?.score ?? 0) - (a.title?.score ?? 0) || b.p.updatedAt - a.p.updatedAt)
+      for (const { p, title, at } of scored.slice(0, 30)) {
+        const snippet = parsed.words.length && at >= 0 && !title ? `…${p.text.slice(Math.max(0, at - 30), at + 70).replace(/\s+/g, ' ')}…` : p.tags.map((t) => `#${t}`).join(' ')
+        out.push({ key: `p:${p.id}`, group: `Pages (${scored.length})`, label: p.title || 'Untitled', sub: snippet, indices: title?.indices ?? [], icon: <PageIcon page={p} size={15} />, run: nav({ type: 'page', id: p.id }) })
+      }
+      return out
+    }
     const query = q.startsWith('#') ? '' : q
     for (const h of searchPages(query, q ? 10 : 8)) {
       out.push({ key: `p:${h.page.id}`, group: q ? 'Pages' : 'Recent', label: h.page.title || 'Untitled', sub: h.via === 'alias' ? 'alias' : h.page.tags.map((t) => `#${t}`).join(' '),
         indices: h.via === 'title' ? h.hit.indices : [], icon: <PageIcon page={h.page} size={15} />, run: nav({ type: 'page', id: h.page.id }) })
     }
-    if (!q) return out
+    if (!q) {
+      // favourites first when nothing is typed
+      const favs = usePrefs.getState().prefs?.favourites ?? []
+      const fav = favs.map((id) => data.pages.find((p) => p.id === id)).filter((p): p is PageMeta => !!p)
+      return [...fav.map((p) => ({ key: `f:${p.id}`, group: 'Favourites', label: p.title || 'Untitled', icon: <Star size={15} />, run: nav({ type: 'page', id: p.id }) })), ...out]
+    }
 
-    if (q.startsWith('#')) {
+    if (q.startsWith('#') && !q.includes(' ')) {
       const tags = new Set(data.pages.flatMap((p) => p.tags))
       return [...tags].map((t) => ({ t, h: fuzzy(q.slice(1), t) })).filter((x) => x.h).sort((a, b) => b.h!.score - a.h!.score).slice(0, 20)
         .map(({ t }) => ({ key: `t:${t}`, group: 'Tags', label: `#${t}`, icon: <Hash size={15} />, run: nav({ type: 'tag', tag: t }) }))
     }
 
     const lower = q.toLowerCase()
+    const words = parsed.words
     const seen = new Set(out.map((o) => o.key))
     for (const p of data.pages) {
       for (const h of p.outline) {
@@ -103,14 +147,28 @@ export function SearchDialog() {
       }
     }
     if (q.length >= 2) {
-      let n = 0
-      for (const p of data.pages) {
-        if (n >= 8) break
-        const i = p.text.toLowerCase().indexOf(lower)
-        if (i < 0 || seen.has(`p:${p.id}`)) continue
-        const s = Math.max(0, i - 30)
-        out.push({ key: `x:${p.id}`, group: 'Full text', label: p.title || 'Untitled', sub: `…${p.text.slice(s, i + 70).replace(/\s+/g, ' ')}…`, icon: <FileText size={15} />, run: nav({ type: 'page', id: p.id }) })
-        n++
+      // every word, in any order, without minding accents; the exact phrase first
+      const hits = data.pages.filter((p) => !seen.has(`p:${p.id}`)).map((p) => ({ p, at: wordsAt(p.text, words), exact: fold(p.text).includes(fold(q)) }))
+        .filter((x) => x.at >= 0).sort((a, b) => Number(b.exact) - Number(a.exact) || b.p.updatedAt - a.p.updatedAt)
+      for (const { p, at } of hits.slice(0, 15)) {
+        const s = Math.max(0, at - 30)
+        out.push({ key: `x:${p.id}`, group: hits.length > 15 ? `Full text (15 of ${hits.length}, narrow it with type:, in: or #tag)` : 'Full text', label: p.title || 'Untitled', sub: `…${p.text.slice(s, at + 70).replace(/\s+/g, ' ')}…`, icon: <FileText size={15} />, run: nav({ type: 'page', id: p.id }) })
+      }
+      // things that are not pages: timeline events, templates, and from the server markers, handouts and sessions
+      for (const e of useWorld.getState().events.filter((e) => wordsAt(e.title, words) >= 0).slice(0, 6)) {
+        out.push({ key: `e:${e.id}`, group: 'Timeline', label: e.title, sub: formatDate(useWorld.getState().calendar, e.tStart), icon: <CalendarDays size={15} />, run: nav(e.pageId ? { type: 'page', id: e.pageId } : { type: 'timeline' }) })
+      }
+      for (const t of (data.templates ?? []).filter((t) => wordsAt(`${t.name} ${t.description ?? ''}`, words) >= 0).slice(0, 5)) {
+        out.push({ key: `t:${t.id}`, group: 'Templates', label: t.name, sub: `/${t.slug}`, icon: <LayoutTemplate size={15} />, run: nav({ type: 'template', id: t.id }) })
+      }
+      for (const m of things?.q === q ? things.markers : []) {
+        out.push({ key: `m:${m.id}`, group: 'Map markers', label: m.title || 'Marker', sub: `on ${m.mapName}`, icon: <MapPin size={15} />, run: nav({ type: 'map', id: m.mapId, item: m.id }) })
+      }
+      for (const h of things?.q === q ? things.handouts : []) {
+        out.push({ key: `h:${h.id}`, group: 'Handouts', label: h.title, sub: h.text, icon: <ScrollText size={15} />, run: nav({ type: 'tabletop' }) })
+      }
+      for (const s of things?.q === q ? things.sessions : []) {
+        out.push({ key: `s:${s.id}`, group: 'Sessions', label: `Session ${s.number}${s.title ? `: ${s.title}` : ''}`, sub: s.playedOn, icon: <BookOpen size={15} />, run: nav(s.pageId ? { type: 'page', id: s.pageId } : { type: 'sessions' }) })
       }
       for (const z of data.zettels) {
         if (z.body.toLowerCase().includes(lower) || z.tags.some((t) => t.includes(lower))) {
@@ -119,7 +177,7 @@ export function SearchDialog() {
       }
     }
     return out.slice(0, 40)
-  }, [q, searchOpen, data, bindings])
+  }, [q, searchOpen, data, bindings, things])
 
   if (!searchOpen) return null
   const pick = (r?: Row) => r?.run()
@@ -158,7 +216,7 @@ export function SearchDialog() {
           {!rows.length && <div className="muted" style={{ padding: 14 }}>{q.startsWith('/') ? 'No matching command.' : <>No results. Press <kbd>Enter</kbd> to create “{q}”.</>}</div>}
         </div>
         <div className="muted" style={{ padding: '6px 14px', fontSize: 12, borderTop: '1px solid var(--border)' }}>
-          {Object.entries(ACTION_LABELS).length && '↑↓ navigate · Enter open · Ctrl+Enter new tab · # tags · / commands'}
+          {Object.entries(ACTION_LABELS).length && '↑↓ navigate · Enter open · Ctrl+Enter new tab · #tag type:person in:folder · / commands'}
         </div>
       </div>
     </div>

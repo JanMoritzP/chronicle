@@ -24,6 +24,8 @@ export interface PageMeta {
   wordCount: number
   createdAt: number
   updatedAt: number
+  /** its place among the pages of its folder when someone put it there by hand; null or missing: A to Z */
+  position?: number | null
   /** open (not done) todo markers on the page */
   todos?: number
   /** GMs only: the page's own access rule, null when it follows its folder */
@@ -50,6 +52,8 @@ export interface Member { id: string; username: string; role: 'owner' | WorldRol
 export interface TodoItem {
   pageId: string; id: string; message: string; done: boolean; context: string
   createdAt: number; doneAt: number | null; pageTitle: string; pageIcon: string | null
+  /** by when, a real date (YYYY-MM-DD), and who should do it (a username) */
+  due: string | null; who: string | null
 }
 export interface CommentItem {
   pageId: string; id: string; from: string; to: string; message: string; done: boolean; context: string
@@ -74,7 +78,17 @@ export interface WorldSettings {
   font?: { body?: string | null; display?: string | null } | null
   /** players see only what is shared with them, what they play and what they made */
   sharedOnly?: boolean
+  /** today in the world: a day of the calendar (as the timeline counts) and the hour */
+  clock?: WorldClock | null
+  /** the next game: when, a line about it, and dates proposed to the players */
+  nextSession?: NextSession | null
 }
+export interface WorldClock { t: number; hour: number }
+export interface NextSession { at: number | null; note: string; options: number[] }
+export type Answer = 'yes' | 'maybe' | 'no'
+/** what one person keeps for themselves in a world */
+export interface MyPrefs { favourites: string[]; seenAt: number | null; prevSeenAt: number | null; answers: Record<string, Answer> }
+export interface WhatsNew { since: number | null; pages: { pageId: string; at: number; who: string[] }[] }
 export interface Invite { id: string; label: string; role: 'editor' | 'viewer'; createdAt: number; expiresAt: number | null; maxUses: number | null; uses: number; lastUsedAt: number | null; status: 'open' | 'revoked' | 'expired' | 'used up' }
 export interface Workspace { id: string; name: string; settings?: WorldSettings; /** what this account may do in the world; viewers get a read-only app */ role?: WorldRole }
 export interface User { id: string; username: string; role: 'owner' | 'editor' | 'viewer' }

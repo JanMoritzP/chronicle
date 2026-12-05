@@ -3,7 +3,8 @@ import { Plugin, type Transaction } from '@tiptap/pm/state'
 import { fontStyle } from './blockFont'
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react'
 import { ChevronDown, ChevronRight, Eye, Lock, PanelLeft, PanelRight } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useDismiss } from '../lib/useDismiss'
 import { api } from '../api'
 import { useIsGm, worldRoleNow } from '../lib/access'
 import { useStore } from '../store'
@@ -17,18 +18,20 @@ export const CALLOUT_LABEL: Record<CalloutKind, string> = { info: 'Note', warnin
 function RevealPicker({ reveal, onChange }: { reveal: string[]; onChange: (ids: string[]) => void }) {
   const wsId = useStore((s) => s.wsId)
   const [open, setOpen] = useState(false)
+  const box = useRef<HTMLSpanElement>(null)
+  useDismiss(box, open, useCallback(() => setOpen(false), []))
   const [people, setPeople] = useState<Person[]>([])
   // the names are needed to show who may read it, and to pick from
   const need = open || reveal.length > 0
   useEffect(() => { if (need && wsId) api.people(wsId).then((p) => setPeople(p.filter((x) => x.role !== 'owner' && x.role !== 'gm'))).catch(() => {}) }, [need, wsId])
   const names = people.filter((p) => reveal.includes(p.id)).map((p) => p.username)
   return (
-    <span className="reveal-picker">
+    <span className="reveal-picker" ref={box}>
       <button type="button" className="callout-reveal" aria-haspopup="menu" title="Who besides the GMs may read this" onClick={() => setOpen(!open)}>
         <Eye size={12} /> {reveal.length ? (names.length ? `GMs and ${names.join(', ')}` : `GMs and ${reveal.length} more`) : 'GMs only'}
       </button>
       {open && (
-        <span className="menu reveal-menu" role="menu" onMouseLeave={() => setOpen(false)}>
+        <span className="menu reveal-menu" role="menu">
           {!people.length && <span className="muted" style={{ padding: '6px 10px' }}>No players in this world yet.</span>}
           {people.map((p) => (
             <label key={p.id} className="row" style={{ padding: '4px 10px', gap: 8 }}>

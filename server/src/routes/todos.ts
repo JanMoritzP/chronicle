@@ -31,7 +31,7 @@ export async function todoRoutes(app: FastifyInstance) {
     const { ws } = req.params as { ws: string }
     const keep = itemFilter(accessOf(req, ws))
     return (db.prepare(
-      `SELECT t.page_id AS pageId, t.todo_id AS id, t.message, t.done, t.context, t.created_at AS createdAt, t.done_at AS doneAt,
+      `SELECT t.page_id AS pageId, t.todo_id AS id, t.message, t.done, t.context, t.created_at AS createdAt, t.done_at AS doneAt, t.due, t.assignee AS who,
               p.title AS pageTitle, p.icon AS pageIcon
        FROM todos t JOIN pages p ON p.id = t.page_id
        WHERE t.workspace_id = ? AND p.deleted_at IS NULL
@@ -41,7 +41,10 @@ export async function todoRoutes(app: FastifyInstance) {
 
   app.patch('/api/pages/:id/todos/:todoId', { preHandler: requireEditor }, async (req, reply) => {
     const { id, todoId } = req.params as { id: string; todoId: string }
-    const b = z.object({ done: z.boolean().optional(), message: z.string().max(500).optional() }).safeParse(req.body)
+    const b = z.object({
+      done: z.boolean().optional(), message: z.string().max(500).optional(),
+      due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), who: z.string().max(64).nullable().optional(),
+    }).safeParse(req.body)
     if (!b.success) return reply.code(400).send({ error: 'bad request' })
     const p = db.prepare('SELECT * FROM pages WHERE id = ? AND deleted_at IS NULL').get(id) as PageRow | undefined
     if (!p) return reply.code(404).send({ error: 'not found' })

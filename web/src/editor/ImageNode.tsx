@@ -4,6 +4,7 @@ import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tip
 import { AlignCenter, Captions, ImagePlus, PanelLeft, PanelRight, RectangleHorizontal, Trash2 } from 'lucide-react'
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { imagePicker } from './slash'
+import { openLightbox } from '../components/Lightbox'
 
 export const IMAGE_ALIGNS = ['center', 'left', 'right', 'full'] as const
 export type ImageAlign = typeof IMAGE_ALIGNS[number]
@@ -83,7 +84,9 @@ function ImageView({ node, updateAttributes, deleteNode, editor, selected, getPo
               </>
             ) : <span className="muted">{node.attrs.alt ? `Picture to come: ${node.attrs.alt}` : 'Picture to come'}</span>}
           </div>
-        ) : <img src={node.attrs.src} alt={node.attrs.alt ?? ''} title={node.attrs.title ?? undefined} draggable={false} />}
+        ) : <img src={node.attrs.src} alt={node.attrs.alt ?? ''} title={node.attrs.title ?? (editable ? 'Double click to see it big' : 'Click to see it big')} draggable={false}
+            onClick={() => { if (!editable) openLightbox(node.attrs.src, node.attrs.alt ?? '') }}
+            onDoubleClick={() => openLightbox(node.attrs.src, node.attrs.alt ?? '')} style={editable ? undefined : { cursor: 'zoom-in' }} />}
         {editable && <span className="img-resize" title="Drag to resize" onPointerDown={(e) => startResize(e)} />}
         {editable && align !== 'left' && <span className="img-edge left" title="Drag to resize" onPointerDown={(e) => startResize(e, 'left')} />}
         {editable && align !== 'right' && <span className="img-edge right" title="Drag to resize" onPointerDown={(e) => startResize(e, 'right')} />}

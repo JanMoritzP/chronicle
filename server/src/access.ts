@@ -70,6 +70,7 @@ const OWNER_OF: [RegExp, string][] = [
   [/^\/api\/items\/([^/]+)/, 'SELECT m.workspace_id AS w FROM map_items i JOIN maps m ON m.id = i.map_id WHERE i.id = ?'],
   [/^\/api\/events\/([^/]+)/, 'SELECT workspace_id AS w FROM events WHERE id = ?'],
   [/^\/api\/relations\/([^/]+)/, 'SELECT workspace_id AS w FROM relations WHERE id = ?'],
+  [/^\/api\/boards\/([^/]+)/, 'SELECT workspace_id AS w FROM boards WHERE id = ?'],
   [/^\/api\/sessions\/([^/]+)/, 'SELECT workspace_id AS w FROM game_sessions WHERE id = ?'],
   [/^\/api\/templates\/([^/]+)/, 'SELECT workspace_id AS w FROM templates WHERE id = ?'],
   [/^\/api\/page-types\/([^/]+)/, 'SELECT workspace_id AS w FROM page_types WHERE id = ?'],
@@ -109,6 +110,10 @@ const PLAYER_PAGE = /^\/api\/pages\/([^/]+)$/
 // route (a character or not, and where it goes); everything else they make by the permissions a GM gives (permissions.ts)
 const OWN_PAGE_WRITE = /^\/api\/pages\/[^/]+(?:\/access|\/restore|\/purge)?$/
 const NEW_PAGE = /^\/api\/workspaces\/[^/]+\/pages$/
+// what a person keeps for themselves in a world (favourites, answers about the next session): anyone in the world may
+const SELF = /^\/api\/workspaces\/[^/]+\/me$/
+// a POST that only reads (the fields of pages for a page list): anyone in the world may, the route keeps to what they see
+const READ_POST = /^\/api\/workspaces\/[^/]+\/page-fields$/
 const AREA = /^\/api\/(?:workspaces\/[^/]+\/)?([a-z-]+)/
 
 export function accessRoutes(app: FastifyInstance) {
@@ -144,7 +149,8 @@ export function accessRoutes(app: FastifyInstance) {
       const page = req.method === 'PATCH' ? PLAYER_PAGE.exec(path)?.[1] : undefined
       const ownWrite = own && OWN_PAGE_WRITE.test(path)
       const making = req.method === 'POST' && NEW_PAGE.test(path)
-      if (!permission && !(page && level === 'edit') && !ownWrite && !making) return reply.code(403).send({ error: 'read-only account' })
+      const self = (req.method === 'PATCH' && SELF.test(path)) || (req.method === 'POST' && READ_POST.test(path))
+      if (!permission && !(page && level === 'edit') && !ownWrite && !making && !self) return reply.code(403).send({ error: 'read-only account' })
       req.playerEdit = true
     }
     req.user = user
@@ -156,6 +162,8 @@ export function accessRoutes(app: FastifyInstance) {
   app.addHook('onResponse', async (req, reply) => {
     if (!req.worldId || !WRITES.has(req.method) || reply.statusCode >= 400) return
     const path = req.url.split('?')[0]
+    // one's own favourites and last visit, or a read, change nothing anyone else sees (answers are announced by their route)
+    if (SELF.test(path) || READ_POST.test(path)) return
     const page = /^\/api\/pages\/([^/]+)/.exec(path)?.[1]
     const area = AREA.exec(path)?.[1] ?? ''
     publishWorld(req.worldId, { k: 'refresh', area, ...(page ? { pageId: page } : {}) }, String(req.headers['x-client-id'] ?? ''))

@@ -9,6 +9,8 @@ import { useStore } from '../store'
 import type { GameSession, PageMeta, StatsResult } from '../types'
 import { DateField } from './DateField'
 import { PagePicker } from './PagePicker'
+import { NextSessionPanel } from './NextSession'
+import { PreviouslyOn } from './PreviouslyOn'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -66,7 +68,7 @@ function SessionForm({ draft, onChange, onCancel, onSave, busy, error }: {
           </div>
         </div>
       )}
-      {draft.page.mode === 'create' && !draft.id && <div className="muted" style={{ fontSize: 13 }}>Creates “Session N: title” in a Sessions folder with Recap, Decisions and consequences, Loose ends and Next session.</div>}
+      {draft.page.mode === 'create' && !draft.id && <div className="muted" style={{ fontSize: 13 }}>Creates “Session N: title” in a Sessions folder with Recap, Decisions and consequences, Loose ends and Next session. The last session's open loose ends and its plans for next time come along.</div>}
       {draft.page.mode !== 'create' && !draft.id && draft.page.mode !== 'none' && (
         draft.page.page
           ? <div className="row"><FileText size={14} /> <b>{draft.page.page.title || 'Untitled'}</b> <button className="btn sm" onClick={() => set({ page: { mode: 'none' } })}>Change</button></div>
@@ -196,10 +198,12 @@ export function SessionsView() {
   const reload = () => api.sessions(wsId).then(setSessions).catch((e) => setErr(e.message))
   useEffect(() => { setSessions(null); reload() }, [wsId])
 
+  const clock = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.settings?.clock ?? null)
   const blank = (): Draft => {
     const last = sessions?.[0]
-    const t = last?.tEnd ?? last?.tStart ?? 0
-    return { id: null, title: '', playedOn: isoDay(new Date()), inWorld: false, tStart: t, tEnd: t, page: { mode: 'create' } }
+    // with a date set in the world the session starts there; otherwise where the last one ended
+    const t = clock?.t ?? last?.tEnd ?? last?.tStart ?? 0
+    return { id: null, title: '', playedOn: isoDay(new Date()), inWorld: !!clock, tStart: t, tEnd: t, page: { mode: 'create' } }
   }
   const edit = (s: GameSession): Draft => ({
     id: s.id, title: s.title, playedOn: s.playedOn, inWorld: s.tStart != null,
@@ -235,6 +239,9 @@ export function SessionsView() {
       </div>
       {draft && !draft.id && <SessionForm draft={draft} onChange={setDraft} onCancel={() => setDraft(null)} onSave={save} busy={busy} error={err} />}
       {err && !draft && <div className="error">{err}</div>}
+
+      <NextSessionPanel />
+      <PreviouslyOn />
 
       <StatsPanel wsId={wsId} sessions={sessions} />
 

@@ -13,6 +13,7 @@ import type { AccessRule, EventRow } from '../types'
 import { DateField } from './DateField'
 import { PagePicker } from './PagePicker'
 import { isHidden, ThingAccess } from './ThingAccess'
+import { WorldClockBar } from './WorldClock'
 
 function useWorldLoaded() {
   const wsId = useStore((s) => s.wsId)
@@ -189,11 +190,18 @@ export function TimelineView() {
     const lower = q.trim().toLowerCase()
     return events.filter((e) => !lower || e.title.toLowerCase().includes(lower) || (pageOf(e.pageId)?.title ?? '').toLowerCase().includes(lower))
   }, [events, q, pages])
+  const clock = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.settings?.clock ?? null)
+  // the events by year, with a line for today in the world among them
   const byYear = useMemo(() => {
-    const m = new Map<number, EventRow[]>()
-    for (const e of shown) { const y = toParts(cal, e.tStart).year; (m.get(y) ?? m.set(y, []).get(y)!).push(e) }
+    const m = new Map<number, (EventRow | 'now')[]>()
+    const rows: (EventRow | 'now')[] = [...shown].sort((a, b) => a.tStart - b.tStart)
+    if (clock && !q.trim()) {
+      const i = rows.findIndex((e) => e !== 'now' && e.tStart > clock.t)
+      rows.splice(i < 0 ? rows.length : i, 0, 'now')
+    }
+    for (const e of rows) { const y = toParts(cal, e === 'now' ? clock!.t : e.tStart).year; (m.get(y) ?? m.set(y, []).get(y)!).push(e) }
     return [...m.entries()].sort((a, b) => a[0] - b[0])
-  }, [shown, cal])
+  }, [shown, cal, clock, q])
 
   if (err) return <div className="view error">{err}</div>
   if (!ready) return <div className="view muted">Loading…</div>
@@ -203,9 +211,10 @@ export function TimelineView() {
       <div className="row" style={{ marginBottom: 12 }}>
         <h1 className="grow" style={{ margin: 0 }}>Timeline</h1>
         {canCalendar && <button className="btn" onClick={() => setEditCal(!editCal)}>{customCalendar ? 'Edit calendar' : 'Set up your calendar'}</button>}
-        {canEdit && <button className="btn primary" onClick={() => setDraft({ title: '', pageId: null, end: null, t: fromParts(cal, { year: cal.startYear, l1: 0, l2: 0, day: 1 }) })}><Plus size={15} /> Event</button>}
+        {canEdit && <button className="btn primary" onClick={() => setDraft({ title: '', pageId: null, end: null, t: clock?.t ?? fromParts(cal, { year: cal.startYear, l1: 0, l2: 0, day: 1 }) })}><Plus size={15} /> Event</button>}
       </div>
 
+      <WorldClockBar />
       {editCal && <CalendarEditor initial={cal} onCancel={() => setEditCal(false)} onSave={async (c) => { await useWorld.getState().setCalendar(c); setEditCal(false) }} />}
       {!customCalendar && !editCal && <p className="muted">Using a plain 12 × 30 day calendar. Set up your own (seasons, month names, days per month) before you add many events; dates are stored as day counts, so they survive later changes.</p>}
 
@@ -243,6 +252,7 @@ export function TimelineView() {
         <section key={year} className="tl-year">
           <h3>{cal.yearLabel} {year}</h3>
           {list.map((e) => {
+            if (e === 'now') return <div key="now" className="tl-now" role="note"><span>Today in the world</span><b>{formatDate(cal, clock!.t)}</b></div>
             const pg = pageOf(e.pageId)
             const pin = e.pageId ? onMaps[e.pageId] : undefined
             return (

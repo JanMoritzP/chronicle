@@ -40,6 +40,8 @@ import { Select } from './Select'
 import { MoodSelect } from './WorldLook'
 import { blockedPath } from '../tabletop/movement'
 import { HpBar } from './HpBar'
+import { addHours, useWorldClock } from './WorldClock'
+import { formatDate } from '../lib/calendar'
 
 const WALL_HINTS = {
   wall: 'Stops sight, light and tokens',
@@ -341,6 +343,7 @@ export function TableView() {
 
   return (
     <div className="tt" tabIndex={0} onKeyDown={onKey}>
+      {gm && <ClockToTable />}
       <div className="tt-bar">
         <TablePicker wsId={wsId!} gm={gm} />
         {gm
@@ -967,19 +970,36 @@ function PerfBox({ k, label }: { k: keyof Perf; label: string }) {
   return <label className="tt-check"><input type="checkbox" checked={perf[k]} onChange={(e) => savePerf({ ...loadPerf(), [k]: e.target.checked })} />{label}</label>
 }
 
-/** The hour of the day at the table. A scene that follows it is dark at night and light by day, set by the server for everyone. */
+/** With a date set in the world, the table's hour follows it: a GM who moves the world's clock on (on the timeline, on Home)
+ * moves the table's time of day too. Only an open table of a GM sends it, and only when the clock changed. */
+function ClockToTable() {
+  const { clock } = useWorldClock()
+  const hour = clock?.hour
+  useEffect(() => {
+    if (hour == null || useTable.getState().settings.hour === hour) return
+    sendTable({ t: 'settings.set', patch: { hour } })
+  }, [hour])
+  return null
+}
+
+/** The hour of the day at the table. A scene that follows it is dark at night and light by day, set by the server for everyone.
+ * With a date set in the world, moving the hour here moves the world's clock (past midnight into the next day). */
 function DaylightControl({ scene }: { scene: Scene }) {
   const hour = useTable((s) => s.settings.hour ?? 12)
   const daylight = useTable((s) => s.settings.daylight ?? [])
   const follows = daylight.includes(scene.id)
+  const { clock, cal, canSet, set: setClock } = useWorldClock()
   const set = (patch: Record<string, unknown>) => sendTable({ t: 'settings.set', patch })
+  const by = (n: number) => { if (clock && canSet) setClock(addHours(clock, n)); set({ hour: (hour + 24 + n) % 24 }) }
+  const to = (h: number) => { if (clock && canSet) setClock({ ...clock, hour: h }); set({ hour: h }) }
   return (
     <div className="tt-form" role="group" aria-label="Time of day">
       <b>Time of day: {String(hour).padStart(2, '0')}:00, {partOfDay(hour)}</b>
+      {clock && <span className="muted tt-hint">{formatDate(cal, clock.t)} in the world</span>}
       <div className="tt-row">
-        <button className="btn sm" aria-label="One hour earlier" onClick={() => set({ hour: (hour + 23) % 24 })}>-1 h</button>
-        <input type="range" min={0} max={23} aria-label="Hour of the day" value={hour} onChange={(e) => set({ hour: Number(e.target.value) })} />
-        <button className="btn sm" aria-label="One hour later" onClick={() => set({ hour: (hour + 1) % 24 })}>+1 h</button>
+        <button className="btn sm" aria-label="One hour earlier" onClick={() => by(-1)}>-1 h</button>
+        <input type="range" min={0} max={23} aria-label="Hour of the day" value={hour} onChange={(e) => to(Number(e.target.value))} />
+        <button className="btn sm" aria-label="One hour later" onClick={() => by(1)}>+1 h</button>
       </div>
       <label className="tt-check"><input type="checkbox" checked={follows} onChange={(e) => set({ daylight: e.target.checked ? [...daylight, scene.id] : daylight.filter((x) => x !== scene.id) })} />This scene follows the time of day</label>
     </div>

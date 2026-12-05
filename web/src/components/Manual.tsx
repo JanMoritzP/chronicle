@@ -74,10 +74,10 @@ const SECTIONS: Section[] = [
     ),
   },
   {
-    id: 'layout', title: 'Pictures and layout', text: 'image picture float wrap flow resize caption side box infobox aside drag move block handle width',
+    id: 'layout', title: 'Pictures and layout', text: 'image picture float wrap flow resize caption side box infobox aside drag move block handle width lightbox big zoom',
     body: () => (
       <>
-        <p>Click a picture to change how it sits in the text: on the left or right with the text flowing beside it, centred, or across the full width. <b>S</b>, <b>M</b> and <b>L</b> set its size, or drag its corner. A picture can have a caption. Drop several pictures at once and they land where you let go.</p>
+        <p>Click a picture to change how it sits in the text: on the left or right with the text flowing beside it, centred, or across the full width. <b>S</b>, <b>M</b> and <b>L</b> set its size, or drag its corner. A picture can have a caption. Drop several pictures at once and they land where you let go. Double-click a picture to see it big; where a page is only read, one click is enough.</p>
         <p>To leave room for a picture you do not have yet, use <Code>/placeholder</Code> or write <Code>/image{'{The old mill}'}</Code>: an empty frame that says what it will show. Upload into it later, or let the image administration plugin ask for it.</p>
         <p>A <b>Side box</b> (<Code>/sidebox</Code>) is a box beside the text, like the infobox of a wiki: put a picture, a few facts or a quote in it and the text flows around it. Hover over it to move it to the other side or change its width. A divider (<Code>/divider</Code>) always starts below pictures and boxes.</p>
         <p>Hover left of any block to see its handle. Drag the handle to move the block, or press <b>+</b> to add a block below with the slash menu open. Click the handle for the block menu: turn the block into another kind (text, a heading, a list, a quote, a box, a secret), give it a font of its own, duplicate it, copy a link to a heading, move it to the end of another page, or delete it. <K>Alt + ↑</K> and <K>Alt + ↓</K> move the block the cursor is in, or the list item.</p>
@@ -192,6 +192,24 @@ const SECTIONS: Section[] = [
           <li><b>Timeline.</b> Use <Code>/teven</Code> to give a page a date. The timeline lists every event in your calendar.</li>
           <li><b>Relations.</b> Use <Code>/relation</Code> to link a page to a parent, spouse, sibling or any relationship you name. The Relations view draws the family tree.</li>
           <li><b>Sessions.</b> Keep notes per session and see statistics about your campaign.</li>
+          <li><b>Travel time.</b> Once a map has a scale, the Measure tool tells how long the way takes: pick how the party travels, on foot, on horseback, by cart, by ship or by airship. A line shows its length and travel time when you select it.</li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: 'planning', title: 'Planning the game', text: 'date today world clock next session poll recap previously loose ends quest log generator name npc inn shop loot hook board string mystery what is new changed',
+    body: () => (
+      <>
+        <ul>
+          <li><b>Today in the world.</b> On the timeline, “Set today in the world” fixes the in-game date and hour. Move it on from the timeline or from Home: an hour, a long rest, the next morning, a week. The table’s daylight follows the hour, and <Code>/worlddate</Code> writes the date into a page.</li>
+          <li><b>The next session.</b> Under Sessions or on Home, “Plan it” sets the date and a line for everyone. Not sure yet? Propose a few dates; everyone answers can come, maybe or can not come, and you pick one.</li>
+          <li><b>What carries over.</b> A new session page brings along the open loose ends of the last one (ticked ones stay behind) and what you planned under “Next session”.</li>
+          <li><b>Previously on.</b> Home shows the Recap of the last session, to read out at the start.</li>
+          <li><b>What changed.</b> Home lists the pages others changed since your last visit, and the sidebar marks them with a dot until you open them.</li>
+          <li><b>Quest log.</b> A quest is a special page of the type Quest, with its status, who gave it, where it leads and the reward. The Quest log in the sidebar lists them as rumoured, active, done or failed, and you can change the status there.</li>
+          <li><b>Generators.</b> Under Generators in the sidebar: names in several styles, a person met on the road, an inn, a shop, an adventure hook or loot. Copy a result, or make it a page.</li>
+          <li><b>Boards.</b> A wall for a mystery or a web of factions: add notes and pages (or drag pages from the sidebar onto it), move them by their top bar, and join two with a string from the link button. Click a string to label or cut it.</li>
         </ul>
       </>
     ),
@@ -202,6 +220,7 @@ const SECTIONS: Section[] = [
       <>
         <ul>
           <li><b>Todos.</b> Type <Code>/todo</Code> to leave a marker with a note, for something to fix or fill in later. The Todos view lists every marker in the world until you tick it off.</li>
+          <li><b>By when, and by whom.</b> The small calendar on a todo gives it a due date and a person. The Todos view shows what is late, sorts by date and filters to the todos for you.</li>
           <li><b>Quick capture.</b> <K>Alt + C</K> opens a box for a loose idea from anywhere. It lands in the Zettelkasten. Turn it into a page when you are ready, and Chronicle links the two and marks the note as processed.</li>
         </ul>
       </>
@@ -237,9 +256,14 @@ const SECTIONS: Section[] = [
     id: 'search', title: 'Search and commands', text: 'search ctrl k quick find command palette',
     body: () => (
       <>
-        <p><K>Ctrl + K</K> opens quick search. It finds pages by title, alias, section and full text, and notes in the Zettelkasten.</p>
+        <p><K>Ctrl + K</K> opens quick search. It finds pages by title, alias, section and full text, the words in any order, and notes in the Zettelkasten, timeline events, templates, map markers, handouts and sessions. With nothing typed it shows your favourites.</p>
         <ul>
           <li>Start with <Code>#</Code> to search tags.</li>
+          <li>Narrow it down: <Code>type:person</Code>, <Code>in:Saltmarsh</Code> (a folder), <Code>#npc</Code> and <Code>"exact words"</Code>, mixed with other words.</li>
+          <li><b>Favourites.</b> The star at the top of a page puts it at the top of the sidebar.</li>
+          <li><b>Page lists.</b> <Code>/list</Code> puts a table of every page that fits such a search into a page, and keeps it up to date. Pick the columns, such as type, tags, changed or a field like faction or level, and click a column head to sort.</li>
+          <li><b>Tags.</b> On a tag’s page, “Rename or merge” changes it on every page; a name already in use joins the two.</li>
+          <li><b>Right-click a page</b> in the sidebar to open it in a new tab or split view, rename, duplicate, move or export it as Markdown. Drag a page onto another to put it in an order of your own; “Sort pages A to Z” on a folder goes back to the alphabet.</li>
           <li>Start with <Code>/</Code> to run a command: open a view, switch world, change theme, log out.</li>
         </ul>
       </>
@@ -258,7 +282,8 @@ const SECTIONS: Section[] = [
           <li><b>What players may make.</b> A GM opens <b>Permissions</b> in the sidebar: a table of everything players may make (pages, characters, folders, quick notes, timeline events, maps, relations, templates and more), with a default for each role and a box for each player, and a second table of who sees which folder. Players who write may not add timeline events or change the calendar unless you allow it.</li>
           <li><b>Notes and characters of your own.</b> Every player can make notes (New note), a character they play (New character) and quick notes. A new note or character is seen only by its maker and the GMs; its maker can share it in its <b>…</b> menu, “Who can see this…”. Quick notes are always yours alone.</li>
           <li><b>Import.</b> “Import pages…” in the world menu brings in an Obsidian vault, a Notion, Logseq, LegendKeeper, World Anvil or Roam export, or Markdown, HTML and text files, with their links, folders, tags and pictures.</li>
-          <li><b>Export and backup.</b> A GM can export a whole world as a zip in Settings. The server keeps daily backups.</li>
+          <li><b>Export and backup.</b> A GM can export a whole world as a zip in Settings, and anyone can export one page as Markdown from its <b>…</b> menu. The server keeps daily backups.</li>
+          <li><b>Offline.</b> Pages you opened before still open without a connection, and you can keep writing in them. What you write is sent when the connection is back, even after closing the app. If someone restored an older version of the page meanwhile, your offline text is kept as a page of its own, “(written offline)”.</li>
         </ul>
       </>
     ),

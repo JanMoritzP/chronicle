@@ -103,6 +103,7 @@ function* worldArchive(ws: string): Generator<ZipEntry> {
       props: JSON.parse(p.props), content: JSON.parse(p.content), createdAt: p.created_at, updatedAt: p.updated_at, markdown: files[p.id],
     })),
     relations: all('SELECT id, source_id AS sourceId, target_id AS targetId, kind, label FROM relations WHERE workspace_id = ?'),
+    boards: all('SELECT id, name, data FROM boards WHERE workspace_id = ?').map((b: any) => ({ ...b, data: JSON.parse(b.data) })),
     events: all('SELECT id, page_id AS pageId, title, t_start AS tStart, t_end AS tEnd, access FROM events WHERE workspace_id = ?'),
     sessions: all('SELECT id, number, title, played_on AS playedOn, t_start AS tStart, t_end AS tEnd, page_id AS pageId FROM game_sessions WHERE workspace_id = ? ORDER BY number'),
     zettels: all('SELECT id, body, tags, created_at AS createdAt, page_id AS pageId, processed_at AS processedAt FROM zettels WHERE workspace_id = ? AND deleted_at IS NULL'),
@@ -129,7 +130,7 @@ function* worldArchive(ws: string): Generator<ZipEntry> {
   yield {
     name: 'README.txt',
     data: Buffer.from(
-      `Export of the world "${workspace.name}" from Chronicle.\n\npages/       one Markdown file per page, in the same folders. Links are [[Page]], [[Page#Section]] and [[Page|shown text]]; embeds are ![[Page]]. Stat blocks are fenced \`\`\`statblock blocks.\nimages/      uploaded images used by the world (Markdown links point here).\nmaps/        original map images.\nworld.json   everything in one machine-readable file (pages as editor documents, relations, events, sessions, calendar, map pins, zettels, the tabletop's scenes).\n`,
+      `Export of the world "${workspace.name}" from Chronicle.\n\npages/       one Markdown file per page, in the same folders. Links are [[Page]], [[Page#Section]] and [[Page|shown text]]; embeds are ![[Page]]. Stat blocks are fenced \`\`\`statblock blocks.\nimages/      uploaded images used by the world (Markdown links point here).\nmaps/        original map images.\nworld.json   everything in one machine-readable file (pages as editor documents, relations, boards, events, sessions, calendar, map pins, zettels, the tabletop's scenes).\n`,
     ),
   }
 }
