@@ -1,7 +1,7 @@
 {
   "name": "@dnd/server",
   "private": true,
-  "version": "0.117.0",
+  "version": "0.117.1",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",

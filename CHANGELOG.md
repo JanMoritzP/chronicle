@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.117.1 (2026-12-05)
+
+### Bug Fixes
+- the block handle stays while the mouse moves over to it, so its menu can be reached with the mouse
+
 ## 0.117.0 (2026-12-04)
 
 ### Features
