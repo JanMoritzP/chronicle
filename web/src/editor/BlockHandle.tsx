@@ -66,6 +66,10 @@ export function BlockHandle({ editor, pageId, title }: { editor: Editor | null; 
   const [moving, setMoving] = useState<number | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  // the handle sits in the margin left of the text: crossing that gap leaves the editor, so hiding waits a moment
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const keep = () => { if (hideTimer.current) { clearTimeout(hideTimer.current); hideTimer.current = null } }
+  const hideSoon = () => { keep(); hideTimer.current = setTimeout(() => { hideTimer.current = null; setHit(null) }, 400) }
   const gm = useIsGm()
 
   useEffect(() => {
@@ -75,6 +79,7 @@ export function BlockHandle({ editor, pageId, title }: { editor: Editor | null; 
     if (!layer || !surface) return
     const onMove = (e: MouseEvent) => {
       if (!editor.isEditable) return
+      keep()
       if ((e.target as HTMLElement).closest('.block-handle, .block-menu')) return
       const b = blockAt(editor, e.clientX, e.clientY)
       if (!b) { setHit(null); return }
@@ -86,12 +91,12 @@ export function BlockHandle({ editor, pageId, title }: { editor: Editor | null; 
       const first = Math.min(r.height, line)
       setHit({ pos: b.pos, dom: b.dom, top: r.top - s.top + Math.max(0, (first - 24) / 2), left: r.left - s.left })
     }
-    const onLeave = (e: MouseEvent) => { if (!surface.contains(e.relatedTarget as Node | null)) setHit(null) }
+    const onLeave = (e: MouseEvent) => { if (!surface.contains(e.relatedTarget as Node | null)) hideSoon() }
     surface.addEventListener('mousemove', onMove)
     surface.addEventListener('mouseleave', onLeave)
     const clear = () => setHit(null)
     editor.on('update', clear)
-    return () => { surface.removeEventListener('mousemove', onMove); surface.removeEventListener('mouseleave', onLeave); editor.off('update', clear) }
+    return () => { keep(); surface.removeEventListener('mousemove', onMove); surface.removeEventListener('mouseleave', onLeave); editor.off('update', clear) }
   }, [editor])
 
   useEffect(() => {
@@ -172,7 +177,8 @@ export function BlockHandle({ editor, pageId, title }: { editor: Editor | null; 
   return (
     <div ref={box} className="block-handle-layer">
       {hit && editor?.isEditable && (
-        <div className="block-handle" style={{ top: hit.top, left: hit.left }} contentEditable={false}>
+        <div className="block-handle" style={{ top: hit.top, left: hit.left }} contentEditable={false} onMouseEnter={keep}
+          onMouseLeave={(e) => { if (!box.current?.parentElement?.contains(e.relatedTarget as Node | null)) hideSoon() }}>
           <button type="button" className="icon-btn" title="Add a block below" onMouseDown={(e) => e.preventDefault()} onClick={add}><Plus size={15} /></button>
           <button type="button" className="icon-btn grip" title="Drag to move. Click for the block menu." draggable aria-haspopup="menu" aria-expanded={!!menu}
             onDragStart={onDragStart} onDragEnd={() => setHit(null)}

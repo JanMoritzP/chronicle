@@ -195,3 +195,21 @@ test('zen writing keeps the line in the middle and can fade the other paragraphs
   await app.getByTitle('Zen mode (Alt+Z)').click()
   await expect(app.getByRole('button', { name: 'Typewriter' })).toHaveAttribute('aria-pressed', 'true')
 })
+
+test('the block handle stays while the mouse moves over to it', { tag: '@feature:editor.block-menu' }, async ({ app, makePage }) => {
+  await makePage('Handle page', { content: { type: 'doc', content: [{ type: 'callout', attrs: { kind: 'info' }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'This is some note.' }] }] }] } })
+  await app.reload()
+  await openPage(app, 'Handle page')
+  const box = editorOf(app).locator('.callout-info')
+  const b = (await box.boundingBox())!
+  await app.mouse.move(b.x + 40, b.y + 12)
+  const grip = app.locator('.block-handle .grip')
+  await expect(grip).toBeVisible()
+  const g = (await grip.boundingBox())!
+  // slowly, through the margin between the text and the handle
+  await app.mouse.move(g.x + g.width / 2, g.y + g.height / 2, { steps: 25 })
+  await expect(grip).toBeVisible()
+  await app.mouse.down()
+  await app.mouse.up()
+  await expect(app.getByRole('menu', { name: 'Block' })).toBeVisible()
+})
