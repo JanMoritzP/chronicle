@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.118.0 (2026-12-05)
+
+### Features
+- lists of pages with /list, due dates and people on todos, a quest log, boards of clues joined by strings, generators for names, people, inns, shops, hooks and loot, travel time on map measures, tags that can be renamed or merged, search filters by tag, type and folder, favourites, a page menu on right-click, Markdown export of a page, a world clock and /worlddate, the next session and what carries over, previously on, what's new since one's last visit, a picture lightbox, and pages that can be opened and written in without a connection
+
 ## 0.117.1 (2026-12-05)
 
 ### Bug Fixes
