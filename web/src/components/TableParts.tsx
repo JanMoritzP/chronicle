@@ -119,7 +119,8 @@ export function TokenStats({ token }: { token: Token }) {
   const rules = useRules()
   const system = rules.base
   const names = rules.conditions
-  if (!can && !hp && ac == null && !conditions.length) return null
+  const health = typeof token.data.health === 'string' ? token.data.health : ''
+  if (!can && !hp && ac == null && !conditions.length && !health) return null
   const stat = (s: Record<string, unknown>) => sendTable({ t: 'token.stat', id: token.id, stat: s })
   const apply = (sign: 1 | -1) => {
     const n = Math.abs(parseInt(amount, 10))
@@ -141,6 +142,7 @@ export function TokenStats({ token }: { token: Token }) {
   const ratio = hp && hp.max ? Math.max(0, Math.min(1, (hp.value ?? 0) / hp.max)) : 0
   return (
     <div className="tt-stats">
+      {health && !hp && <p className="tt-health" title="The GM keeps the numbers to themselves">Looks <b>{health.toLowerCase()}</b></p>}
       {(hp || can) && (
         <div className="tt-hp">
           <HpBar ratio={ratio} />

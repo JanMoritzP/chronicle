@@ -1185,6 +1185,8 @@ input[type=color] { width: 34px; height: 24px; padding: 0; border: 1px solid var
 
 .tt .seg button { display: inline-flex; align-items: center; gap: 4px; }
 .tt-stats { display: flex; flex-direction: column; gap: 8px; }
+.tt-health { margin: 0; color: var(--muted); }
+.tt-health b { color: var(--text); font-weight: 600; }
 .tt-hpbar { height: 8px; border-radius: 4px; background: var(--bg-hover); overflow: hidden; }
 .tt-hpbar span { display: block; height: 100%; background: var(--hp-good); }
 .tt-hpbar span[data-level="mid"] { background: var(--hp-mid); }

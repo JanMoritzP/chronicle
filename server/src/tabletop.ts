@@ -23,6 +23,8 @@ export const settingsSchema = z.object({
   showCursors: z.boolean().default(true),
   /** Players see through each other's tokens (a party that looks out for each other). */
   sharedVision: z.boolean().default(false),
+  /** Players are told in words how hurt a creature is whose hit points are kept from them ("Bloodied"). */
+  healthWords: z.boolean().default(false),
   /** Accounts that may not sit at this table, and accounts that may not talk. */
   banned: z.array(z.string().max(64)).max(50).default([]),
   muted: z.array(z.string().max(64)).max(50).default([]),
@@ -37,7 +39,7 @@ export const settingsSchema = z.object({
 /** A change to the settings: only the keys that are present (a partial of the schema above would fill the defaults back in). */
 export const settingsPatch = z.object({
   gms: z.array(z.string().max(64)).max(20),
-  playersMoveOwn: z.boolean(), playersCreateTokens: z.boolean(), playersEditOwnStats: z.boolean(), playersOpenDoors: z.boolean(), playersDraw: z.boolean(), playersPing: z.boolean(), playersRuler: z.boolean(), wallsBlockMovement: z.boolean(), showCursors: z.boolean(), sharedVision: z.boolean(), banned: z.array(z.string().max(64)).max(50), muted: z.array(z.string().max(64)).max(50),
+  playersMoveOwn: z.boolean(), playersCreateTokens: z.boolean(), playersEditOwnStats: z.boolean(), playersOpenDoors: z.boolean(), playersDraw: z.boolean(), playersPing: z.boolean(), playersRuler: z.boolean(), wallsBlockMovement: z.boolean(), showCursors: z.boolean(), sharedVision: z.boolean(), healthWords: z.boolean(), banned: z.array(z.string().max(64)).max(50), muted: z.array(z.string().max(64)).max(50),
   automation: z.object({ damage: z.boolean(), concentration: z.boolean(), deathSaves: z.boolean(), attacks: z.boolean() }),
   hour: z.number().int().min(0).max(23),
   daylight: z.array(z.string().max(64)).max(200),
@@ -80,9 +82,21 @@ export const canEditStats = (role: TableRole, userId: string, t: Pick<TokenRow, 
   role === 'gm' || (role === 'player' && s.playersEditOwnStats && ownsToken(userId, t))
 
 /** What a person is allowed to read of a token: hit points and armor class can be kept to the GM and the owners. */
-export function redact(role: TableRole, userId: string, t: TokenRow): TokenRow {
+/** How hurt a creature looks, in a word, from its hit points: what players are told when the numbers are kept from them. */
+export function healthWord(hp: { value?: number; max?: number } | undefined): string | null {
+  if (!hp || !hp.max || hp.max <= 0) return null
+  const v = hp.value ?? hp.max
+  if (v <= 0) return 'Down'
+  if (v >= hp.max) return 'Unhurt'
+  const r = v / hp.max
+  return r > 0.5 ? 'Hurt' : r > 0.25 ? 'Bloodied' : 'Near death'
+}
+
+export function redact(role: TableRole, userId: string, t: TokenRow, words = false): TokenRow {
   if (role === 'gm' || !t.data.hpPrivate || ownsToken(userId, t)) return t
   const { hp: _hp, ac: _ac, ...data } = t.data
+  const word = words ? healthWord(t.data.hp as { value?: number; max?: number } | undefined) : null
+  if (word) data.health = word
   // an effect that moves armor class would give the number away
   if (Array.isArray(data.effects)) data.effects = data.effects.map((e: Record<string, unknown>) => { const { ac: _a, ...rest } = e; return rest })
   return { ...t, data }

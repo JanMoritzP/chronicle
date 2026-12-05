@@ -1013,6 +1013,7 @@ function TablePanel() {
     ['wallsBlockMovement', 'Walls and closed doors stop tokens (hold Ctrl to pass as GM)'],
     ['showCursors', 'Show everyone’s pointer'],
     ['sharedVision', 'Players see through each other’s tokens'],
+    ['healthWords', 'Players see how hurt a creature looks (unhurt, bloodied, near death) when its hit points are hidden'],
   ] as const, [])
   return (
     <div className="tt-form">

@@ -239,6 +239,8 @@ const send = (c: Conn, msg: unknown) => {
   c.socket.send(JSON.stringify(msg), (err) => { if (err) c.socket.terminate() })
 }
 const inWorld = (ws: string) => [...conns].filter((c) => c.ws === ws)
+/** A token as this person may read it (see redact). */
+const shownToken = (c: Conn, t: TokenRow) => redact(c.role, c.user.id, t, !!stateOf(c.ws).settings.healthWords)
 
 function onlineIn(ws: string) {
   const seen = new Map<string, { id: string; username: string; role: TableRole }>()
@@ -278,7 +280,7 @@ function tokensFor(c: Conn, scene: string | null) {
   c.sight = sightFor(c, scene)
   const list = (db.prepare('SELECT * FROM tokens WHERE scene_id = ? AND workspace_id = ? ORDER BY z, created_at').all(scene, W(c.ws)) as TokenDb[]).map(tokenJson).filter((t) => tellable(c, t))
   c.shown = new Set(list.map((t) => t.id))
-  return list.map((t) => redact(c.role, c.user.id, t))
+  return list.map((t) => shownToken(c, t))
 }
 
 interface WallDb { id: string; x1: number; y1: number; x2: number; y2: number; kind: string; open: number; locked?: number }
@@ -677,7 +679,7 @@ function emitToken(ws: string, before: TokenRow | null, after: TokenRow | null) 
   for (const c of inWorld(ws)) {
     if (c.scene !== sceneId) continue
     const id = (after ?? before)!.id
-    if (after && tellable(c, after)) { c.shown.add(id); send(c, { t: 'token', token: redact(c.role, c.user.id, after) }) }
+    if (after && tellable(c, after)) { c.shown.add(id); send(c, { t: 'token', token: shownToken(c, after) }) }
     else if (c.shown.delete(id)) send(c, { t: 'token.remove', ids: [id] })
   }
   // whatever this changed about who can see what is worked out a moment later, once, however many changes came together
@@ -699,7 +701,7 @@ function refreshSight(ws: string, sceneId: string) {
   for (const c of watchers) {
     c.sight = sightFor(c, sceneId)
     for (const t of rows) {
-      if (tellable(c, t)) { if (!c.shown.has(t.id)) { c.shown.add(t.id); send(c, { t: 'token', token: redact(c.role, c.user.id, t) }) } }
+      if (tellable(c, t)) { if (!c.shown.has(t.id)) { c.shown.add(t.id); send(c, { t: 'token', token: shownToken(c, t) }) } }
       else if (c.shown.delete(t.id)) send(c, { t: 'token.remove', ids: [t.id] })
     }
   }
@@ -944,7 +946,7 @@ async function handle(c: Conn, m: ClientMessage) {
       // tokens on a layer that was locked or taken away from the players are told again, as they now are
       if ('layers' in m.patch) {
         const rows = (db.prepare('SELECT * FROM tokens WHERE scene_id = ? AND workspace_id = ?').all(m.id, W(ws)) as TokenDb[]).map(tokenJson)
-        for (const x of inWorld(ws)) if (x.scene === m.id) for (const t of rows) { if (tellable(x, t)) { x.shown.add(t.id); send(x, { t: 'token', token: redact(x.role, x.user.id, t) }) } else if (x.shown.delete(t.id)) send(x, { t: 'token.remove', ids: [t.id] }) }
+        for (const x of inWorld(ws)) if (x.scene === m.id) for (const t of rows) { if (tellable(x, t)) { x.shown.add(t.id); send(x, { t: 'token', token: shownToken(x, t) }) } else if (x.shown.delete(t.id)) send(x, { t: 'token.remove', ids: [t.id] }) }
       }
       scheduleSight(ws, m.id)
       return
@@ -1082,9 +1084,9 @@ async function handle(c: Conn, m: ClientMessage) {
       for (const mv of m.moves) {
         const before = tokenRow(mv.id, ws)
         if (!before) continue
-        if (!canMoveToken(c.role, c.user.id, before, settings)) { if (c.shown.has(before.id)) send(c, { t: 'token', token: redact(c.role, c.user.id, before) }); continue }
+        if (!canMoveToken(c.role, c.user.id, before, settings)) { if (c.shown.has(before.id)) send(c, { t: 'token', token: shownToken(c, before) }); continue }
         // a player's token stops at walls: the step is refused and the token goes back to where the server has it
-        if (!gm && settings.wallsBlockMovement && blockedPath(before, mv, movementWalls(before.sceneId))) { send(c, { t: 'token', token: redact(c.role, c.user.id, before) }); continue }
+        if (!gm && settings.wallsBlockMovement && blockedPath(before, mv, movementWalls(before.sceneId))) { send(c, { t: 'token', token: shownToken(c, before) }); continue }
         upd.run(mv.x, mv.y, mv.rotation ?? before.rotation, now(), mv.id)
         const after = tokenRow(mv.id, ws)!
         emitToken(ws, before, after)
@@ -2034,6 +2036,8 @@ async function handle(c: Conn, m: ClientMessage) {
         if (x.role !== 'gm' && x.scene !== stateOf(ws).active) { viewFor(x, null); sendView(x) }
         // what people see may have changed with shared vision
         if (x.role === 'player' && x.scene) scheduleSight(ws, x.scene)
+        // with health words switched, the players are sent the creatures again, with or without them
+        if (m.patch.healthWords !== undefined && x.role !== 'gm' && x.scene) for (const t of tokensFor(x, x.scene)) send(x, { t: 'token', token: t })
         // a person who became a player (or stopped being one) is told again what they may see
         else if (x.role !== was) sendView(x)
       }

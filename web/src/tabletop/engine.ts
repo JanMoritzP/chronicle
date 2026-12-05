@@ -91,6 +91,9 @@ function loadPicture(url: string, maxTexture: number) {
   return p
 }
 
+/** How full the bar is for each word a player may be told instead of hit points. */
+const HEALTH_FILL: Record<string, number> = { Unhurt: 100, Hurt: 70, Bloodied: 40, 'Near death': 15, Down: 0 }
+
 const videoKinds = new Map<string, Promise<boolean>>()
 /** Is the map picture at this address a looping video? Asked once, from the type the server gives it. */
 function isVideoUrl(url: string) {
@@ -396,7 +399,7 @@ export class TableEngine {
   upsert(t: Token) { this.poke();
     this.tokens.set(t.id, t)
     if (!this.ready) return
-    const key = [t.image, t.color, t.name, t.size, t.hidden, t.locked, JSON.stringify(t.data.hp ?? null), (t.data.conditions ?? []).join(','), JSON.stringify([t.data.shape, t.data.border, t.data.tint, t.data.flip, t.data.nameplate, t.data.elevation, t.data.aura, t.data.bars, isLightSource(t), isLightSource(t) ? [t.data.light, t.data.obscure] : null])].join('|')
+    const key = [t.image, t.color, t.name, t.size, t.hidden, t.locked, JSON.stringify(t.data.hp ?? t.data.health ?? null), (t.data.conditions ?? []).join(','), JSON.stringify([t.data.shape, t.data.border, t.data.tint, t.data.flip, t.data.nameplate, t.data.elevation, t.data.aura, t.data.bars, isLightSource(t), isLightSource(t) ? [t.data.light, t.data.obscure] : null])].join('|')
     let v = this.views.get(t.id)
     if (!v || v.key !== key) {
       v?.box.destroy({ children: true })
@@ -473,7 +476,8 @@ export class TableEngine {
         this.drawSelection(v)
       })
     }
-    const hp = t.data.hp as { value?: number; max?: number; temp?: number } | undefined
+    // a player told only how hurt a creature looks sees a bar that says as much, not the numbers
+    const hp = (t.data.hp as { value?: number; max?: number; temp?: number } | undefined) ?? (typeof t.data.health === 'string' && t.data.health in HEALTH_FILL ? { value: HEALTH_FILL[t.data.health], max: 100 } : undefined)
     const hasBar = !!hp && (hp.max ?? 0) > 0
     if (hasBar) {
       const w = d * 0.9, ratio = Math.max(0, Math.min(1, (hp!.value ?? 0) / hp!.max!))
