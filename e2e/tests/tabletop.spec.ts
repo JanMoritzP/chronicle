@@ -2643,3 +2643,218 @@ test('enemies in a generated dungeon: fights for the party where they make sense
   await app.locator('.tt-tabs').getByRole('button', { name: 'Token' }).click()
   await expect(tokens.locator('li', { hasText: /Goblin/ })).toHaveCount(now)
 })
+
+/** The middle of the map on the page, near where a new token is placed. */
+const mapMiddle = async (page: import('@playwright/test').Page) => {
+  const box = (await page.locator('.tt-canvas canvas').boundingBox())!
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2, box }
+}
+/** Where the first token of a scene is drawn on the page: the middle of the pixels of its red (the first colour new tokens get). */
+const firstTokenAt = async (page: import('@playwright/test').Page) => {
+  const canvas = page.locator('.tt-canvas canvas')
+  const box = (await canvas.boundingBox())!
+  const png = (await canvas.screenshot()).toString('base64')
+  const at = await page.evaluate(async (b64) => {
+    const img = new Image()
+    img.src = `data:image/png;base64,${b64}`
+    await img.decode()
+    const c = document.createElement('canvas')
+    c.width = img.width
+    c.height = img.height
+    const g = c.getContext('2d')!
+    g.drawImage(img, 0, 0)
+    const d = g.getImageData(0, 0, c.width, c.height).data
+    let sx = 0, sy = 0, n = 0
+    for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 192) < 24 && Math.abs(d[i + 1] - 57) < 24 && Math.abs(d[i + 2] - 43) < 24) { const p = i / 4; sx += p % c.width; sy += Math.floor(p / c.width); n++ }
+    return n ? { x: sx / n, y: sy / n, scale: img.width } : null
+  }, png)
+  expect(at).not.toBeNull()
+  const k = box.width / at!.scale
+  return { x: box.x + at!.x * k, y: box.y + at!.y * k }
+}
+
+test('a right-click on a token opens its menu, which turns, targets and duplicates it', { tag: '@feature:table.token-menu' }, async ({ app }) => {
+  await openTable(app)
+  await makeScene(app, 'Crossroads')
+  await makeToken(app, 'Ogre')
+  const { x, y } = await firstTokenAt(app)
+  const menu = app.getByRole('menu', { name: 'Ogre: actions' })
+  await app.mouse.click(x, y, { button: 'right' })
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Hide from the players' })).toBeVisible()
+  await menu.getByRole('menuitem', { name: 'Duplicate' }).click()
+  await expect(menu).toHaveCount(0)
+  await app.locator('.tt-canvas canvas').click({ position: { x: 5, y: 5 } })
+  await expect(app.getByRole('list', { name: 'Tokens on this scene' })).toContainText('Ogre 2')
+  // a targeted token offers to stop targeting it
+  await app.mouse.click(x, y, { button: 'right' })
+  await menu.getByRole('menuitem', { name: 'Target', exact: true }).click()
+  await app.mouse.click(x, y, { button: 'right' })
+  await expect(menu.getByRole('menuitem', { name: 'Stop targeting' })).toBeVisible()
+  await app.keyboard.press('Escape')
+})
+
+test('a target shows a ring on the map for everyone at the table', { tag: '@feature:table.targets' }, async ({ app }) => {
+  await openTable(app)
+  await makeScene(app, 'Range')
+  await makeToken(app, 'Dummy')
+  const canvas = app.locator('.tt-canvas canvas')
+  await canvas.click({ position: { x: 5, y: 5 } })
+  const { x, y } = await firstTokenAt(app)
+  await app.mouse.move(x, y)
+  await app.waitForTimeout(300)
+  const before = await canvas.screenshot()
+  await app.keyboard.press('t')
+  await expect(async () => { expect((await canvas.screenshot()).equals(before)).toBe(false) }).toPass()
+  await app.mouse.click(x, y, { button: 'right' })
+  await expect(app.getByRole('menu', { name: 'Dummy: actions' }).getByRole('menuitem', { name: 'Stop targeting' })).toBeVisible()
+})
+
+test('the GM takes back a new token with Undo and makes it again with Redo', { tag: '@feature:table.undo' }, async ({ app }) => {
+  await openTable(app)
+  await makeScene(app, 'Workshop')
+  const rail = app.locator('.tt-rail')
+  await expect(rail.getByRole('button', { name: 'Undo' })).toBeDisabled()
+  await makeToken(app, 'Golem')
+  await app.locator('.tt-canvas canvas').click({ position: { x: 5, y: 5 } })
+  const list = app.getByRole('list', { name: 'Tokens on this scene' })
+  await expect(list).toContainText('Golem')
+  await rail.getByRole('button', { name: 'Undo' }).click()
+  await expect(list.getByRole('button', { name: 'Golem' })).toHaveCount(0)
+  await rail.getByRole('button', { name: 'Redo' }).click()
+  await expect(list).toContainText('Golem')
+  await app.locator('.tt-canvas canvas').click({ position: { x: 5, y: 5 } })
+  await app.keyboard.press('Control+z')
+  await expect(list.getByRole('button', { name: 'Golem' })).toHaveCount(0)
+})
+
+test('a page dragged onto the map becomes its token, which can be kept as the page’s token', { tag: '@feature:table.drop-page' }, async ({ app, world }) => {
+  await openTable(app)
+  await makeScene(app, 'Lair')
+  const pageId = await app.evaluate(async (worldId) => {
+    const sheet = { v: 1, ruleset: '5e', name: 'Wyvern', size: 'Large', type: 'dragon', alignment: '', abilities: { str: 19, dex: 10, con: 16, int: 5, wis: 12, cha: 6 }, ac: { value: 13, note: '' }, hp: { max: 110, formula: '' }, speed: { walk: 20 }, saves: {}, skills: {}, senses: {}, vulnerabilities: '', resistances: '', immunities: '', conditionImmunities: '', languages: '', features: { traits: [], actions: [], bonus: [], reactions: [], legendary: [] } }
+    const page = await (await fetch(`/api/workspaces/${worldId}/pages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Wyvern', props: { type: 'monster', sheet } }) })).json()
+    return page.id as string
+  }, world.id)
+  const { x, y } = await mapMiddle(app)
+  const dt = await app.evaluateHandle((id) => { const d = new DataTransfer(); d.setData('page', id); return d }, pageId)
+  await app.locator('.tt-canvas').dispatchEvent('dragover', { dataTransfer: dt, clientX: x, clientY: y })
+  await app.locator('.tt-canvas').dispatchEvent('drop', { dataTransfer: dt, clientX: x, clientY: y })
+  const list = app.getByRole('list', { name: 'Tokens on this scene' })
+  await expect(list).toContainText('Wyvern')
+  await list.getByRole('button', { name: /Wyvern/ }).first().click()
+  await expect(app.getByLabel('Maximum hit points')).toHaveValue('110')
+  await app.getByRole('button', { name: 'Keep as the page\'s token' }).click()
+  await expect(app.getByRole('status').filter({ hasText: 'Kept as the default token' })).toBeVisible()
+  await app.locator('.tt-canvas canvas').click({ position: { x: 5, y: 5 } })
+  // a second drop is numbered after the first
+  await app.locator('.tt-canvas').dispatchEvent('drop', { dataTransfer: dt, clientX: x + 80, clientY: y })
+  await expect(list).toContainText('Wyvern 2')
+})
+
+test('the grid can start somewhere else than the corner of the map', { tag: '@feature:table.grid-align' }, async ({ app }) => {
+  await openTable(app)
+  await makeScene(app, 'Old map')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene' }).click()
+  const gx = app.getByLabel('Grid starts at x')
+  await gx.fill('17')
+  await gx.blur()
+  await app.waitForTimeout(400)
+  await app.reload()
+  await openTable(app)
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene' }).click()
+  await expect(app.getByLabel('Grid starts at x')).toHaveValue('17')
+  await expect(app.locator('.tt-rail').getByRole('button', { name: 'Line up the grid' })).toBeVisible()
+})
+
+test('a drawing clicked with the Select tool can be changed in the side panel', { tag: '@feature:table.edit-drawings' }, async ({ app }) => {
+  await openTable(app)
+  await makeScene(app, 'Sketch')
+  const { x, y } = await mapMiddle(app)
+  await app.getByRole('button', { name: 'Draw', exact: true }).click()
+  await app.getByRole('group', { name: 'Tool options' }).getByRole('button', { name: 'Box' }).click()
+  await dragOn(app, { x: x - 150, y: y - 120 }, { x: x - 40, y: y - 40 })
+  await app.getByRole('button', { name: 'Select' }).click()
+  await app.mouse.click(x - 150, y - 80)
+  const panel = app.getByRole('group', { name: 'Change the drawing' })
+  await expect(panel).toBeVisible()
+  await panel.getByLabel('Colour #66bb6a').click()
+  await expect(panel.getByLabel('Colour #66bb6a')).toHaveClass(/on/)
+  await panel.getByLabel('Filled').check()
+  await expect(panel.getByLabel('Filled')).toBeChecked()
+})
+
+test('players see how hurt a creature looks when its hit points are hidden', { tag: '@feature:table.health-words' }, async ({ app, as, world }) => {
+  await grantAccess(world.id, 'editor')
+  await app.reload()
+  await openTable(app)
+  await makeScene(app, 'Pit')
+  await makeToken(app, 'Ghoul')
+  await app.getByLabel('Maximum hit points').fill('30')
+  await app.getByLabel('Maximum hit points').press('Enter')
+  await expect(app.getByLabel('Maximum hit points')).toHaveValue('30')
+  await app.getByLabel('Hit points', { exact: true }).fill('10')
+  await app.getByLabel('Hit points', { exact: true }).press('Enter')
+  await expect(app.getByLabel('Hit points', { exact: true })).toHaveValue('10')
+  await app.getByLabel('Hide hit points from other players').check()
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Table', exact: true }).click()
+  await app.getByLabel(/Players see how hurt a creature looks/).check()
+  await expect(app.getByLabel(/Players see how hurt a creature looks/)).toBeChecked()
+
+  const { page: player } = await as('editor', world.id)
+  await player.goto('/')
+  await openTable(player)
+  await player.getByRole('list', { name: 'Tokens on this scene' }).getByRole('button', { name: 'Ghoul' }).click()
+  await expect(player.locator('.tt-health')).toContainText('bloodied')
+  await expect(player.getByLabel('Hit points', { exact: true })).toHaveCount(0)
+})
+
+test('an assistant GM runs the table but not its rules', { tag: '@feature:table.assistant-gm' }, async ({ app, as, world }) => {
+  await grantAccess(world.id, 'editor')
+  await app.reload()
+  await openTable(app)
+  await makeScene(app, 'Keep')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Table', exact: true }).click()
+  // the second e2e-editor box is the one under Assistant GMs
+  const box = app.getByLabel('e2e-editor').nth(1)
+  await box.click()
+  await expect(box).toBeChecked()
+
+  const { page: helper } = await as('editor', world.id)
+  await helper.goto('/')
+  await openTable(helper)
+  await expect(helper.locator('.tt-rail').getByRole('button', { name: 'Undo' })).toBeVisible()
+  await makeToken(helper, 'Guard')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Token' }).click()
+  await expect(app.getByRole('list', { name: 'Tokens on this scene' })).toContainText('Guard')
+  await helper.locator('.tt-tabs').getByRole('button', { name: 'Table', exact: true }).click()
+  await expect(helper.getByText('Assistant GMs')).toHaveCount(0)
+  await expect(helper.getByLabel(/Players move their own tokens/)).toHaveCount(0)
+})
+
+test('dice with rerolls and successes, a blind roll and taking a message back', { tag: '@feature:table.chat-extras' }, async ({ app, as, world }) => {
+  await grantAccess(world.id, 'editor')
+  await app.reload()
+  await openTable(app)
+  const { page: player } = await as('editor', world.id)
+  await player.goto('/')
+  await openTable(player)
+  for (const p of [app, player]) await p.locator('.tt-tabs').getByRole('button', { name: /Chat/ }).click()
+  const say = async (p: import('@playwright/test').Page, text: string) => { await p.getByLabel('Chat message').fill(text); await p.getByLabel('Chat message').press('Enter') }
+
+  await say(app, '/roll 8d10>=7 hunt')
+  await expect(player.getByRole('list', { name: 'Chat' })).toContainText('hunt')
+  await say(app, '/roll 2d6r1 axe')
+  await expect(player.getByRole('list', { name: 'Chat' })).toContainText('axe')
+
+  await say(player, '/br 1d20 sneak')
+  await expect(app.getByRole('list', { name: 'Chat' }).locator('li', { hasText: 'sneak' }).locator('.tt-total')).toBeVisible()
+  await expect(player.getByRole('list', { name: 'Chat' }).locator('li', { hasText: 'rolls blind' })).toBeVisible()
+  await expect(player.getByRole('list', { name: 'Chat' }).locator('li', { hasText: 'rolls blind' }).locator('.tt-total')).toHaveCount(0)
+
+  await say(player, 'oops wrong window')
+  const line = player.getByRole('list', { name: 'Chat' }).locator('li', { hasText: 'oops wrong window' })
+  await line.getByRole('button', { name: 'Take this message back' }).click()
+  await player.getByRole('dialog').getByRole('button', { name: 'Remove' }).click()
+  await expect(app.getByRole('list', { name: 'Chat' })).not.toContainText('oops wrong window')
+})

@@ -893,6 +893,37 @@ areas:
       - id: table.chat-more
         name: "Speaking as someone (/as), out of character talk (/ooc) and applying a damage roll to the selected tokens"
         files: [server/src/chat.ts, web/src/components/TableParts.tsx]
+      - id: table.token-menu
+        name: "A menu on tokens from a right-click or a long press: damage, heal, target, fight, turn, hide, lock, order, duplicate, delete"
+        files: [web/src/components/TokenMenu.tsx, web/src/tabletop/engine.ts, web/src/components/Tabletop.tsx]
+      - id: table.targets
+        name: "Targets: T or the token menu puts a ring in your colour round a token for everyone, with its distance"
+        files: [web/src/tabletop/engine.ts, web/src/tabletop/state.ts, web/src/lib/tablekeys.ts, server/src/table.ts]
+      - id: table.undo
+        name: "The GM takes back changes to walls, props, pins, lights and tokens with Undo or Ctrl+Z, and makes them again with Redo"
+        files: [server/src/table.ts, web/src/components/Tabletop.tsx, web/src/tabletop/state.ts]
+      - id: table.drop-page
+        name: "A page dragged onto the map becomes its token, and a token can be kept as the page's default token"
+        files: [web/src/components/Tabletop.tsx, server/src/table.ts]
+      - id: table.grid-align
+        name: "The grid can start anywhere on the map, and the Align tool lines it up with a grid drawn in the picture"
+        files: [web/src/tabletop/grid.ts, web/src/components/Tabletop.tsx, server/src/table.ts]
+      - id: table.edit-drawings
+        name: "Drawings and pins clicked with the Select tool are changed in the side panel"
+        files: [web/src/components/TableEdits.tsx, server/src/table.ts]
+      - id: table.health-words
+        name: "Players see how hurt a creature looks, in words and as a bar, when its hit points are hidden"
+        files: [server/src/tabletop.ts, web/src/components/TableParts.tsx, web/src/tabletop/engine.ts]
+      - id: table.assistant-gm
+        name: "Assistant GMs run scenes, tokens and combat but not the table's rules or its people"
+        files: [server/src/tabletop.ts, server/src/table.ts, web/src/components/Tabletop.tsx]
+      - id: table.chat-extras
+        name: "Rerolls, successes and arithmetic in dice, blind rolls, /w gm and taking a message back"
+        files: [server/src/dice.ts, server/src/chat.ts, web/src/components/TableParts.tsx]
+      - id: table.large-map
+        name: "Map pictures larger than the graphics card can hold are drawn in pieces"
+        status: planned
+        note: Needs a graphics card with a small texture limit; the cutting is tested by scripts/test-picture.ts and was checked by hand with a 9000 by 3000 picture.
       - id: sheet.import
         name: "Import a character from Foundry, D&D Beyond or Roll20, and export one as a file"
         files: [web/src/lib/importers.ts, web/src/components/PageView.tsx]
