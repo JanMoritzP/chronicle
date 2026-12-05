@@ -1024,6 +1024,30 @@ for (const p of pinsOf(gm)) gm.send({ t: 'pin.delete', id: p.id })
 await sleep(300)
 check('pins can be taken away', pinsOf(gm).length === 0 && pinsOf(pa).length === 0)
 
+// a page dropped on the map, and the default token a page keeps
+gm.send({ t: 'token.fromPage', sceneId: crypt, pageId: pg.id, x: 700, y: 700 })
+const drop1 = (await gm.until((m) => m.t === 'token' && m.token.pageId === pg.id && m.token.x === 700)).token
+check('a page dropped on the map becomes a token from its sheet', drop1.name === 'Quick goblin' && drop1.data.hp?.max === 7 && drop1.size === 1, JSON.stringify(drop1))
+pa.send({ t: 'token.fromPage', sceneId: crypt, pageId: pg.id, x: 0, y: 0, op: 'pfp' })
+check('a player cannot', !!(await pa.until((m) => m.t === 'nack' && m.op === 'pfp')))
+gm.send({ t: 'token.update', id: drop1.id, patch: { color: '#123456', size: 2, data: { ...drop1.data, light: { bright: 10, dim: 20 }, hp: { value: 2, max: 7 }, conditions: ['prone'] } } })
+await gm.until((m) => m.t === 'token' && m.token.id === drop1.id && m.token.size === 2)
+gm.send({ t: 'token.default', id: drop1.id })
+check('the GM keeps a token as the page\'s default', !!(await gm.until((m) => m.t === 'token.defaulted' && m.pageId === pg.id && m.saved)))
+gm.send({ t: 'token.fromPage', sceneId: crypt, pageId: pg.id, x: 770, y: 700 })
+const drop2 = (await gm.until((m) => m.t === 'token' && m.token.pageId === pg.id && m.token.x === 770)).token
+check('the next token of the page starts out like it, numbered', drop2.name === 'Quick goblin 2' && drop2.color === '#123456' && drop2.size === 2 && drop2.data.light?.bright === 10, JSON.stringify(drop2))
+check('but with full hit points and no conditions', drop2.data.hp?.value === 7 && !drop2.data.conditions)
+gm.send({ t: 'token.default', id: drop1.id, clear: true })
+await gm.until((m) => m.t === 'token.defaulted' && m.pageId === pg.id && !m.saved)
+gm.send({ t: 'token.fromPage', sceneId: crypt, pageId: pg.id, x: 840, y: 700, hidden: true })
+const drop3 = (await gm.until((m) => m.t === 'token' && m.token.pageId === pg.id && m.token.x === 840)).token
+check('a forgotten default leaves the sheet to say again', drop3.size === 1 && drop3.color !== '#123456' && drop3.hidden && !drop3.data.light)
+gm.send({ t: 'token.default', id: aria.id, op: 'tdn' })
+check('a token without a page has no default to keep', !!(await gm.until((m) => m.t === 'nack' && m.op === 'tdn')))
+gm.send({ t: 'token.delete', ids: [drop1.id, drop2.id, drop3.id] })
+await sleep(150)
+
 // waiting, effects that end with a turn, reminders, legendary actions, the lair and the summary
 gm.send({ t: 'token.add', sceneId: crypt, token: { name: 'Fast', x: 70, y: 280 } })
 gm.send({ t: 'token.add', sceneId: crypt, token: { name: 'Slow', x: 140, y: 280, data: { group: 'Ogres' }, hidden: true } })

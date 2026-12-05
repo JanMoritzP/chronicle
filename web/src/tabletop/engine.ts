@@ -49,6 +49,8 @@ export interface Hooks {
   onPinMove(id: string, x: number, y: number): void
   /** the GM dragged a box over cells of the map's own grid, to line the scene's grid up with it */
   onAlign(r: { x: number; y: number; w: number; h: number }): void
+  /** a token was right-clicked (or held down on a touch screen): open its menu at this point of the page */
+  onTokenMenu(id: string, at: Pt): void
   colorOf(userId: string): number
 }
 export type Tool = 'select' | 'ruler' | 'wall' | 'erase' | 'draw' | 'reveal' | 'conceal' | 'pin' | 'light' | 'align'
@@ -188,7 +190,7 @@ export class TableEngine {
   setGmLight(on: boolean) { this.gmLight = on; if (this.ready) this.fog.configure(this.scene, this.fogMode) }
   private shared = false
   private isViewer(t: Token) { const p = this.preview; return t.data?.sharedSight === true || (p ? p.tokens.includes(t.id) || t.owners.some((o) => p.users.includes(o)) : this.shared ? t.owners.length > 0 : t.owners.includes(this.me.id)) }
-  private drag: null | { kind: 'pan' | 'tokens' | 'ruler' | 'marquee' | 'draw' | 'tile' | 'wallend' | 'wallrect' | 'revealrect' | 'alignrect' | 'drawmove' | 'pinmove'; /** the drawing being moved */ drawing?: Drawing; /** the pin being moved */ pin?: Pin; start: Pt; screen: Pt; origins?: Map<string, Pt>; lead?: string; /** how far dragged tokens are from where they started, and how far they were when last sent */ off?: Pt; sentOff?: Pt; moved: boolean; sent: number; /** wall ends that move together, and where they went */ ends?: { id: string; end: 1 | 2 }[]; to?: Pt } = null
+  private drag: null | { kind: 'pan' | 'tokens' | 'ruler' | 'marquee' | 'draw' | 'tile' | 'wallend' | 'wallrect' | 'revealrect' | 'alignrect' | 'drawmove' | 'pinmove'; /** the drawing being moved */ drawing?: Drawing; /** the pin being moved */ pin?: Pin; start: Pt; screen: Pt; origins?: Map<string, Pt>; lead?: string; /** how far dragged tokens are from where they started, and how far they were when last sent */ off?: Pt; sentOff?: Pt; moved: boolean; sent: number; /** wall ends that move together, and where they went */ ends?: { id: string; end: 1 | 2 }[]; to?: Pt; /** the mouse button that began it */ button?: number } = null
   private pointers = new Map<number, Pt>()
   private pinch: null | { dist: number; scale: number } = null
   private longPress: number | undefined
@@ -1208,6 +1210,12 @@ export class TableEngine {
     this.world.position.set(at.x - before.x * k, at.y - before.y * k)
   }
 
+  /** The point of the scene under a point of the page (for things dropped on the map). */
+  worldAtClient(x: number, y: number): Pt {
+    const r = this.app.canvas.getBoundingClientRect()
+    return this.toWorld({ x: x - r.left, y: y - r.top })
+  }
+
   private toWorld(screen: Pt): Pt {
     const k = this.world.scale.x
     return { x: (screen.x - this.world.x) / k, y: (screen.y - this.world.y) / k }
@@ -1342,6 +1350,11 @@ export class TableEngine {
       this.drag = { kind: 'ruler', start: from, screen, moved: false, sent: 0 }
       return
     }
+    if (tok && e.pointerType === 'touch') {
+      // holding a finger still on a token opens its menu
+      const at = { x: e.clientX, y: e.clientY }
+      this.longPress = window.setTimeout(() => { if (!this.drag?.moved) { this.drag = null; this.hooks.onTokenMenu(tok.id, at) } }, 600)
+    }
     if (tok) {
       const next = new Set(this.selected)
       if (e.shiftKey) { if (next.has(tok.id)) next.delete(tok.id); else next.add(tok.id) } else if (!next.has(tok.id)) { next.clear(); next.add(tok.id) }
@@ -1369,7 +1382,7 @@ export class TableEngine {
     }
     if (!pan && this.selected.size) { this.hooks.onSelect([]); this.setSelected([]) }
     if (!pan && this.picked) { this.hooks.onDrawSelect(null); this.hooks.onPinSelect(null) }
-    this.drag = { kind: 'pan', start: world, screen, moved: false, sent: 0 }
+    this.drag = { kind: 'pan', start: world, screen, moved: false, sent: 0, button: e.button }
     // holding still on empty ground pings, for touch screens
     if (e.pointerType === 'touch') this.longPress = window.setTimeout(() => { if (this.drag && !this.drag.moved) { this.drag = null; this.hooks.onPing(world) } }, 600)
   }
@@ -1531,6 +1544,11 @@ export class TableEngine {
     if (this.pointers.size < 2) this.pinch = null
     const d = this.drag
     if (!d) return
+    if (d.kind === 'pan' && d.button === 2 && !d.moved) {
+      // a right-click that did not move the view opens the menu of the token under it
+      const tok = this.hit(this.toWorld(this.local(e)))
+      if (tok) this.hooks.onTokenMenu(tok.id, { x: e.clientX, y: e.clientY })
+    }
     if (d.kind === 'tokens' && d.moved) {
       this.undo.push([...d.origins!].map(([id, o]) => ({ id, x: o.x, y: o.y })))
       if (this.undo.length > 30) this.undo.shift()

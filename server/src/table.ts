@@ -111,26 +111,50 @@ const CREATURE_SIZE: Record<string, number> = { tiny: 0.5, small: 1, medium: 1, 
 function creaturePage(pageId: string, ws: string) {
   const page = db.prepare('SELECT title, props FROM pages WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL').get(pageId, ws) as { title: string; props: string } | undefined
   if (!page) return null
-  const props = parse<{ sheet?: { kind?: string; ruleset?: string; size?: string; hp?: { max?: number }; ac?: { value?: number }; speed?: { walk?: number }; classes?: { name: string; level: number }[]; inventory?: { name: string; equipped?: boolean; acBonus?: number }[] }; portrait?: string }>(page.props, {})
+  const props = parse<{ sheet?: { kind?: string; ruleset?: string; size?: string; hp?: { max?: number }; ac?: { value?: number }; speed?: { walk?: number }; classes?: { name: string; level: number }[]; inventory?: { name: string; equipped?: boolean; acBonus?: number }[] }; portrait?: string; data?: { token?: string }; tokenDefault?: DefaultToken }>(page.props, {})
   const sheet = props.sheet
-  const image = typeof props.portrait === 'string' && /^\/api\/uploads\/[A-Za-z0-9-]+$/.test(props.portrait) ? props.portrait : ''
-  const data: Record<string, unknown> = { hpPrivate: true, group: page.title }
+  // the page's default token, kept from a token the GM set up, comes before what the sheet says
+  const def = props.tokenDefault && typeof props.tokenDefault === 'object' ? props.tokenDefault : null
+  const upload = (u: unknown) => (typeof u === 'string' && /^\/api\/uploads\/[A-Za-z0-9-]+$/.test(u) ? u : '')
+  const image = upload(def?.image) || upload(props.data?.token) || upload(props.portrait)
+  const data: Record<string, unknown> = { hpPrivate: true, group: page.title, ...(def?.data && typeof def.data === 'object' ? def.data : {}) }
   if (sheet?.hp?.max) data.hp = { value: sheet.hp.max, max: sheet.hp.max }
   // a character's equipped items add to its armor class (a +1 shield), as on the sheet
   if (sheet?.ac?.value != null) data.ac = sheet.ac.value + (sheet.kind === 'character' ? (sheet.inventory ?? []).filter((i) => i.equipped).reduce((n, i) => n + (Number(i.acBonus) || 0), 0) : 0)
   // with what the class adds (a monk's Unarmored Movement)
   if (sheet?.speed?.walk) data.speed = walkSpeedOf(sheet)
-  return { id: pageId, title: page.title, size: CREATURE_SIZE[String(sheet?.size ?? '').toLowerCase()] ?? 1, image, data }
+  const size = typeof def?.size === 'number' && def.size >= 0.25 && def.size <= 20 ? def.size : CREATURE_SIZE[String(sheet?.size ?? '').toLowerCase()] ?? 1
+  const color = typeof def?.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(def.color) ? def.color : ''
+  return { id: pageId, title: page.title, size, image, data, color, rotation: typeof def?.rotation === 'number' ? def.rotation % 360 : 0, character: sheet?.kind === 'character' }
+}
+
+/** What a page keeps as its default token: how a token of it looks, not what happened to one (hit points, conditions, where it stands). */
+type DefaultToken = { image?: string; size?: number; color?: string; rotation?: number; data?: Record<string, unknown> }
+const DEFAULT_TOKEN_KEYS = ['light', 'vision', 'sharedSight', 'tint', 'border', 'bars', 'shape', 'nameplate', 'flip', 'aura', 'variants', 'actions', 'hpPrivate']
+export function defaultTokenOf(t: { image: string; size: number; color: string; rotation: number; data: Record<string, unknown> }): DefaultToken {
+  const data: Record<string, unknown> = {}
+  for (const k of DEFAULT_TOKEN_KEYS) if (t.data[k] !== undefined) data[k] = t.data[k]
+  return { ...(t.image ? { image: t.image } : {}), size: t.size, ...(t.color ? { color: t.color } : {}), ...(t.rotation ? { rotation: t.rotation } : {}), data }
+}
+/** "Goblin" when no token on the scene has that name yet, else the next number after the highest in use ("Goblin 3"). */
+function freeName(sceneId: string, title: string) {
+  const names = (db.prepare('SELECT name FROM tokens WHERE scene_id = ?').all(sceneId) as { name: string }[]).map((r) => r.name)
+  let top = 0, any = false
+  for (const n of names) {
+    if (n === title) { any = true; top = Math.max(top, 1); continue }
+    if (n.startsWith(title + ' ') && /^\d+$/.test(n.slice(title.length + 1))) { any = true; top = Math.max(top, Number(n.slice(title.length + 1))) }
+  }
+  return any ? `${title} ${top + 1}` : title
 }
 
 /** Makes a token of a creature's page and tells everyone; returns its id. */
-function creatureToken(ws: string, sceneId: string, page: NonNullable<ReturnType<typeof creaturePage>>, name: string, x: number, y: number, size: number, hidden: boolean, color: string, extra: Record<string, unknown>): string {
+function creatureToken(ws: string, sceneId: string, page: NonNullable<ReturnType<typeof creaturePage>>, name: string, x: number, y: number, size: number, hidden: boolean, color: string, extra: Record<string, unknown>, owners: string[] = []): string {
   const id = uid(), t = now()
   const z = ((db.prepare('SELECT MAX(z) AS z FROM tokens WHERE scene_id = ?').get(sceneId) as { z: number | null }).z ?? 0) + 1
   db.prepare(
     `INSERT INTO tokens(id,scene_id,workspace_id,name,x,y,size,rotation,image,color,page_id,hidden,locked,owners,z,data,created_at,updated_at)
      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-  ).run(id, sceneId, W(ws), name, x, y, size, 0, page.image, color, page.id, hidden ? 1 : 0, 0, '[]', z, JSON.stringify({ ...page.data, ...extra }), t, t)
+  ).run(id, sceneId, W(ws), name, x, y, size, page.rotation, page.image, page.color || color, page.id, hidden ? 1 : 0, 0, JSON.stringify(owners), z, JSON.stringify({ ...page.data, ...extra }), t, t)
   emitToken(ws, null, tokenRow(id, ws)!)
   return id
 }
@@ -1563,6 +1587,31 @@ async function handle(c: Conn, m: ClientMessage) {
         await handle(c, { t: 'combat.roll' })
       }
       return
+    }
+    case 'token.fromPage': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      if (!sceneRow(m.sceneId, ws)) return nack(c, m, 'no such scene')
+      const page = creaturePage(m.pageId, W(ws))
+      if (!page) return nack(c, m, 'no such page')
+      // a character's token is moved by the people who play it, and is not hidden from them
+      const owners = withPlayers([], m.pageId)
+      const count = (db.prepare('SELECT COUNT(DISTINCT page_id) AS n FROM tokens WHERE scene_id = ? AND page_id IS NOT NULL').get(m.sceneId) as { n: number }).n
+      creatureToken(ws, m.sceneId, page, page.character ? page.title : freeName(m.sceneId, page.title), m.x, m.y, page.size, m.hidden && !page.character, TOKEN_COLORS[count % TOKEN_COLORS.length], {}, owners)
+      return ownersChanged(ws, [], owners)
+    }
+    case 'token.default': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      const tok = tokenRow(m.id, ws)
+      if (!tok) return nack(c, m, 'no such token')
+      if (!tok.pageId) return nack(c, m, 'This token is not linked to a page.')
+      const row = db.prepare('SELECT props FROM pages WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL').get(tok.pageId, W(ws)) as { props: string } | undefined
+      if (!row) return nack(c, m, 'no such page')
+      const props = parse<Record<string, unknown>>(row.props, {})
+      if (m.clear) delete props.tokenDefault
+      else props.tokenDefault = defaultTokenOf(tok)
+      db.prepare('UPDATE pages SET props = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(props), now(), tok.pageId)
+      publishWorld(W(ws), { k: 'refresh', area: 'pages', pageId: tok.pageId })
+      return send(c, { t: 'token.defaulted', pageId: tok.pageId, saved: !m.clear })
     }
     case 'foes.place': {
       if (!gm) return nack(c, m, 'only the GM can do that')

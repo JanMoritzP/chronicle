@@ -207,6 +207,10 @@ export const clientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('scene.send'), id, to: z.array(id).max(50) }),
   z.object({ t: z.literal('scene.activate'), id }),
   z.object({ t: z.literal('token.add'), sceneId: id, token: tokenPatch }),
+  /** the GM puts a token of a page on the map (dropped there from the sidebar): from the page's default token if it has one, else from its sheet */
+  z.object({ t: z.literal('token.fromPage'), sceneId: id, pageId: id, x: coord, y: coord, hidden: z.boolean().default(false) }),
+  /** the GM keeps how this token looks (picture, size, colour, light, vision, bars...) as the default token of its page; clear forgets it */
+  z.object({ t: z.literal('token.default'), id, clear: z.boolean().default(false) }),
   z.object({ t: z.literal('token.update'), id, patch: tokenPatch }),
   /** light a torch or put it out: the token gives off this light (null for none). The GM or the token's owner. */
   z.object({ t: z.literal('token.light'), id, light: z.object({ bright: z.number().int().min(0).max(300), dim: z.number().int().min(0).max(300), angle: z.number().int().min(1).max(360).optional() }).strict().nullable(), item: z.string().max(60).optional() }),

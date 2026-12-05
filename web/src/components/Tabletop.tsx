@@ -43,6 +43,7 @@ import { blockedPath } from '../tabletop/movement'
 import { HpBar } from './HpBar'
 import { nextName } from '../lib/tokenNames'
 import { DrawingPanel, PinPanel, drawingTitle } from './TableEdits'
+import { TokenMenu } from './TokenMenu'
 import { alignedGrid } from '../tabletop/grid'
 import { chime, titleNotice, turnIsMine } from '../lib/turnNotice'
 import { addHours, useWorldClock } from './WorldClock'
@@ -98,6 +99,7 @@ export function TableView() {
     })
   }, [])
   const [pinAt, setPinAt] = useState<{ x: number; y: number } | null>(null)
+  const [tokenMenu, setTokenMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const engine = useRef<TableEngine | null>(null)
   const scene = scenes.find((s) => s.id === sceneId) ?? null
   const gm = role === 'gm'
@@ -169,6 +171,11 @@ export function TableView() {
       onPinSelect: (id) => { useTable.setState(id ? { selectedPin: id, selectedDrawing: null, selected: [], selectedTile: null } : { selectedPin: null }); if (id) setPanel('token') },
       onPinMove: (id, x, y) => { sendTable({ t: 'pin.update', id, patch: { x, y } }) },
       onAlign: (r) => { void alignGrid(r) },
+      onTokenMenu: (id, at) => {
+        // the menu acts on the selection when the token is part of it, otherwise on this token alone
+        if (!useTable.getState().selected.includes(id)) useTable.setState({ selected: [id], selectedTile: null, selectedDrawing: null, selectedPin: null })
+        setTokenMenu({ id, x: at.x, y: at.y })
+      },
       onExplored: (png) => { const id = useTable.getState().sceneId; if (id) sendTable({ t: 'fog.save', sceneId: id, mask: png }) },
       colorOf: colorNum,
     })
@@ -338,6 +345,30 @@ export function TableView() {
     sendTable({ t: 'token.add', sceneId: scene.id, token: { name: name.trim(), x: p.x, y: p.y, color: PALETTE[n % PALETTE.length] } })
   }
 
+  // pages dragged from the sidebar become tokens where they are dropped (the GM's); pictures from the computer become tokens, or props with Shift held
+  const dropTypes = (e: React.DragEvent) => [...e.dataTransfer.types]
+  const canDrop = (e: React.DragEvent) => !!scene && ((gm && dropTypes(e).includes('page')) || (canAdd && dropTypes(e).includes('Files')))
+  const dropOnMap = async (e: React.DragEvent) => {
+    if (!scene || !canDrop(e)) return
+    e.preventDefault()
+    const at = engine.current?.worldAtClient(e.clientX, e.clientY)
+    if (!at) return
+    const p = snap(at, 1, scene)
+    const pageId = e.dataTransfer.getData('page')
+    if (pageId && gm) { sendTable({ t: 'token.fromPage', sceneId: scene.id, pageId, x: p.x, y: p.y, hidden: e.altKey }); return }
+    const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/')).slice(0, 12)
+    const asProp = e.shiftKey && gm
+    let i = 0
+    for (const f of files) {
+      const url = wsId ? await uploadImage(wsId, f) : null
+      if (!url) continue
+      const x = p.x + i * scene.gridSize, y = p.y
+      i++
+      if (asProp) sendTable({ t: 'tile.add', sceneId: scene.id, image: url, x, y })
+      else sendTable({ t: 'token.add', sceneId: scene.id, token: { name: f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').slice(0, 60), image: url, x, y } })
+    }
+  }
+
   if (!wsId) return <div className="view muted">Create a world first.</div>
 
   const tabs: { id: typeof panel; label: string; icon: React.ReactNode; badge?: string; show: boolean }[] = [
@@ -406,7 +437,7 @@ export function TableView() {
       </div>
       {error && <div className="tt-error" role="alert" onClick={() => useTable.setState({ error: '' })}>{error}</div>}
       <div className="tt-main">
-        <div className="tt-canvas" ref={host}>
+        <div className="tt-canvas" ref={host} onDragOver={(e) => { if (canDrop(e)) { e.preventDefault(); e.dataTransfer.dropEffect = dropTypes(e).includes('page') ? 'move' : 'copy' } }} onDrop={(e) => void dropOnMap(e)}>
           {!scene && <div className="tt-empty">{gm ? <><b>No scene yet</b><span className="muted">A scene is a battle map: a picture, a grid, walls and light.</span><button className="btn primary" onClick={addScene}><Plus size={14} /> Make the first scene</button></> : <span className="muted">The GM has not opened a scene yet.</span>}</div>}
           {scene && (
             <div className="tt-rail" role="toolbar" aria-label="Tools" aria-orientation="vertical">
@@ -519,6 +550,7 @@ export function TableView() {
       </div>
       <HandoutViewer />
       <TurnNotice />
+      {tokenMenu && <TokenMenu id={tokenMenu.id} x={tokenMenu.x} y={tokenMenu.y} onClose={() => setTokenMenu(null)} onEdit={() => { setPanel('token'); setPanelOpen(true) }} />}
       <ReadyBanner />
       <ThreatBanner />
       {pinAt && <PinDialog at={pinAt} onClose={() => setPinAt(null)} />}
@@ -631,7 +663,7 @@ function TokenPanel({ token, count }: { token: Token | null; count: number }) {
     return (
       <>
         {gm && count > 1 && <button className="btn sm" title="Roll each one's hit points from the dice on its sheet" onClick={() => sendTable({ t: 'token.rollhp', ids: useTable.getState().selected })}>Roll hit points for each</button>}
-        <p className="muted tt-hint">{count > 1 ? `${count} tokens selected. R turns them, arrows move them${gm ? ', Delete removes them' : ''}.` : 'Click a token to select it. Alt-click the map to ping. Drag empty ground to move the view, scroll to zoom.'}</p>
+        <p className="muted tt-hint">{count > 1 ? `${count} tokens selected. R turns them, arrows move them${gm ? ', Delete removes them' : ''}.` : `Click a token to select it, right-click it for its menu. Alt-click the map to ping. Drag empty ground to move the view, scroll to zoom.${gm ? ' Drag a page from the sidebar onto the map to make a token of it, or a picture from your computer (with Shift: a prop).' : ''}`}</p>
         {creatures.length > 0 && (
           <ul className="tt-tokens" aria-label="Tokens on this scene">
             {creatures.map((t) => <li key={t.id}><button className="btn ghost sm" onClick={() => useTable.setState({ selected: [t.id] })}><span className="tt-dot" style={{ background: t.color || '#6b7280' }} />{t.name || 'Unnamed'}{t.hidden ? ' (hidden)' : ''}</button></li>)}
@@ -665,6 +697,7 @@ function TokenPanel({ token, count }: { token: Token | null; count: number }) {
         <>
           <Fold id="token-control" title="Character and control">
             <LinkPage token={token} />
+            {token.pageId && <DefaultTokenButtons token={token} />}
             <div className="tt-owners">
               <b>Who moves it</b>
               {members.map((m) => (
@@ -698,6 +731,19 @@ function TokenPanel({ token, count }: { token: Token | null; count: number }) {
           </Fold>
         </>
       )}
+    </div>
+  )
+}
+
+/** Keeps how this token looks as its page's default: the next token of the page (dropped on the map, or from an encounter) starts out like it. */
+function DefaultTokenButtons({ token }: { token: Token }) {
+  const [done, setDone] = useState('')
+  useEffect(() => setDone(''), [token.id])
+  return (
+    <div className="tt-row">
+      <button className="btn sm" title="Its picture, size, colour, light, vision, bars and border become what new tokens of this page start with" onClick={() => { sendTable({ t: 'token.default', id: token.id }); setDone('Kept as the default token of the page.') }}>Keep as the page's token</button>
+      <button className="btn ghost sm" title="New tokens of this page start from the sheet again" onClick={() => { sendTable({ t: 'token.default', id: token.id, clear: true }); setDone('New tokens start from the sheet again.') }}>Forget it</button>
+      {done && <small className="muted" role="status">{done}</small>}
     </div>
   )
 }
