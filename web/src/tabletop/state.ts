@@ -48,8 +48,8 @@ export interface Pin { id: string; x: number; y: number; label: string; pageId: 
 export interface Combatant { id: string; tokenId: string | null; name: string; init: number | null; hidden: boolean; done: boolean; reaction?: boolean; actions?: number; moved?: number; legendary?: number; note?: string; tie?: number; legendaryMax?: number }
 export interface Combat { active: boolean; round: number; turn: string | null; list: Combatant[] }
 export const NO_COMBAT: Combat = { active: false, round: 0, turn: null, list: [] }
-export interface Die { v: number; dropped?: boolean; extra?: boolean }
-export type RollTerm = { kind: 'num'; sign: 1 | -1; value: number } | { kind: 'dice'; sign: 1 | -1; count: number; sides: number; dice: Die[]; subtotal: number; text: string }
+export interface Die { v: number; dropped?: boolean; extra?: boolean; rerolled?: boolean; hit?: boolean; miss?: boolean }
+export type RollTerm = { kind: 'num'; sign: 1 | -1; value: number } | { kind: 'dice'; sign: 1 | -1; count: number; sides: number; dice: Die[]; subtotal: number; text: string; successes?: boolean } | { kind: 'op'; text: string }
 export interface RollJson { expr: string; label: string; total: number; terms: RollTerm[]; crit: 'hit' | 'miss' | null; dc?: number; degree?: 'critical success' | 'success' | 'failure' | 'critical failure' }
 export type InlinePart = { t: 'text'; text: string } | { t: 'roll'; roll: RollJson }
 export type ChatPart = InlinePart | { t: 'card'; title: string; rows: { label: string; parts: InlinePart[] }[] }

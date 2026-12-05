@@ -62,5 +62,50 @@ check('real dice show every face', seen.size === 6)
   check('with advantage both dice keep the minimum', a.total === 15 && a.expr.endsWith('adv'), describe(a))
 }
 
+
+// rerolls, success counting, compounding, arithmetic
+{
+  let x = parseRoll('2d6r1', fixed(1, 1, 4, 5))!
+  check('r1 rerolls ones until they are not', x.total === 9 && x.terms[0].kind === 'dice' && x.terms[0].dice.filter((d) => d.rerolled).length === 2, describe(x))
+  x = parseRoll('1d20ro<3', fixed(2, 1))!
+  check('ro<3 rerolls once and keeps the second', x.total === 1, describe(x))
+  x = parseRoll('2d6r<3', fixed(2, 6, 4))!
+  check('r<3 rerolls everything under 3', x.total === 10, describe(x))
+  x = parseRoll('1d6r<=6', fixed(3))!
+  check('a reroll every face meets is ignored, not endless', x.total === 3)
+  x = parseRoll('1d6!!', fixed(6, 6, 2))!
+  check('compounding explosions add into one die', x.total === 14 && x.terms[0].kind === 'dice' && x.terms[0].dice.length === 1, describe(x))
+  x = parseRoll('5d10>=7 strength', fixed(7, 3, 10, 1, 8))!
+  check('>=7 counts successes', x.total === 3 && x.label === 'strength' && x.crit === null, describe(x))
+  x = parseRoll('5d10>=7f1', fixed(7, 3, 10, 1, 8))!
+  check('f1 takes a failure off', x.total === 2, describe(x))
+  x = parseRoll('4d6>4', fixed(5, 4, 6, 1))!
+  check('>4 is strictly more', x.total === 2)
+  x = parseRoll('1d8max6', fixed(8))!
+  check('a maximum lowers a high die', x.total === 6)
+  x = parseRoll('2d6*2 fire', fixed(3, 4))!
+  check('multiplication, label after', x.total === 14 && x.label === 'fire' && x.expr === '2d6*2', describe(x))
+  x = parseRoll('(1d6+2)*3', fixed(4))!
+  check('brackets come first', x.total === 18, describe(x))
+  x = parseRoll('9/2', fixed(1))!
+  check('a total that is not whole is rounded down', x.total === 4)
+  x = parseRoll('ceil(9/2)', fixed(1))!
+  check('ceil rounds up', x.total === 5)
+  x = parseRoll('round(7/2)+1', fixed(1))!
+  check('round rounds to the nearest', x.total === 5)
+  x = parseRoll('1d20+(stealth)', fixed(11))!
+  check('a bracket that is not a roll starts the label', x.total === 11 && x.label === '+(stealth)')
+  x = parseRoll('1d20 - two', fixed(11))!
+  check('a minus before words starts the label', x.total === 11 && x.label === '- two')
+  x = parseRoll('2d6+3*2', fixed(2, 2))!
+  check('times before plus', x.total === 10)
+  x = parseRoll('-1d4+5', fixed(3))!
+  check('a minus at the start', x.total === 2)
+  check('brackets too deep are refused', parseRoll('((((((((((1))))))))))') === null)
+  x = parseRoll('(1d20+3)*1 adv', fixed(4, 17))!
+  check('advantage works inside brackets too', x.total === 20, describe(x))
+  check('describe shows the operators', describe(parseRoll('(1d4+1)*2', fixed(3))!) === '(1d4+1)*2 = ( [3] + 1 ) × 2 = 8', describe(parseRoll('(1d4+1)*2', fixed(3))!))
+}
+
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

@@ -1226,6 +1226,8 @@ input[type=color] { width: 34px; height: 24px; padding: 0; border: 1px solid var
 .tt-dice .dropped { text-decoration: line-through; opacity: .5; }
 .tt-dice .nat { color: #4caf50; font-weight: 700; }
 .tt-dice .one { color: var(--danger); font-weight: 700; }
+.tt-dice .hit { color: var(--accent); font-weight: 700; text-decoration: underline; }
+.tt-dice .tt-op { margin: 0 2px; }
 .tt-dicebar { display: flex; gap: 4px; flex-wrap: wrap; }
 .tt-compose { display: flex; gap: 6px; }
 .tt-compose .input { flex: 1; min-width: 0; }

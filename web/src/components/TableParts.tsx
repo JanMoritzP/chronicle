@@ -307,9 +307,15 @@ function RollView({ r }: { r: RollJson }) {
       <span className="tt-rollbody">
         <span className="muted tt-expr">{r.expr}</span>
         <span className="tt-dice">
-          {r.terms.map((t, i) => t.kind === 'num'
-            ? <span key={i}>{t.sign < 0 ? '-' : '+'}{t.value}</span>
-            : <span key={i}>{t.sign < 0 ? '-' : ''}[{t.dice.map((d, j) => <span key={j} className={`${d.dropped ? 'dropped' : ''}${d.extra ? ' extra' : ''}${t.sides === 20 && d.v === 20 ? ' nat' : ''}${t.sides === 20 && d.v === 1 ? ' one' : ''}`}>{d.v}{j < t.dice.length - 1 ? ', ' : ''}</span>)}]</span>)}
+          {r.terms.map((t, i) => {
+            if (t.kind === 'op') return <span key={i} className="tt-op">{t.text}</span>
+            // a sign is shown only where a sum needs one: not after an operator or an opening bracket
+            const prev = r.terms[i - 1]
+            const plus = i > 0 && !(prev?.kind === 'op' && prev.text !== ')')
+            return t.kind === 'num'
+              ? <span key={i}>{t.sign < 0 ? '-' : plus ? '+' : ''}{t.value}</span>
+              : <span key={i}>{t.sign < 0 ? '-' : ''}[{t.dice.map((d, j) => <span key={j} className={`${d.dropped ? 'dropped' : ''}${d.extra ? ' extra' : ''}${d.hit ? ' hit' : ''}${d.miss ? ' one' : ''}${!t.successes && t.sides === 20 && d.v === 20 ? ' nat' : ''}${!t.successes && t.sides === 20 && d.v === 1 ? ' one' : ''}`}>{d.v}{j < t.dice.length - 1 ? ', ' : ''}</span>)}]{t.successes ? <small className="muted"> {t.subtotal} {Math.abs(t.subtotal) === 1 ? 'success' : 'successes'}</small> : null}</span>
+          })}
         </span>
         <b className="tt-total" aria-label={`Total ${r.total}`}>{r.total}</b>
         {r.degree && <span className={`tt-degree ${r.degree.replace(' ', '-')}`}>{r.degree} vs DC {r.dc}</span>}
