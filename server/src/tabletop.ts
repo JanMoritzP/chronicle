@@ -340,6 +340,11 @@ export const clientMessage = z.discriminatedUnion('t', [
   /** the GM brings everyone on the scene to look at this part of it */
   z.object({ t: z.literal('camera.pull'), x: coord, y: coord, w: z.number().min(1).max(100000), h: z.number().min(1).max(100000) }),
   z.object({ t: z.literal('ruler'), points: z.array(point).max(50).nullable() }),
+  /** the tokens one has targeted on one's scene (all of them: an empty list clears them) */
+  z.object({ t: z.literal('target'), ids: z.array(id).max(20) }),
+  /** the GM takes back their last change to walls, props, pins or tokens (moves are taken back in the browser), or makes it again */
+  z.object({ t: z.literal('undo') }),
+  z.object({ t: z.literal('redo') }),
 ]).and(z.object({ op: id.optional() }))
 export type ClientMessage = z.infer<typeof clientMessage>
 

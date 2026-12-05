@@ -115,6 +115,9 @@ export class TableEngine {
   private pings: { g: Graphics; born: number }[] = []
   private others = new Container()
   private ruleG = new Graphics()
+  /** the tokens each person has targeted, drawn as rings in their colour; one's own show how far away they are */
+  private targetLayer = new Container()
+  private targets: { user: string; ids: string[] }[] = []
   private ruleLabel = new Text({ text: '', style: { fontSize: 14, fill: 0xffffff, fontFamily: 'sans-serif', stroke: { color: 0x000000, width: 3 } } })
   private marquee = new Graphics()
   private wallG = new Graphics()
@@ -212,7 +215,7 @@ export class TableEngine {
     this.fog.setDetail(this.perf.light); this.fog.still = this.perf.light
     this.fog.onExplored = (png) => { if (!this.preview) this.hooks.onExplored(png) }
     this.fog.onDrawn = () => this.poke()
-    this.world.addChild(this.bg, this.fog.nightView, this.settled, this.gridG, this.tileBg, this.drawLayer, this.tokenLayer, this.fxG, this.tileOver, this.tileGm, this.ambientG, this.fog.view, this.revealG, this.pinLayer, this.wallG, this.triggerG, this.others, this.ruleG, this.ruleLabel, this.overlay, this.wallPreview, this.strokeG, this.tileSel, this.marquee, this.pickG)
+    this.world.addChild(this.bg, this.fog.nightView, this.settled, this.gridG, this.tileBg, this.drawLayer, this.tokenLayer, this.fxG, this.tileOver, this.tileGm, this.ambientG, this.fog.view, this.revealG, this.pinLayer, this.wallG, this.triggerG, this.others, this.targetLayer, this.ruleG, this.ruleLabel, this.overlay, this.wallPreview, this.strokeG, this.tileSel, this.marquee, this.pickG)
     this.ruleLabel.visible = false
     // dark corners and fog banks lie over the map only, not over the empty space around it
     this.overMap.addChild(this.vignette, ...this.banks)
@@ -339,6 +342,7 @@ export class TableEngine {
     for (const [id, v] of this.views) if (!this.tokens.has(id)) { v.box.destroy({ children: true }); this.views.delete(id) }
     for (const t of list) this.upsert(t)
     this.sortLayer()
+    if (this.targets.length) this.drawTargets()
     this.refreshVision()
   }
 
@@ -621,6 +625,46 @@ export class TableEngine {
   setSelected(ids: string[]) { this.poke();
     this.selected = new Set(ids)
     if (this.ready) for (const v of this.views.values()) this.drawSelection(v)
+    if (this.ready) this.drawTargets()
+  }
+
+  setTargets(list: { user: string; ids: string[] }[]) { this.poke();
+    this.targets = list.filter((x) => x.ids.length)
+    if (this.ready) this.drawTargets()
+  }
+
+  /** The token under a point of the page, for the keyboard shortcut that targets what the pointer is on. */
+  tokenAtClient(x: number, y: number): Token | null {
+    return this.hit(this.worldAtClient(x, y))
+  }
+
+  /** Rings round targeted tokens; one's own targets are labelled with the distance from one's selected (or own) token. */
+  private drawTargets() {
+    this.targetLayer.removeChildren().forEach((c) => c.destroy({ children: true }))
+    if (!this.targets.length) return
+    const at = (id: string) => { const v = this.views.get(id); return v ? { x: v.box.x, y: v.box.y, t: v.token } : null }
+    const fromId = [...this.selected].find((id) => this.views.has(id)) ?? [...this.tokens.values()].find((t) => t.owners.includes(this.me.id) && this.views.has(t.id))?.id
+    const ring = new Map<string, number>()
+    for (const entry of this.targets) {
+      const color = this.hooks.colorOf(entry.user)
+      for (const id of entry.ids) {
+        const p = at(id)
+        if (!p) continue
+        const n = ring.get(id) ?? 0
+        ring.set(id, n + 1)
+        const r = this.px(p.t) / 2 + 8 + n * 5
+        const g = new Graphics().circle(p.x, p.y, r).stroke({ width: 2.5, color, alpha: 0.95 })
+        for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) g.moveTo(p.x + Math.cos(a) * (r - 6), p.y + Math.sin(a) * (r - 6)).lineTo(p.x + Math.cos(a) * (r + 6), p.y + Math.sin(a) * (r + 6))
+        g.stroke({ width: 3, color })
+        this.targetLayer.addChild(g)
+        if (entry.user !== this.me.id || !fromId || fromId === id || !this.scene) continue
+        const from = at(fromId)!
+        const label = new Text({ text: formatDistance(measure([{ x: from.x, y: from.y }, { x: p.x, y: p.y }], this.scene).distance, this.scene.unit), style: { fontSize: 13, fill: 0xffffff, fontFamily: 'sans-serif', fontWeight: '700', stroke: { color, width: 4 } } })
+        label.anchor.set(0.5, 1)
+        label.position.set(p.x, p.y - r - 4)
+        this.targetLayer.addChild(label)
+      }
+    }
   }
 
   /** Who is looking: the GM sees everything, a player sees what their own tokens see. */
@@ -1424,6 +1468,7 @@ export class TableEngine {
         const dx = target.x - o.x, dy = target.y - o.y
         d.off = { x: dx, y: dy }
         for (const [id, origin] of d.origins!) this.views.get(id)?.box.position.set(origin.x + dx, origin.y + dy)
+        if (this.targets.length) this.drawTargets()
         const path = [o, target]
         if (d.origins!.size === 1 && this.scene) {
           const left = this.hooks.moveLeft(lead)
@@ -1519,6 +1564,9 @@ export class TableEngine {
   private undo: { id: string; x: number; y: number }[][] = []
 
   /** Puts the tokens of the last move back where they were. Returns false when there is nothing to undo. */
+  /** whether a move of one's own tokens can still be taken back */
+  canUndoMove() { return this.undo.length > 0 }
+
   undoMove(): boolean {
     const last = this.undo.pop()
     if (!last) return false

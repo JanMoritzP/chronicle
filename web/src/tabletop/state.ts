@@ -71,6 +71,10 @@ interface TableState {
   selected: string[]
   cursors: Record<string, Cursor>
   rulers: Record<string, Ruler>
+  /** the tokens each person on this scene has targeted, by user id */
+  targets: Record<string, string[]>
+  /** how many of the GM's own edits can be taken back and made again; at: when the last new edit was made */
+  undo: { undo: number; redo: number; at: number }
   chat: ChatMsg[]
   unread: number
   combat: Combat
@@ -110,7 +114,7 @@ interface TableState {
 
 export const useTable = create<TableState>(() => ({
   conn: 'closed', you: null, role: 'spectator', settings: DEFAULT_SETTINGS, scenes: [], active: null, sceneId: null, tokens: [], online: [], members: [],
-  selected: [], cursors: {}, rulers: {}, chat: [], unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, selectedDrawing: null, selectedPin: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '', tableId: null, tables: [],
+  selected: [], cursors: {}, rulers: {}, targets: {}, undo: { undo: 0, redo: 0, at: 0 }, chat: [], unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, selectedDrawing: null, selectedPin: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '', tableId: null, tables: [],
 }))
 
 type Listener = (m: any) => void
@@ -129,10 +133,10 @@ export function applyMessage(m: any) {
       set((s) => ({
         you: m.you, role: m.you.role, settings: { ...DEFAULT_SETTINGS, ...m.settings }, scenes: m.scenes, active: m.active, sceneId: m.sceneId,
         handouts: m.handouts ?? [], rolltables: m.rolltables ?? [], decks: m.decks ?? [], jukebox: m.jukebox ?? { tracks: [], playing: [] }, ready: m.ready ?? null, triggers: m.triggers ?? [], tokens: m.tokens, online: m.online, members: m.members ?? [], chat: m.chat ?? [], unread: 0, combat: m.combat ?? NO_COMBAT, drawings: m.drawings ?? [], tiles: m.tiles ?? [], selectedTile: m.sceneId === s.sceneId && (m.tiles ?? []).some((t: Tile) => t.id === s.selectedTile) ? s.selectedTile : null, walls: m.walls ?? [], lights: m.lights ?? [], fog: m.fog ?? null,
-        selected: m.sceneId === s.sceneId ? s.selected.filter((id) => m.tokens.some((t: Token) => t.id === id)) : [], cursors: {}, rulers: {},
+        selected: m.sceneId === s.sceneId ? s.selected.filter((id) => m.tokens.some((t: Token) => t.id === id)) : [], cursors: {}, rulers: {}, targets: {},
       }))
       break
-    case 'view': set({ sceneId: m.sceneId, tokens: m.tokens, walls: m.walls ?? [], reveals: m.reveals ?? [], pins: m.pins ?? [], lights: m.lights ?? [], drawings: m.drawings ?? [], tiles: m.tiles ?? [], selectedTile: null, selectedDrawing: null, selectedPin: null, fog: m.fog ?? null, selected: [], cursors: {}, rulers: {} }); break
+    case 'view': set({ sceneId: m.sceneId, tokens: m.tokens, walls: m.walls ?? [], reveals: m.reveals ?? [], pins: m.pins ?? [], lights: m.lights ?? [], drawings: m.drawings ?? [], tiles: m.tiles ?? [], selectedTile: null, selectedDrawing: null, selectedPin: null, fog: m.fog ?? null, selected: [], cursors: {}, rulers: {}, targets: {} }); break
     case 'tiles': set((s) => (m.sceneId === s.sceneId ? { tiles: m.tiles, selectedTile: m.tiles.some((t: Tile) => t.id === s.selectedTile) ? s.selectedTile : null } : {})); break
     case 'draw': set((s) => (m.drawing.sceneId === s.sceneId ? { drawings: upsert(s.drawings, m.drawing) } : {})); break
     case 'draw.remove': set((s) => ({ drawings: s.drawings.filter((d) => !m.ids.includes(d.id)) })); break
@@ -157,7 +161,9 @@ export function applyMessage(m: any) {
     case 'settings': set((s) => ({ settings: { ...DEFAULT_SETTINGS, ...m.settings }, ...(m.you ? { you: m.you, role: m.you.role } : {}), tokens: s.tokens })); break
     case 'online': set({ online: m.users }); break
     case 'cursor': set((s) => ({ cursors: { ...s.cursors, [m.user]: { user: m.user, name: m.name, x: m.x, y: m.y, at: Date.now() } } })); break
-    case 'cursor.gone': set((s) => { const { [m.user]: _c, ...cursors } = s.cursors; const { [m.user]: _r, ...rulers } = s.rulers; return { cursors, rulers } }); break
+    case 'cursor.gone': set((s) => { const { [m.user]: _c, ...cursors } = s.cursors; const { [m.user]: _r, ...rulers } = s.rulers; const { [m.user]: _t, ...targets } = s.targets; return { cursors, rulers, targets } }); break
+    case 'undo.state': set((s) => ({ undo: { undo: m.undo, redo: m.redo, at: m.fresh ? Date.now() : s.undo.at } })); break
+    case 'targets': set((s) => { const { [m.user]: _t, ...rest } = s.targets; return { targets: m.ids.length ? { ...rest, [m.user]: m.ids } : rest } }); break
     case 'ruler': set((s) => {
       const { [m.user]: _gone, ...rest } = s.rulers
       return { rulers: m.points ? { ...rest, [m.user]: { user: m.user, name: m.name, points: m.points } } : rest }
@@ -261,7 +267,7 @@ export function leaveTable() {
   const s = socket
   socket = null
   s?.close()
-  set({ conn: 'closed', you: null, role: 'spectator', scenes: [], tokens: [], sceneId: null, active: null, selected: [], cursors: {}, rulers: {}, online: [], members: [], chat: [], unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], lights: [], fog: null, handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '', tables: [] })
+  set({ conn: 'closed', you: null, role: 'spectator', scenes: [], tokens: [], sceneId: null, active: null, selected: [], cursors: {}, rulers: {}, targets: {}, online: [], members: [], chat: [], unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], lights: [], fog: null, handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '', tables: [] })
 }
 
 /** Sends a message; an operation id comes back with a refusal so the cause can be shown. */
@@ -272,3 +278,14 @@ export function sendTable(m: Record<string, unknown>) {
 }
 
 bindCall(sendTable)
+
+/** Targets these tokens, or stops targeting them when all of them already are; with clear, stops targeting anything. */
+export function toggleTargets(ids: string[], clear = false) {
+  const st = useTable.getState()
+  const me = st.you?.id
+  if (!me) return
+  const cur = st.targets[me] ?? []
+  const allOn = ids.length > 0 && ids.every((id) => cur.includes(id))
+  const next = clear ? [] : allOn ? cur.filter((id) => !ids.includes(id)) : [...new Set([...cur, ...ids])].slice(-20)
+  sendTable({ t: 'target', ids: next })
+}

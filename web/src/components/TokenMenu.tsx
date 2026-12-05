@@ -1,9 +1,9 @@
-import { ArrowDownToLine, ArrowUpToLine, Copy, Eye, EyeOff, FileText, HeartPulse, Lock, LockOpen, RotateCw, SlidersHorizontal, Swords, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpToLine, Copy, Crosshair, Eye, EyeOff, FileText, HeartPulse, Lock, LockOpen, RotateCw, SlidersHorizontal, Swords, Trash2 } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
 import { askText, confirmDialog } from '../lib/dialog'
 import { nextName } from '../lib/tokenNames'
 import { useStore } from '../store'
-import { sendTable, useTable } from '../tabletop/state'
+import { sendTable, toggleTargets, useTable } from '../tabletop/state'
 
 // The menu a right-click on a token opens (a long press on a touch screen): the things one does to a token most,
 // without looking for them in the side panel. With more tokens selected, it acts on all of them where that makes sense.
@@ -52,6 +52,8 @@ export function TokenMenu({ id, x, y, onClose, onEdit }: { id: string; x: number
       sendTable({ t: 'token.add', sceneId, token: { name, x: t.x + gridSize, y: t.y, size: t.size, rotation: t.rotation, image: t.image, color: t.color, hidden: t.hidden, owners: t.owners, data: t.data, ...(t.pageId ? { pageId: t.pageId } : {}) } })
     }
   }
+  const myTargets = useTable.getState().targets[you?.id ?? ''] ?? []
+  const targeted = group.every((t) => myTargets.includes(t.id))
   const title = many ? `${group.length} tokens` : token.name || 'Token'
   return (
     <div className="overlay" style={{ background: 'transparent', padding: 0 }} onMouseDown={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }}>
@@ -61,6 +63,8 @@ export function TokenMenu({ id, x, y, onClose, onEdit }: { id: string; x: number
         {canStats && hasHp && <button role="menuitem" onClick={act(() => hp(1))}><HeartPulse size={14} /> Damage…</button>}
         {canStats && hasHp && <button role="menuitem" onClick={act(() => hp(-1))}><HeartPulse size={14} /> Heal…</button>}
         {!many && token.pageId && <button role="menuitem" onClick={act(() => useStore.getState().navigate({ type: 'page', id: token.pageId! }))}><FileText size={14} /> Open the page</button>}
+        {role !== 'spectator' && <button role="menuitem" onClick={act(() => toggleTargets(group.map((t) => t.id)))}><Crosshair size={14} /> {targeted ? 'Stop targeting' : 'Target'}</button>}
+        {role !== 'spectator' && myTargets.length > 0 && !targeted && <button role="menuitem" onClick={act(() => toggleTargets([], true))}><Crosshair size={14} /> Clear my targets</button>}
         <button role="menuitem" onClick={act(onEdit)}><SlidersHorizontal size={14} /> Conditions and more…</button>
         {gm && outOfFight.length > 0 && <button role="menuitem" onClick={act(() => sendTable({ t: 'combat.add', tokenIds: outOfFight.map((t) => t.id) }))}><Swords size={14} /> Add to the fight</button>}
         {gm && outOfFight.length === 0 && <button role="menuitem" onClick={act(() => sendTable({ t: 'combat.remove', ids: combat.list.filter((c) => c.tokenId && group.some((t) => t.id === c.tokenId)).map((c) => c.id) }))}><Swords size={14} /> Take out of the fight</button>}

@@ -1,5 +1,5 @@
 import { Color } from 'pixi.js'
-import { BrickWall, ChevronRight, Dices, Eraser, Eye, EyeOff, Focus, Lightbulb, Lock, LockOpen, Map as MapIcon, MapPin, Maximize, MessageSquare, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Plus, Ruler, RotateCw, ScanEye, ScrollText, Settings2, Skull, SquareDashed, Sun, SunDim, Swords, Trash2, UserPlus, ArrowUpToLine, ArrowDownToLine, Grid3x3, UserRound, Users, Ellipsis, Crosshair, X } from 'lucide-react'
+import { BrickWall, ChevronRight, Dices, Eraser, Eye, EyeOff, Focus, Lightbulb, Lock, LockOpen, Map as MapIcon, MapPin, Maximize, MessageSquare, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Plus, Ruler, RotateCw, ScanEye, ScrollText, Settings2, Skull, SquareDashed, Sun, SunDim, Swords, Trash2, UserPlus, ArrowUpToLine, ArrowDownToLine, Grid3x3, UserRound, Users, Ellipsis, Crosshair, X, Undo2, Redo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useNarrow } from '../lib/useNarrow'
@@ -10,7 +10,7 @@ import { useStore } from '../store'
 import { useFeature } from '../lib/useFeature'
 import { TableEngine, type Tool } from '../tabletop/engine'
 import { snap } from '../tabletop/grid'
-import { isLightSource, joinTable, leaveTable, loadTables, onTableMessage, sendTable, useTable, type DrawKind, type Scene, type Token } from '../tabletop/state'
+import { isLightSource, joinTable, leaveTable, loadTables, onTableMessage, sendTable, toggleTargets, useTable, type DrawKind, type Scene, type Token } from '../tabletop/state'
 import { pickBackground, pickImage, uploadImage, videoSize } from '../tabletop/upload'
 import { exportUvtt, importUvtt } from '../tabletop/uvttFiles'
 import { EncounterPanel } from './TableEncounters'
@@ -100,6 +100,15 @@ export function TableView() {
   }, [])
   const [pinAt, setPinAt] = useState<{ x: number; y: number } | null>(null)
   const [tokenMenu, setTokenMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const pointer = useRef<{ x: number; y: number } | null>(null)
+  const lastMoveAt = useRef(0)
+  const undoState = useTable((s) => s.undo)
+  const undoLast = () => {
+    const u = useTable.getState().undo
+    const moveIsNewer = lastMoveAt.current > u.at && !!engine.current?.canUndoMove()
+    if (useTable.getState().role === 'gm' && u.undo > 0 && !moveIsNewer) sendTable({ t: 'undo' })
+    else engine.current?.undoMove()
+  }
   const engine = useRef<TableEngine | null>(null)
   const scene = scenes.find((s) => s.id === sceneId) ?? null
   const gm = role === 'gm'
@@ -131,7 +140,7 @@ export function TableView() {
         // in combat, what the token has already walked this turn is taken off, but only on its own turn
         return Math.max(0, speed - (turn && turn.tokenId === t.id ? turn.moved ?? 0 : 0))
       },
-      onMove: (moves) => { sendTable({ t: 'token.move', moves }) },
+      onMove: (moves) => { lastMoveAt.current = Date.now(); sendTable({ t: 'token.move', moves }) },
       onSelect: (ids) => { useTable.setState(ids.length ? { selected: ids, selectedTile: null } : { selected: ids }); if (ids.length) setPanel('token') },
       onPing: (p) => { sendTable({ t: 'ping', x: p.x, y: p.y }) },
       onCursor: (p) => { sendTable({ t: 'cursor', x: p.x, y: p.y }) },
@@ -200,6 +209,7 @@ export function TableView() {
       e.setLights(useTable.getState().lights)
       e.setTokens(shownTokens(useTable.getState()))
       e.setSelected(useTable.getState().selected)
+      e.setTargets(Object.entries(useTable.getState().targets).map(([user, ids]) => ({ user, ids })))
       e.setExplored(useTable.getState().fog)
       e.setDrawings(useTable.getState().drawings)
       e.setTiles(shownTiles(useTable.getState()))
@@ -222,6 +232,7 @@ export function TableView() {
         if (s.sceneId !== prev.sceneId || s.fog !== prev.fog) e.setExplored(s.fog)
         if (s.tokens !== prev.tokens || s.hiddenLayers !== prev.hiddenLayers) e.setTokens(shownTokens(s))
         if (s.selected !== prev.selected) e.setSelected(s.selected)
+        if (s.targets !== prev.targets) e.setTargets(Object.entries(s.targets).map(([user, ids]) => ({ user, ids })))
         if (s.selectedDrawing !== prev.selectedDrawing || s.selectedPin !== prev.selectedPin) e.setPicked(s.selectedDrawing ? { kind: 'draw', id: s.selectedDrawing } : s.selectedPin ? { kind: 'pin', id: s.selectedPin } : null)
         if (s.cursors !== prev.cursors || s.rulers !== prev.rulers) e.setOthers(s.cursors, s.rulers)
       })
@@ -304,15 +315,23 @@ export function TableView() {
     else if (e.key === 'Escape') { engine.current?.finishWalls(); useTable.setState({ selected: [] }); setTool('select') }
     else if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z') && !e.shiftKey) {
       e.preventDefault()
-      // while drawing, Ctrl+Z takes back your last drawing; otherwise your last move
+      // while drawing, Ctrl+Z takes back your last drawing; otherwise your last move or (the GM's) your last edit, whichever came last
       const last = (tool === 'draw' || tool === 'erase') ? myDrawings.current.pop() : undefined
-      if (last) sendTable({ t: 'draw.delete', ids: [last] }); else engine.current?.undoMove()
+      if (last) sendTable({ t: 'draw.delete', ids: [last] }); else undoLast()
     }
+    else if ((e.ctrlKey || e.metaKey) && ((e.key === 'z' || e.key === 'Z') && e.shiftKey || e.key === 'y' || e.key === 'Y') && gm) { e.preventDefault(); sendTable({ t: 'redo' }) }
     else if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C') && sel.length) { clipboard = sel.map((t) => structuredClone(t)) }
     else if ((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V') && clipboard.length && scene) {
       e.preventDefault()
       const taken = st.tokens.map((x) => x.name)
       for (const t of clipboard) { const name = t.name ? nextName(t.name, taken) : ''; taken.push(name); sendTable({ t: 'token.add', sceneId: scene.id, token: { name, x: t.x + scene.gridSize, y: t.y + scene.gridSize, size: t.size, rotation: t.rotation, image: t.image, color: t.color, hidden: t.hidden, owners: gm ? t.owners : [], data: t.data, ...(t.pageId ? { pageId: t.pageId } : {}) } }) }
+    }
+    else if (pressed(e, keys, 'target') && e.shiftKey) toggleTargets([], true)
+    else if (pressed(e, keys, 'target')) {
+      // the token under the pointer, or else the selected ones
+      const under = pointer.current ? engine.current?.tokenAtClient(pointer.current.x, pointer.current.y) : null
+      const ids = under ? [under.id] : sel.map((t) => t.id)
+      if (ids.length) toggleTargets(ids)
     }
     else if (pressed(e, keys, 'fit')) engine.current?.fit()
     else if (pressed(e, keys, 'rotate') && sel.length) for (const t of sel) sendTable({ t: 'token.update', id: t.id, patch: { rotation: (t.rotation + 45) % 360 } })
@@ -437,7 +456,7 @@ export function TableView() {
       </div>
       {error && <div className="tt-error" role="alert" onClick={() => useTable.setState({ error: '' })}>{error}</div>}
       <div className="tt-main">
-        <div className="tt-canvas" ref={host} onDragOver={(e) => { if (canDrop(e)) { e.preventDefault(); e.dataTransfer.dropEffect = dropTypes(e).includes('page') ? 'move' : 'copy' } }} onDrop={(e) => void dropOnMap(e)}>
+        <div className="tt-canvas" ref={host} onDragOver={(e) => { if (canDrop(e)) { e.preventDefault(); e.dataTransfer.dropEffect = dropTypes(e).includes('page') ? 'move' : 'copy' } }} onDrop={(e) => void dropOnMap(e)} onPointerMove={(e) => { pointer.current = { x: e.clientX, y: e.clientY } }}>
           {!scene && <div className="tt-empty">{gm ? <><b>No scene yet</b><span className="muted">A scene is a battle map: a picture, a grid, walls and light.</span><button className="btn primary" onClick={addScene}><Plus size={14} /> Make the first scene</button></> : <span className="muted">The GM has not opened a scene yet.</span>}</div>}
           {scene && (
             <div className="tt-rail" role="toolbar" aria-label="Tools" aria-orientation="vertical">
@@ -454,6 +473,8 @@ export function TableView() {
               {gm && toolButton('align', 'Line up the grid', 'Drag a box over cells of the map’s own grid to line the scene’s grid up with it', <Grid3x3 size={16} />)}
               {canAdd && <span className="tt-rail-sep" />}
               {canAdd && <button className="tt-tool" title="Add a token in the middle of the view" aria-label="New token" onClick={addToken}><UserPlus size={16} /></button>}
+              {gm && <button className="tt-tool" title="Take back your last change to walls, props, pins, lights or tokens (Ctrl+Z)" aria-label="Undo" disabled={!undoState.undo} onClick={undoLast}><Undo2 size={16} /></button>}
+              {gm && <button className="tt-tool" title="Make it again (Ctrl+Y)" aria-label="Redo" disabled={!undoState.redo} onClick={() => sendTable({ t: 'redo' })}><Redo2 size={16} /></button>}
               <span className="tt-rail-sep" />
               <button className="tt-tool" title="Zoom in" aria-label="Zoom in" onClick={() => engine.current?.zoomBy(1.25)}><Plus size={16} /></button>
               <button className="tt-tool" title="Zoom out" aria-label="Zoom out" onClick={() => engine.current?.zoomBy(0.8)}><Minus size={16} /></button>

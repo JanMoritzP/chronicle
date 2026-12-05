@@ -4,6 +4,7 @@ let failed = 0
 const check = (name: string, ok: boolean, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${extra}`); if (!ok) failed++ }
 
 check('the defaults are the keys of old', DEFAULT_KEYS.fit === 'f' && DEFAULT_KEYS.rotate === 'r' && DEFAULT_KEYS.hide === 'h' && DEFAULT_KEYS.lock === 'l')
+check('T targets', DEFAULT_KEYS.target === 't' && 'error' in (bind(DEFAULT_KEYS, 'fit', 't') as any))
 check('with nothing chosen the defaults are used', JSON.stringify(loadKeys(null)) === JSON.stringify(DEFAULT_KEYS) && JSON.stringify(loadKeys('not json')) === JSON.stringify(DEFAULT_KEYS))
 check('a chosen key replaces the default', loadKeys('{"fit":"G"}').fit === 'g' && loadKeys('{"fit":"g"}').rotate === 'r')
 check('a bad or doubled choice is ignored', loadKeys('{"fit":"Escape"}').fit === 'f' && loadKeys('{"fit":"x","rotate":"x"}').rotate === 'r')

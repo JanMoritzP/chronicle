@@ -49,8 +49,60 @@ interface Conn {
   alive: boolean; limit: () => boolean; queue: Promise<void>
   /** What this player's tokens see on the scene they are on (null when nothing is hidden from them), and which tokens they were told about. */
   sight: Sight | null; shown: Set<string>
+  /** the GM's own changes to walls, props, pins and tokens that Ctrl+Z can take back, and what was taken back */
+  undo?: UndoStep[]; redo?: UndoStep[]
 }
 const conns = new Set<Conn>()
+
+// Undo for the GM's edits of a scene: each step keeps the rows of what it changed as they were before, so taking it back
+// puts exactly those rows back (an item that did not exist is removed). Taking a step back keeps the rows as they are now, for redo.
+type UndoTable = 'scene_walls' | 'scene_tiles' | 'scene_pins' | 'tokens'
+interface UndoStep { table: UndoTable; ids: string[]; rows: Record<string, unknown>[]; /** for a change: only these columns are put back, so later changes to the rest stay */ cols?: string[] }
+const UNDO_LIMIT = 50
+const rowsOf = (table: UndoTable, ids: string[]) => (ids.length ? db.prepare(`SELECT * FROM ${table} WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids) as Record<string, unknown>[] : [])
+const sendUndoState = (c: Conn, fresh = false) => send(c, { t: 'undo.state', undo: c.undo?.length ?? 0, redo: c.redo?.length ?? 0, fresh })
+/** Keeps how these items are now, before the GM changes them (rows: [] for items about to be made). */
+function remember(c: Conn, table: UndoTable, ids: string[], rows: Record<string, unknown>[] = rowsOf(table, ids), cols?: string[]) {
+  if (c.role !== 'gm' || !ids.length) return
+  const undo = (c.undo ??= [])
+  undo.push({ table, ids, rows, ...(cols ? { cols } : {}) })
+  if (undo.length > UNDO_LIMIT) undo.shift()
+  c.redo = []
+  sendUndoState(c, true)
+}
+/** Puts the rows of a step back and tells everyone; returns the step that would undo this, or null when it cannot be done any more (its scene is gone). */
+function restoreStep(ws: string, step: UndoStep): UndoStep | null {
+  const now = rowsOf(step.table, step.ids)
+  const tokensBefore = step.table === 'tokens' ? new Map(step.ids.map((id) => [id, tokenRow(id, ws) ?? null])) : null
+  // only rows of this world's scenes at this table
+  const scenes = new Set([...now, ...step.rows].map((r) => String(r.scene_id)))
+  if ([...scenes].some((id) => !sceneRow(id, ws))) return null
+  const cols = step.cols?.filter((k) => /^[a-z_0-9]+$/.test(k))
+  try {
+    db.transaction(() => {
+      if (cols) {
+        // a change: only its columns go back, on the items that are still there
+        for (const r of step.rows) db.prepare(`UPDATE ${step.table} SET ${cols.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...cols.map((k) => r[k] as string | number | null), r.id as string)
+        return
+      }
+      db.prepare(`DELETE FROM ${step.table} WHERE id IN (${step.ids.map(() => '?').join(',')})`).run(...step.ids)
+      for (const r of step.rows) {
+        const cols = Object.keys(r)
+        db.prepare(`INSERT INTO ${step.table}(${cols.join(',')}) VALUES(${cols.map(() => '?').join(',')})`).run(...cols.map((k) => r[k] as string | number | null))
+      }
+    })()
+  } catch { return null }
+  for (const scene of scenes) {
+    if (step.table === 'scene_walls') sendWalls(ws, scene)
+    else if (step.table === 'scene_tiles') sendTiles(ws, scene)
+    else if (step.table === 'scene_pins') sendPins(ws, scene)
+  }
+  if (tokensBefore) for (const [id, before] of tokensBefore) {
+    const after = tokenRow(id, ws) ?? null
+    if (before || after) emitToken(ws, before, after)
+  }
+  return { table: step.table, ids: step.ids, rows: now, ...(step.cols ? { cols: step.cols } : {}) }
+}
 
 interface SceneRow {
   id: string; workspace_id: string; name: string; sort: number; bg: string; width: number; height: number
@@ -988,6 +1040,7 @@ async function handle(c: Conn, m: ClientMessage) {
          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       ).run(id, m.sceneId, W(ws), p.name ?? '', p.x ?? 0, p.y ?? 0, p.size ?? 1, p.rotation ?? 0, p.image ?? '', p.color ?? '', p.pageId ?? null,
         p.hidden ? 1 : 0, p.locked ? 1 : 0, JSON.stringify(p.owners ?? []), p.z ?? z, JSON.stringify(p.data ?? {}), t, t)
+      remember(c, 'tokens', [id], [])
       emitToken(ws, null, tokenRow(id, ws)!)
       return ownersChanged(ws, [], p.owners ?? [])
     }
@@ -1005,6 +1058,7 @@ async function handle(c: Conn, m: ClientMessage) {
       if (patch.pageId) patch.owners = withPlayers(patch.owners ?? before.owners, patch.pageId)
       const cols = Object.keys(patch).filter((k) => k in TOKEN_COLUMNS)
       if (!cols.length) return
+      remember(c, 'tokens', [m.id], undefined, [...cols.map((k) => TOKEN_COLUMNS[k]), 'updated_at'])
       const val = (k: string) => {
         const v = (patch as Record<string, unknown>)[k]
         return k === 'owners' || k === 'data' ? JSON.stringify(v) : typeof v === 'boolean' ? (v ? 1 : 0) : v
@@ -1494,7 +1548,9 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!gm) return nack(c, m, 'only the GM can do that')
       if (!sceneRow(m.sceneId, ws)) return nack(c, m, 'no such scene')
       const ins = db.prepare('INSERT INTO scene_walls(id,scene_id,workspace_id,x1,y1,x2,y2,kind) VALUES(?,?,?,?,?,?,?,?)')
-      db.transaction(() => { for (const w of m.walls) if (w.x1 !== w.x2 || w.y1 !== w.y2) ins.run(uid(), m.sceneId, ws, w.x1, w.y1, w.x2, w.y2, w.kind) })()
+      const made: string[] = []
+      db.transaction(() => { for (const w of m.walls) if (w.x1 !== w.x2 || w.y1 !== w.y2) { const wid = uid(); made.push(wid); ins.run(wid, m.sceneId, ws, w.x1, w.y1, w.x2, w.y2, w.kind) } })()
+      remember(c, 'scene_walls', made, [])
       return sendWalls(ws, m.sceneId)
     }
     case 'wall.update': {
@@ -1503,11 +1559,14 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!w) return nack(c, m, 'no such wall')
       const cols = Object.keys(m.patch)
       if (!cols.length) return
+      remember(c, 'scene_walls', [m.id], undefined, cols)
       db.prepare(`UPDATE scene_walls SET ${cols.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...cols.map((k) => { const v = (m.patch as Record<string, unknown>)[k]; return typeof v === 'boolean' ? (v ? 1 : 0) : (v as string | number) }), m.id)
       return sendWalls(ws, w.s)
     }
     case 'wall.delete': {
       if (!gm) return nack(c, m, 'only the GM can do that')
+      const gone = rowsOf('scene_walls', m.ids).filter((r) => r.workspace_id === W(ws) || r.workspace_id === ws)
+      remember(c, 'scene_walls', gone.map((r) => String(r.id)), gone)
       const scenes = new Set<string>()
       for (const id of m.ids) {
         const w = db.prepare('SELECT scene_id AS s FROM scene_walls WHERE id = ? AND workspace_id = ?').get(id, W(ws)) as { s: string } | undefined
@@ -1596,7 +1655,8 @@ async function handle(c: Conn, m: ClientMessage) {
       // a character's token is moved by the people who play it, and is not hidden from them
       const owners = withPlayers([], m.pageId)
       const count = (db.prepare('SELECT COUNT(DISTINCT page_id) AS n FROM tokens WHERE scene_id = ? AND page_id IS NOT NULL').get(m.sceneId) as { n: number }).n
-      creatureToken(ws, m.sceneId, page, page.character ? page.title : freeName(m.sceneId, page.title), m.x, m.y, page.size, m.hidden && !page.character, TOKEN_COLORS[count % TOKEN_COLORS.length], {}, owners)
+      const made = creatureToken(ws, m.sceneId, page, page.character ? page.title : freeName(m.sceneId, page.title), m.x, m.y, page.size, m.hidden && !page.character, TOKEN_COLORS[count % TOKEN_COLORS.length], {}, owners)
+      remember(c, 'tokens', [made], [])
       return ownersChanged(ws, [], owners)
     }
     case 'token.default': {
@@ -1705,6 +1765,7 @@ async function handle(c: Conn, m: ClientMessage) {
       const cols: Record<string, string> = { x: 'x', y: 'y', label: 'label', pageId: 'page_id', gmOnly: 'gm_only' }
       const entries = Object.entries(m.patch).filter(([, v]) => v !== undefined)
       if (!entries.length) return
+      remember(c, 'scene_pins', [m.id], undefined, entries.map(([k]) => cols[k]))
       db.prepare(`UPDATE scene_pins SET ${entries.map(([k]) => `${cols[k]} = ?`).join(', ')} WHERE id = ?`).run(...entries.map(([k, v]) => (k === 'gmOnly' ? (v ? 1 : 0) : v)), m.id)
       return sendPins(ws, row.s)
     }
@@ -1713,13 +1774,16 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!sceneRow(m.sceneId, ws)) return nack(c, m, 'no such scene')
       if (m.pageId && !db.prepare('SELECT 1 FROM pages WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL').get(m.pageId, W(ws))) return nack(c, m, 'no such page')
       if ((db.prepare('SELECT COUNT(*) AS n FROM scene_pins WHERE scene_id = ?').get(m.sceneId) as { n: number }).n >= 300) return nack(c, m, 'That is as many pins as a scene can keep.')
-      db.prepare('INSERT INTO scene_pins(id,scene_id,workspace_id,x,y,label,page_id,gm_only) VALUES(?,?,?,?,?,?,?,?)').run(uid(), m.sceneId, W(ws), m.x, m.y, m.label, m.pageId, m.gmOnly ? 1 : 0)
+      const pid = uid()
+      db.prepare('INSERT INTO scene_pins(id,scene_id,workspace_id,x,y,label,page_id,gm_only) VALUES(?,?,?,?,?,?,?,?)').run(pid, m.sceneId, W(ws), m.x, m.y, m.label, m.pageId, m.gmOnly ? 1 : 0)
+      remember(c, 'scene_pins', [pid], [])
       return sendPins(ws, m.sceneId)
     }
     case 'pin.delete': {
       if (!gm) return nack(c, m, 'only the GM can do that')
       const p = db.prepare('SELECT scene_id AS s FROM scene_pins WHERE id = ? AND workspace_id = ?').get(m.id, W(ws)) as { s: string } | undefined
       if (!p) return nack(c, m, 'no such pin')
+      remember(c, 'scene_pins', [m.id])
       db.prepare('DELETE FROM scene_pins WHERE id = ?').run(m.id)
       return sendPins(ws, p.s)
     }
@@ -1740,7 +1804,9 @@ async function handle(c: Conn, m: ClientMessage) {
       const k = Math.min(1, (scene.grid_size * 3) / Math.max(dims.width, dims.height))
       const w = m.w ?? Math.max(8, Math.round(dims.width * k)), h = m.h ?? Math.max(8, Math.round(dims.height * k))
       const z = ((db.prepare('SELECT MAX(z) AS z FROM scene_tiles WHERE scene_id = ?').get(m.sceneId) as { z: number | null }).z ?? 0) + 1
-      db.prepare('INSERT INTO scene_tiles(id,scene_id,workspace_id,image,x,y,w,h,rotation,layer,locked,hidden,z,layer_id) VALUES(?,?,?,?,?,?,?,?,0,?,0,0,?,?)').run(uid(), m.sceneId, W(ws), m.image, m.x, m.y, w, h, m.layer ?? 'bg', z, m.layerId ?? null)
+      const tid = uid()
+      db.prepare('INSERT INTO scene_tiles(id,scene_id,workspace_id,image,x,y,w,h,rotation,layer,locked,hidden,z,layer_id) VALUES(?,?,?,?,?,?,?,?,0,?,0,0,?,?)').run(tid, m.sceneId, W(ws), m.image, m.x, m.y, w, h, m.layer ?? 'bg', z, m.layerId ?? null)
+      remember(c, 'scene_tiles', [tid], [])
       return sendTiles(ws, m.sceneId)
     }
     case 'tile.update': {
@@ -1749,11 +1815,14 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!t) return nack(c, m, 'no such tile')
       const cols = Object.keys(m.patch)
       if (!cols.length) return
+      remember(c, 'scene_tiles', [m.id], undefined, cols.map((k) => (k === 'layerId' ? 'layer_id' : k)))
       db.prepare(`UPDATE scene_tiles SET ${cols.map((k) => `${k === 'layerId' ? 'layer_id' : k} = ?`).join(', ')} WHERE id = ?`).run(...cols.map((k) => { const v = (m.patch as Record<string, unknown>)[k]; return typeof v === 'boolean' ? (v ? 1 : 0) : (v as string | number) }), m.id)
       return sendTiles(ws, t.s)
     }
     case 'tile.delete': {
       if (!gm) return nack(c, m, 'only the GM can do that')
+      const goneTiles = rowsOf('scene_tiles', m.ids).filter((r) => r.workspace_id === W(ws))
+      remember(c, 'scene_tiles', goneTiles.map((r) => String(r.id)), goneTiles)
       const scenes = new Set<string>()
       for (const id of m.ids) {
         const t = db.prepare('SELECT scene_id AS s FROM scene_tiles WHERE id = ? AND workspace_id = ?').get(id, W(ws)) as { s: string } | undefined
@@ -1937,6 +2006,8 @@ async function handle(c: Conn, m: ClientMessage) {
     }
     case 'token.delete': {
       if (!gm) return nack(c, m, 'only the GM can do that')
+      const goneTokens = m.ids.filter((id) => tokenRow(id, ws))
+      remember(c, 'tokens', goneTokens)
       for (const id of m.ids) {
         const before = tokenRow(id, ws)
         if (!before) continue
@@ -1979,6 +2050,27 @@ async function handle(c: Conn, m: ClientMessage) {
     case 'camera.pull': {
       if (!gm) return nack(c, m, 'only the GM can do that')
       return sameScene(c, (x) => x !== c, { t: 'camera', x: m.x, y: m.y, w: m.w, h: m.h })
+    }
+    case 'undo':
+    case 'redo': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      const from = m.t === 'undo' ? (c.undo ??= []) : (c.redo ??= [])
+      const to = m.t === 'undo' ? (c.redo ??= []) : (c.undo ??= [])
+      const step = from.pop()
+      if (!step) return sendUndoState(c)
+      const back = restoreStep(ws, step)
+      if (back) to.push(back)
+      else nack(c, m, 'That can no longer be taken back: its scene is gone.')
+      return sendUndoState(c)
+    }
+    case 'target': {
+      if (c.role === 'spectator' || !c.scene) return
+      const ids = [...new Set(m.ids)]
+      const rows = ids.length ? db.prepare(`SELECT id, hidden FROM tokens WHERE scene_id = ? AND workspace_id = ? AND id IN (${ids.map(() => '?').join(',')})`).all(c.scene, W(ws), ...ids) as { id: string; hidden: number }[] : []
+      // a player cannot target what they cannot see, and nobody is told of a hidden token they do not see
+      const mine = rows.filter((r) => gm || !r.hidden)
+      for (const x of inWorld(ws)) if (x.scene === c.scene) send(x, { t: 'targets', user: c.user.id, name: c.user.username, ids: mine.filter((r) => x.role === 'gm' || !r.hidden).map((r) => r.id) })
+      return
     }
     case 'ruler': {
       if (!canRuler(c.role, settings)) return
