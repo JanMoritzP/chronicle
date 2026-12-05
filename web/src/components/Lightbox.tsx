@@ -1,10 +1,12 @@
 import { X, ZoomIn, ZoomOut } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { featureOn } from '../lib/useFeature'
 
 interface Shown { src: string; alt: string }
 
 /** Opens a picture big over the app: from a page (double click, or a click in a page that is only read) or anywhere else. */
 export function openLightbox(src: string, alt = '') {
+  if (!featureOn('lightbox')) return
   window.dispatchEvent(new CustomEvent<Shown>('chronicle-lightbox', { detail: { src, alt } }))
 }
 

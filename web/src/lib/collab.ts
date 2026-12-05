@@ -5,6 +5,7 @@ import * as syncProtocol from 'y-protocols/sync'
 import * as Y from 'yjs'
 import { del, get, set } from 'idb-keyval'
 import { yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap'
+import { featureOn } from './useFeature'
 
 const MSG_SYNC = 0
 const MSG_AWARENESS = 1
@@ -68,7 +69,8 @@ export class CollabProvider {
   private async start() {
     try {
       const saved = await get<Uint8Array>(cacheKey(this.pageId))
-      if (saved && !this.closed) {
+      // writing offline can be turned off for a world: the page then waits for the server
+      if (saved && !this.closed && featureOn('offline')) {
         Y.applyUpdate(this.doc, saved, 'cache')
         this.cachedSV = Y.decodeStateVector(Y.encodeStateVector(this.doc))
         // no answer from the server soon: open from the copy, for writing offline

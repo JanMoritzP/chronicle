@@ -4,6 +4,7 @@ import { db } from './db.js'
 import { publishWorld } from './live.js'
 import { levelOnPage, madeBy, worldAccess, type MemberRole, type WorldAccess } from './pageAccess.js'
 import { may, permissionOfRoute } from './permissions.js'
+import { offFeatureOfRoute } from './features.js'
 
 export type WorldRole = MemberRole
 
@@ -129,6 +130,9 @@ export function accessRoutes(app: FastifyInstance) {
     const role = worldRole(user, ws)
     if (!role) return reply.code(404).send({ error: 'not found' })
     const write = WRITES.has(req.method)
+    // a feature the GM turned off for the world is off for everyone in it, GMs too (features.ts)
+    const off = offFeatureOfRoute(ws, req.method, path)
+    if (off) return reply.code(403).send({ error: `${off.label} is turned off for this world. A GM can turn it on in Settings, Features.` })
 
     // a page this person does not reach does not exist for them; one they only read can not be changed by them
     const pageId = pageOfPath(path)

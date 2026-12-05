@@ -20,6 +20,8 @@ import { PageIcon } from './TypeIcon'
 import { InviteLinks } from './InviteLinks'
 import { WorldPeople } from './WorldPeople'
 import { useIsGm, useCan } from '../lib/access'
+import { useFeature } from '../lib/useFeature'
+import { FeaturesSection } from './FeatureSettings'
 import { PluginsSection } from './Plugins'
 import { SystemPacks } from './SystemPacks'
 import { Select } from './Select'
@@ -55,10 +57,11 @@ function PageCard({ p, lead = false }: { p: PageMeta; lead?: boolean }) {
 
 /** Pages someone else changed since this person's last visit, with who changed them. */
 function WhatsNewCard() {
+  const on = useFeature('whatsnew')
   const news = usePrefs((s) => s.news)
   const pages = useStore((s) => s.data.pages)
   const navigate = useStore((s) => s.navigate)
-  if (!news?.since || !news.pages.length) return null
+  if (!on || !news?.since || !news.pages.length) return null
   const shown = news.pages.map((n) => ({ ...n, page: pages.find((p) => p.id === n.pageId) })).filter((n) => n.page)
   if (!shown.length) return null
   return (
@@ -83,6 +86,7 @@ export function HomeView() {
   const unprocessed = data.zettels.filter((z) => !z.processedAt).length
   const readOnly = user?.role === 'viewer'
   const canPages = useCan('pages'), canCharacters = useCan('characters'), canNotes = useCan('quicknotes')
+  const zettelsOn = useFeature('zettels'), todosOn = useFeature('todos')
   const ws = workspaces.find((w) => w.id === wsId)
   if (!ws) return (
     <div className="view">
@@ -99,13 +103,13 @@ export function HomeView() {
         <h1>{ws.name}</h1>
         <div className="home-stats muted">
           <span>{data.pages.length} {data.pages.length === 1 ? 'page' : 'pages'}</span>
-          <button type="button" className="link-btn" onClick={() => navigate({ type: 'zettels' })}>{unprocessed} unprocessed zettels</button>
-          <button type="button" className="link-btn" onClick={() => navigate({ type: 'todos' })}>{openTodos} open {openTodos === 1 ? 'todo' : 'todos'}</button>
+          {zettelsOn && <button type="button" className="link-btn" onClick={() => navigate({ type: 'zettels' })}>{unprocessed} unprocessed zettels</button>}
+          {todosOn && <button type="button" className="link-btn" onClick={() => navigate({ type: 'todos' })}>{openTodos} open {openTodos === 1 ? 'todo' : 'todos'}</button>}
         </div>
         <div className="home-actions">
           {canPages && <button className="btn primary row" onClick={() => useStore.getState().createPage().catch((e) => alertDialog(e.message))}><FilePlus2 size={15} /> {readOnly ? 'Write a note' : 'Write a page'} <kbd className="kbd">Alt N</kbd></button>}
           {canCharacters && (readOnly || !canPages) && <button className="btn row" onClick={() => useStore.getState().createPage({ type: 'pc' }).catch((e) => alertDialog(e.message))}><UserPlus size={15} /> New character</button>}
-          {canNotes && <button className="btn row" onClick={() => useStore.getState().setUi({ captureOpen: true })}><Zap size={15} /> Capture a thought <kbd className="kbd">Alt C</kbd></button>}
+          {canNotes && zettelsOn && <button className="btn row" onClick={() => useStore.getState().setUi({ captureOpen: true })}><Zap size={15} /> Capture a thought <kbd className="kbd">Alt C</kbd></button>}
           <button className="btn row" onClick={() => useStore.getState().setUi({ searchOpen: true, searchInitial: '' })}><Search size={15} /> Find anything <kbd className="kbd">Ctrl K</kbd></button>
         </div>
       </header>
@@ -551,6 +555,7 @@ function AppearanceSection() {
 function WorldsSection() {
   const { user, workspaces, wsId } = useStore()
   const gm = useIsGm()
+  const importOn = useFeature('import'), exportOn = useFeature('worldexport')
   return (
     <>
       <h3 className="muted">Your worlds</h3>
@@ -559,13 +564,13 @@ function WorldsSection() {
         {user?.role !== 'viewer' && <button className="btn ghost" onClick={async () => { const n = await askText('New world', { label: 'World name', okLabel: 'Create' }); if (n?.trim()) useStore.getState().createWorkspace(n.trim()) }}>+ New world</button>}
       </div>
       {wsId && <WorldOptions id={wsId} />}
-      {wsId && user?.role !== 'viewer' && (
+      {wsId && user?.role !== 'viewer' && importOn && (
         <p style={{ marginTop: 10 }}>
           <button className="btn sm" onClick={() => useStore.getState().setUi({ importOpen: true })}><Upload size={13} style={{ verticalAlign: -2 }} /> Import pages…</button>
           <span className="muted" style={{ fontSize: 13, marginLeft: 8 }}>From Obsidian, Notion, Logseq, LegendKeeper, World Anvil, Roam, or Markdown, HTML and text files.</span>
         </p>
       )}
-      {wsId && gm && (
+      {wsId && gm && exportOn && (
         <p style={{ marginTop: 10 }}>
           <a className="btn sm" href={`/api/workspaces/${wsId}/export`} download><Download size={13} style={{ verticalAlign: -2 }} /> Export this world (.zip)</a>
           <span className="muted" style={{ fontSize: 13, marginLeft: 8 }}>Markdown pages in their folders, images, and world.json with everything else.</span>
@@ -596,22 +601,26 @@ function MyAccountSection() {
 
 type Section = { id: string; label: string; show: boolean; body: ReactNode }
 
-export function SettingsView() {
+export function SettingsView({ section }: { section?: string }) {
   const user = useStore((s) => s.user)
   const owner = user?.role === 'owner'
+  const gm = useIsGm()
+  const wsId = useStore((s) => s.wsId)
   const sections: Section[] = [
     { id: 'appearance', label: 'Appearance', show: true, body: <AppearanceSection /> },
     { id: 'shortcuts', label: 'Keyboard shortcuts', show: true, body: <ShortcutsSection /> },
     { id: 'worlds', label: 'Worlds', show: true, body: <WorldsSection /> },
     { id: 'people', label: 'People', show: true, body: <WorldPeople /> },
     { id: 'sharing', label: 'Sharing', show: true, body: <SharedPages /> },
+    { id: 'features', label: 'Features', show: gm && !!wsId, body: <FeaturesSection /> },
     { id: 'accounts', label: 'Accounts', show: owner, body: <AccountsSection /> },
     { id: 'backups', label: 'Backups', show: owner, body: <BackupsSection /> },
     { id: 'plugins', label: 'Plugins', show: owner, body: <PluginsSection /> },
     { id: 'desktop', label: 'Desktop app', show: IN_DESKTOP_APP, body: <DesktopSettings /> },
     { id: 'me', label: 'My account', show: true, body: <MyAccountSection /> },
   ].filter((s) => s.show)
-  const [current, setCurrent] = useState('appearance')
+  const [current, setCurrent] = useState(section ?? 'appearance')
+  useEffect(() => { if (section) setCurrent(section) }, [section])
   const active = sections.find((s) => s.id === current) ?? sections[0]
   return (
     <div className="view settings-view">

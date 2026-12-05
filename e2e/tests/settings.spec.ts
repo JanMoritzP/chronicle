@@ -1,5 +1,5 @@
 import { expect, grantAccess, test, unique } from '../fixtures'
-import { answerPrompt, confirmDialog, dialog, openPage, openSettings, openView } from '../lib/ui'
+import { answerPrompt, confirmDialog, dialog, editorOf, focusEnd, openPage, openSettings, openView, sidebar } from '../lib/ui'
 
 const THEMES = ['Parchment', 'Linen', 'Sage', 'Tide', 'Rosewood', 'Feywild', 'Sepia', 'Clear', 'Tavern', 'Ink', 'Forest', 'Dusk', 'Slate', 'Crypt', 'Underdark', 'Void', 'High contrast']
 const DARK = ['Tavern', 'Ink', 'Forest', 'Dusk', 'Slate', 'Crypt', 'Underdark', 'Void', 'High contrast']
@@ -425,4 +425,72 @@ test('a system pack can add its own fields to a character sheet', { tag: '@featu
   await openPage(app, 'Brann')
   await expect(app.getByLabel('Doom', { exact: true })).toHaveValue('3')
   await expect(app.getByLabel('Patron', { exact: true })).toHaveValue('The Hollow King')
+})
+
+test('a GM turns features off for the world, they disappear, and they come back when turned on', { tag: '@feature:settings.features' }, async ({ app, api, world, makePage, as }) => {
+  await makePage('Ambush', { content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hit for ' }, { type: 'diceRoll', attrs: { expr: '2d6+3', label: 'Damage' } }] }] } })
+  await app.reload()
+  await openView(app, 'Boards')
+
+  await openSettings(app, 'Features')
+  const features = app.getByRole('region', { name: 'Features' })
+  await features.getByLabel('Find a feature').fill('boards')
+  await expect(features.getByRole('switch')).toHaveCount(1)
+  const boards = features.getByRole('switch', { name: 'Boards' })
+  await expect(boards).toHaveAttribute('aria-checked', 'true')
+  await boards.click()
+  await expect(boards).toHaveAttribute('aria-checked', 'false')
+  await features.getByLabel('Find a feature').fill('')
+  await features.getByRole('switch', { name: 'Dice chips' }).click()
+  await expect(features.getByRole('switch', { name: 'Dice chips' })).toHaveAttribute('aria-checked', 'false')
+  // a whole group at once
+  const toolkit = features.getByRole('region', { name: 'Toolkit' })
+  await toolkit.getByRole('button', { name: 'Turn all off' }).click()
+  await expect(toolkit.getByRole('switch', { name: 'Generators' })).toHaveAttribute('aria-checked', 'false')
+
+  // gone from the sidebar and the palette; the board tab says so; the server refuses a new board
+  await expect(sidebar(app).getByRole('button', { name: 'Boards', exact: true })).toHaveCount(0)
+  await expect(sidebar(app).getByRole('button', { name: 'Generators', exact: true })).toHaveCount(0)
+  await app.getByTitle(/^Back/).click()
+  await expect(app.getByText('Boards is turned off for this world.')).toBeVisible()
+  await app.getByRole('button', { name: /^Search/ }).click()
+  await app.getByLabel('Search pages, text, tags, or commands').fill('/open')
+  await expect(app.locator('.result', { hasText: 'Open settings' })).toBeVisible()
+  await expect(app.locator('.result', { hasText: 'Open boards' })).toHaveCount(0)
+  await app.keyboard.press('Escape')
+  const refused = await api.post(`/api/workspaces/${world.id}/boards`, { data: { name: 'Suspects' } })
+  expect(refused.status()).toBe(403)
+  expect((await refused.json()).error).toContain('turned off for this world')
+
+  // a dice chip already in a page stays, but /dice is no longer offered
+  await openPage(app, 'Ambush')
+  await expect(editorOf(app).locator('.dice-chip')).toContainText('2d6+3')
+  await focusEnd(app)
+  await app.keyboard.type('/dice')
+  await expect(app.locator('.suggest')).not.toContainText('Dice roll')
+  await app.keyboard.press('Escape')
+  // take the typed command out again, or it offers itself once dice are back on
+  for (let i = 0; i < 5; i++) await app.keyboard.press('Backspace')
+  await expect(editorOf(app)).not.toContainText('/dice')
+
+  // only a GM changes the switches
+  await grantAccess(world.id, 'editor')
+  const { api: editor } = await as('editor', world.id)
+  const denied = await editor.patch(`/api/workspaces/${world.id}`, { data: { settings: { features: { boards: true } } } })
+  expect(denied.status()).toBe(403)
+
+  // on again: everything is back
+  await openSettings(app, 'Features')
+  await features.getByRole('switch', { name: 'Boards' }).click()
+  await features.getByRole('switch', { name: 'Dice chips' }).click()
+  await toolkit.getByRole('button', { name: 'Turn all on' }).click()
+  await expect(features.getByRole('switch', { name: 'Boards' })).toHaveAttribute('aria-checked', 'true')
+  await expect(toolkit.getByRole('switch', { name: 'Generators' })).toHaveAttribute('aria-checked', 'true')
+  await expect(sidebar(app).getByRole('button', { name: 'Boards', exact: true })).toBeVisible()
+  await expect(sidebar(app).getByRole('button', { name: 'Generators', exact: true })).toBeVisible()
+  await api.json('post', `/api/workspaces/${world.id}/boards`, { name: 'Suspects' })
+  await openPage(app, 'Ambush')
+  await focusEnd(app)
+  await app.keyboard.type('/dice')
+  await expect(app.locator('.suggest')).toContainText('Dice roll')
 })

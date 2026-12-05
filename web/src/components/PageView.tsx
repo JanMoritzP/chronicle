@@ -1,6 +1,7 @@
 import { EditorContent, useEditor } from '@tiptap/react'
 import { BookMarked, BookUp, Check, Clock, CloudSun, Link2, Copy, CopyPlus, Download, Globe, ImagePlus, LayoutTemplate, Lock, Maximize2, MoreHorizontal, MoveHorizontal, PanelRightOpen, Printer, Star, Trash2, Users } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useFeature } from '../lib/useFeature'
 import { MOODS, setPageMood, type Mood } from '../themes'
 import { api, ApiError } from '../api'
 import { buildExtensions } from '../editor/extensions'
@@ -113,6 +114,10 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
   const menuBox = useRef<HTMLDivElement>(null)
   const favourite = useIsFavourite(page.id)
   const canPages = useCan('pages')
+  const on = {
+    favourites: useFeature('favourites'), export: useFeature('export'), copy: useFeature('copy'), templates: useFeature('templates'),
+    share: useFeature('share'), characters: useFeature('characters'), relations: useFeature('relations'), maps: useFeature('maps'), timeline: useFeature('timeline'),
+  }
   // an opened page is no longer "changed since your last visit"
   useEffect(() => { usePrefs.getState().read(page.id) }, [page.id])
   const closeMenu = useCallback(() => setShowMenu(false), [])
@@ -533,8 +538,8 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
           <span className="save-state" data-state={state}>{readOnly ? (conn === 'offline' ? 'Offline' : 'Read-only') : conn === 'offline' ? 'Offline, changes sync later' : !live ? 'Connecting…' : save === 'saved' ? 'Saved' : save === 'saving' ? 'Saving…' : save === 'error' ? 'Offline, retrying…' : 'Unsaved'}</span>
           <button className="icon-btn" aria-label="Page width" title={`Page width: ${PAGE_WIDTHS.find((w) => w.id === width)?.label}. Click for ${nextWidth.label.toLowerCase()}.`} onClick={() => setPageWidth(nextWidth.id)}><MoveHorizontal size={16} /></button>
           <button className="icon-btn" title="Zen mode (Alt+Z)" onClick={() => useStore.getState().setUi({ zen: true })}><Maximize2 size={16} /></button>
-          <button className={`icon-btn ${favourite ? 'on' : ''}`} title={favourite ? 'Remove from favourites' : 'Add to favourites (top of the sidebar)'} aria-label={favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={favourite}
-            onClick={() => usePrefs.getState().toggleFavourite(page.id).catch((e) => alertDialog(e.message))}><Star size={16} fill={favourite ? 'currentColor' : 'none'} /></button>
+          {on.favourites && <button className={`icon-btn ${favourite ? 'on' : ''}`} title={favourite ? 'Remove from favourites' : 'Add to favourites (top of the sidebar)'} aria-label={favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={favourite}
+            onClick={() => usePrefs.getState().toggleFavourite(page.id).catch((e) => alertDialog(e.message))}><Star size={16} fill={favourite ? 'currentColor' : 'none'} /></button>}
           <button className="icon-btn" title="Open in split view" onClick={() => nav({ type: 'page', id: page.id }, { split: true })}><PanelRightOpen size={16} /></button>
           <button className="icon-btn" title="Version history" onClick={() => setShowHistory(true)}><Clock size={16} /></button>
           <button className="icon-btn" title="Print or save as PDF (Ctrl+P)" aria-label="Print" onClick={() => window.print()}><Printer size={16} /></button>
@@ -548,9 +553,9 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
                     <button onClick={async () => { await flush(); await useStore.getState().deletePage(page.id) }}><Trash2 size={15} /> Move to trash</button>
                   </> : <>
                   {canPages && <button onClick={async () => { setShowMenu(false); await flush(); useStore.getState().duplicatePage(page.id).catch((e) => alertDialog(e.message)) }}><CopyPlus size={15} /> Duplicate</button>}
-                  <button onClick={async () => { setShowMenu(false); await flush(); downloadMarkdown(page.id) }}><Download size={15} /> Export as Markdown</button>
-                  <button onClick={async () => { setShowMenu(false); await flush(); useStore.getState().setUi({ copyPages: [page.id] }) }}><Copy size={15} /> Copy to another world…</button>
-                  <button onClick={async () => {
+                  {on.export && <button onClick={async () => { setShowMenu(false); await flush(); downloadMarkdown(page.id) }}><Download size={15} /> Export as Markdown</button>}
+                  {on.copy && <button onClick={async () => { setShowMenu(false); await flush(); useStore.getState().setUi({ copyPages: [page.id] }) }}><Copy size={15} /> Copy to another world…</button>}
+                  {on.templates && <button onClick={async () => {
                     setShowMenu(false)
                     const name = (await askText('Save as template', { label: 'Template name (you will type /name to use it)', initial: title || '', okLabel: 'Save' }))?.trim()
                     if (!name || !editor) return
@@ -559,7 +564,7 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
                       useStore.getState().upsertTemplate(t)
                       alertDialog(`Type /${t.slug} in any page to insert it.`, 'Template saved')
                     } catch (e: any) { alertDialog(e.message) }
-                  }}><LayoutTemplate size={15} /> Save as template…</button>
+                  }}><LayoutTemplate size={15} /> Save as template…</button>}
                   <button title="Turns the names of spells, conditions, abilities and other library entries in the text into links" onClick={async () => {
                     setShowMenu(false)
                     if (!editor) return
@@ -579,7 +584,7 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
                     alertDialog(n ? `${n === 1 ? '1 page name is' : `${n} page names are`} now linked.` : 'Every page name in the text is linked already.', n ? 'Links added' : 'Nothing to link')
                   }}><Link2 size={15} /> Link page names</button>
                   <button title="Copies the page into one of your libraries, so every world on this server can add it" onClick={async () => { setShowMenu(false); await flush(); setPushing(true) }}><BookUp size={15} /> {isHomebrewKey(meta?.library) ? 'Update in the library…' : 'Put in a library…'}</button>
-                  <button onClick={() => { setShowMenu(false); setShowShare(true) }}><Globe size={15} /> Share publicly…</button>
+                  {on.share && <button onClick={() => { setShowMenu(false); setShowShare(true) }}><Globe size={15} /> Share publicly…</button>}
                   {gm && <>
                     <div className="menu-label">Mood of this page</div>
                     {[null, ...MOODS.map((m) => m.id)].map((m) => (
@@ -678,7 +683,7 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
               token: typeof props.data?.token === 'string' ? props.data.token : undefined,
               ...(readOnly ? {} : { set: (k: PictureKey, url: string | null) => setTypeValue(k, url), pick: pickImage }),
             }} /></>
-        ) : pageType?.id === 'pc' && !readOnly && !zen ? (
+        ) : pageType?.id === 'pc' && !readOnly && !zen && on.characters ? (
           <div className="cs-start">
             <div>
               <b>No character sheet yet</b>
@@ -713,8 +718,8 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
                 {pageType && <><dt>Type</dt><dd>{pageType.name}</dd></>}
               </dl>
             </div>
-            <PageWorldSection pageId={page.id} readOnly={viewer || own} version={worldVersion} />
-            <PageRelationsSection pageId={page.id} readOnly={viewer || own} version={worldVersion} />
+            {(on.maps || on.timeline) && <PageWorldSection pageId={page.id} readOnly={viewer || own} version={worldVersion} />}
+            {on.relations && <PageRelationsSection pageId={page.id} readOnly={viewer || own} version={worldVersion} />}
             <div className="section">
               <h3>Linked from{backlinks.length > 0 && <span className="count">{backlinks.length}</span>}</h3>
               {backlinks.length ? backlinks.map((b) => {

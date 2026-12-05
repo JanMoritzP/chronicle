@@ -35,7 +35,7 @@ export type View =
   | { type: 'pagetype'; id: string }
   | { type: 'stattemplates' }
   | { type: 'stattemplate'; id: string }
-  | { type: 'settings' }
+  | { type: 'settings'; section?: string }
   | { type: 'manual' }
 
 export interface OnlinePerson { id: string; username: string }

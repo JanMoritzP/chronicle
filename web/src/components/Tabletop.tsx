@@ -7,6 +7,7 @@ import { speedNow } from '../lib/systems'
 import { askText, confirmDialog } from '../lib/dialog'
 import { colorFor } from '../lib/collab'
 import { useStore } from '../store'
+import { useFeature } from '../lib/useFeature'
 import { TableEngine, type Tool } from '../tabletop/engine'
 import { snap } from '../tabletop/grid'
 import { isLightSource, joinTable, leaveTable, loadTables, onTableMessage, sendTable, useTable, type DrawKind, type Scene, type Token } from '../tabletop/state'
@@ -71,6 +72,8 @@ export function TableView() {
   const combat = useTable((s) => s.combat)
   const unread = useTable((s) => s.unread)
   const narrow = useNarrow()
+  // parts of the table a GM turned off for the world
+  const on = { combat: useFeature('combat'), encounters: useFeature('encounters'), handouts: useFeature('handouts'), games: useFeature('decks') }
   const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia('(max-width: 900px)').matches)
   useEffect(() => { setPanelOpen(!narrow) }, [narrow])
   const host = useRef<HTMLDivElement>(null)
@@ -327,12 +330,12 @@ export function TableView() {
 
   const tabs: { id: typeof panel; label: string; icon: React.ReactNode; badge?: string; show: boolean }[] = [
     { id: 'token', label: 'Token', icon: <MousePointer2 size={16} />, show: true },
-    { id: 'combat', label: 'Combat', icon: <Swords size={16} />, badge: combat.active ? `R${combat.round}` : undefined, show: true },
+    { id: 'combat', label: 'Combat', icon: <Swords size={16} />, badge: combat.active ? `R${combat.round}` : undefined, show: on.combat },
     { id: 'chat', label: 'Chat', icon: <MessageSquare size={16} />, badge: unread > 0 && panel !== 'chat' ? String(unread) : undefined, show: true },
     { id: 'scene', label: 'Scene', icon: <MapIcon size={16} />, show: gm },
-    { id: 'encounters', label: 'Encounters', icon: <Skull size={16} />, show: gm },
-    { id: 'handouts', label: 'Handouts', icon: <ScrollText size={16} />, show: true },
-    { id: 'games', label: 'Tables and decks', icon: <Dices size={16} />, show: true },
+    { id: 'encounters', label: 'Encounters', icon: <Skull size={16} />, show: gm && on.encounters },
+    { id: 'handouts', label: 'Handouts', icon: <ScrollText size={16} />, show: on.handouts },
+    { id: 'games', label: 'Tables and decks', icon: <Dices size={16} />, show: on.games },
     { id: 'table', label: 'Table', icon: <Settings2 size={16} />, show: true },
   ]
   const title: Record<typeof panel, string> = { token: one ? (isLightSource(one) ? (one.data.obscure ? (one.data.obscure.kind === 'fog' ? 'Fog' : 'Magical darkness') : 'Light') : one.name || 'Token') : selected.length > 1 ? `${selected.length} tokens` : selectedTile ? 'Prop' : 'Tokens', combat: 'Combat', chat: 'Chat and dice', scene: scene?.name ?? 'Scene', encounters: 'Encounters', handouts: 'Handouts', games: 'Tables, decks and sound', table: 'The table' }
@@ -492,10 +495,10 @@ export function TableView() {
               {panel === 'scene' && gm && !scene && <p className="muted tt-hint">Create a scene first.</p>}
               {panel === 'table' && <TablePanel />}
               {panel === 'chat' && <ChatPanel />}
-              {panel === 'handouts' && <HandoutsPanel />}
-              {panel === 'games' && <TablesAndDecks />}
-              {panel === 'combat' && <CombatPanel />}
-              {panel === 'encounters' && gm && <EncounterPanel />}
+              {panel === 'handouts' && on.handouts && <HandoutsPanel />}
+              {panel === 'games' && on.games && <TablesAndDecks />}
+              {panel === 'combat' && on.combat && <CombatPanel />}
+              {panel === 'encounters' && gm && on.encounters && <EncounterPanel />}
             </div>
           </aside>
         )}
@@ -515,7 +518,7 @@ export function TableView() {
             if (mine && !st.selected.length) useTable.setState({ selected: [mine.id], selectedTile: null })
             setPanel('token'); setPanelOpen(true)
           }}><UserRound size={18} /><span>Me</span></button>
-          <button className={panelOpen && panel === 'combat' ? 'on' : ''} aria-label="Combat" onClick={() => { setPanel('combat'); setPanelOpen(true) }}><Swords size={18} /><span>{combat.active ? `Round ${combat.round}` : 'Combat'}</span></button>
+          {on.combat && <button className={panelOpen && panel === 'combat' ? 'on' : ''} aria-label="Combat" onClick={() => { setPanel('combat'); setPanelOpen(true) }}><Swords size={18} /><span>{combat.active ? `Round ${combat.round}` : 'Combat'}</span></button>}
           <button className={panelOpen && panel === 'chat' ? 'on' : ''} aria-label="Chat and dice" onClick={() => { setPanel('chat'); setPanelOpen(true) }}><Dices size={18} /><span>Chat{unread > 0 && !(panelOpen && panel === 'chat') ? ` (${unread})` : ''}</span></button>
           <button className={panelOpen && (panel === 'table' || panel === 'scene' || panel === 'encounters') ? 'on' : ''} aria-label="More" onClick={() => { setPanel(gm ? 'scene' : 'table'); setPanelOpen(true) }}><Ellipsis size={18} /><span>More</span></button>
         </nav>

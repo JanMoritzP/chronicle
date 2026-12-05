@@ -1,5 +1,8 @@
 import { ArrowLeft, ArrowRight, Menu, Plus, SplitSquareHorizontal, X } from 'lucide-react'
 import { canNow } from './lib/access'
+import { featureOfView } from './lib/features'
+import { featureOn, useFeature } from './lib/useFeature'
+import { FeatureOff } from './components/FeatureOff'
 import { useEffect, useState } from 'react'
 import { CaptureDialog, SessionNoteDialog } from './components/Capture'
 import { CopyDialog } from './components/CopyDialog'
@@ -105,6 +108,10 @@ function viewTitle(v: View, pages: { id: string; title: string }[]) {
 }
 
 function ViewRouter({ view }: { view: View }) {
+  // a view whose feature a GM turned off for the world says so instead
+  const feature = featureOfView(view.type)
+  const on = useFeature(feature?.id ?? '')
+  if (feature && !on) return <FeatureOff feature={feature} />
   switch (view.type) {
     case 'home': return <HomeView />
     case 'page': return <PageView id={view.id} anchor={view.anchor} />
@@ -112,7 +119,7 @@ function ViewRouter({ view }: { view: View }) {
     case 'zettels': return <ZettelView />
     case 'tag': return <TagView tag={view.tag} />
     case 'trash': return <TrashView />
-    case 'settings': return <SettingsView />
+    case 'settings': return <SettingsView section={view.section} />
     case 'manual': return <ManualView />
     case 'maps': return <MapsView />
     case 'tabletop': return <TableView />
@@ -184,17 +191,17 @@ function Shell() {
         case 'search': st.setUi({ searchOpen: !st.searchOpen, searchInitial: '' }); break
         // players make notes and quick notes of their own
         case 'newPage': if (canNow('pages')) st.createPage().catch(() => {}); break
-        case 'capture': if (canNow('quicknotes')) st.setUi({ captureOpen: true }); break
-        case 'sessionNote': if (!readOnly && st.wsId) st.setUi({ sessionNoteOpen: true }); break
+        case 'capture': if (canNow('quicknotes') && featureOn('zettels')) st.setUi({ captureOpen: true }); break
+        case 'sessionNote': if (!readOnly && st.wsId && featureOn('sessions')) st.setUi({ sessionNoteOpen: true }); break
         case 'zen': st.setUi({ zen: !st.zen }); break
         case 'back': st.back(); break
         case 'forward': st.forward(); break
         case 'closeTab': st.closeTab(st.activeTab); break
         case 'toggleSidebar': st.setUi({ sidebarOpen: !st.sidebarOpen }); break
-        case 'graph': st.navigate({ type: 'graph' }); break
-        case 'zettels': st.navigate({ type: 'zettels' }); break
-        case 'todos': st.navigate({ type: 'todos' }); break
-        case 'library': if (!readOnly) st.setUi({ libraryOpen: !st.libraryOpen }); break
+        case 'graph': if (featureOn('graph')) st.navigate({ type: 'graph' }); break
+        case 'zettels': if (featureOn('zettels')) st.navigate({ type: 'zettels' }); break
+        case 'todos': if (featureOn('todos')) st.navigate({ type: 'todos' }); break
+        case 'library': if (!readOnly && featureOn('library')) st.setUi({ libraryOpen: !st.libraryOpen }); break
       }
     }
     const onMouse = (e: MouseEvent) => {

@@ -12,6 +12,7 @@ import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { startMapUpload } from '../lib/mapUpload'
 import { useWorld } from '../lib/world'
 import { useStore } from '../store'
+import { useFeature } from '../lib/useFeature'
 import type { Geometry, MapFull, MapItem, Pt } from '../types'
 import { DEFAULT_COLOR, MapInspector } from './MapInspector'
 import { isHidden } from './ThingAccess'
@@ -74,6 +75,7 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
   const [activeLayer, setActiveLayer] = useState<string | null>(full.layers[0]?.id ?? null)
   const [draft, setDraft] = useState<Pt[]>([])
   const [pace, setPace] = useState<PaceId>(savedPace)
+  const travelOn = useFeature('travel')
   const [zoom, setZoom] = useState(0)
   const [showLayers, setShowLayers] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
@@ -501,7 +503,7 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
         {measuring && (
           <div className="map-hint">
             <b>{draft.length ? formatDistance(measureLen, scale) : 'Click to start measuring'}</b>
-            {draft.length > 1 && scale && (
+            {draft.length > 1 && scale && travelOn && (
               <span className="map-travel">
                 <span aria-label="Travel time">{travelTime(measureLen * scale, pace)}</span>
                 <Select value={pace} onChange={(v) => { setPace(v as PaceId); savePace(v as PaceId) }} title="How the party travels">

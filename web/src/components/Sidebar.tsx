@@ -8,6 +8,7 @@ import { PageMenu } from './PageMenu'
 import { useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { hasRule, useIsGm, useCan } from '../lib/access'
+import { useFeature } from '../lib/useFeature'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { buildTagTree, type TagNode } from '../lib/data'
 import { currentView, useStore, type View } from '../store'
@@ -43,11 +44,13 @@ const fitMenu = (el: HTMLDivElement | null) => {
 
 const NAV_PARENT: Partial<Record<View['type'], View['type']>> = { template: 'templates', pagetype: 'pagetypes', stattemplate: 'stattemplates' }
 
-function NavItem({ icon, label, to, badge = 0, badgeTitle }: { icon: React.ReactNode; label: string; to: View; badge?: number; badgeTitle?: string }) {
+function NavItem({ icon, label, to, badge = 0, badgeTitle, feature = '' }: { icon: React.ReactNode; label: string; to: View; badge?: number; badgeTitle?: string; feature?: string }) {
   const navigate = useStore((s) => s.navigate)
   const tab = useStore((s) => s.tabs.find((t) => t.id === s.activeTab) ?? s.tabs[0])
+  const on = useFeature(feature)
   const type = currentView(tab).type
   const active = (NAV_PARENT[type] ?? type) === to.type
+  if (!on) return null
   return (
     <div className={`side-item nav ${active ? 'active' : ''}`} tabIndex={0} role="button" aria-label={label} aria-current={active ? 'page' : undefined}
       onClick={() => navigate(to)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(to) } }}>
@@ -72,6 +75,9 @@ export function Sidebar() {
   const gm = useIsGm()
   const canPages = useCan('pages'), canCharacters = useCan('characters'), canFolders = useCan('folders'), canNotes = useCan('quicknotes')
   const [accessFor, setAccessFor] = useState<string | null>(null)
+  const zettelsOn = useFeature('zettels'), favouritesOn = useFeature('favourites'), tagsOn = useFeature('tags'), newsOn = useFeature('whatsnew')
+  const designerOn = useFeature('pagetypes'), importOn = useFeature('import'), copyOn = useFeature('copy')
+  const capture = canNotes && zettelsOn
   const [pageMenu, setPageMenu] = useState<{ x: number; y: number; pageId: string } | null>(null)
   const favIds = usePrefs((s) => s.prefs?.favourites)
   const favourites = useMemo(() => (favIds ?? []).map((id) => data.pages.find((p) => p.id === id)).filter((p): p is PageMeta => !!p), [favIds, data.pages])
@@ -227,7 +233,7 @@ export function Sidebar() {
     >
       <PageIcon page={p} />
       <span className="grow ellipsis">{p.title || 'Untitled'}</span>
-      {news.has(p.id) && <span className="new-dot" title="Changed since your last visit" aria-label="Changed since your last visit" />}
+      {newsOn && news.has(p.id) && <span className="new-dot" title="Changed since your last visit" aria-label="Changed since your last visit" />}
       {(gm || p.mine) && hasRule(p.access) && <Lock size={12} className="muted" aria-label="Has its own access setting" />}
     </div>
   )
@@ -249,44 +255,44 @@ export function Sidebar() {
         <button className="search-trigger" onClick={() => useStore.getState().setUi({ searchOpen: true, searchInitial: '' })}>
           <Search size={15} /> <span className="grow">Search</span> <kbd className="kbd">Ctrl K</kbd>
         </button>
-        {(canPages || canCharacters || canFolders || canNotes) && (
+        {(canPages || canCharacters || canFolders || capture) && (
           // what a GM lets this person make (permissions.ts); a player who reads the world gets notes and characters of their own
           <div className="side-actions">
             {canPages && <button className="btn primary new-page" onClick={() => useStore.getState().createPage().catch((e) => alertDialog(e.message))}><FilePlus2 size={15} /> {readOnly ? 'New note' : 'New page'}</button>}
             {canCharacters && (readOnly || !canPages) && <button className="btn square" title="New character" aria-label="New character" onClick={() => useStore.getState().createPage({ type: 'pc' }).catch((e) => alertDialog(e.message))}><UserPlus size={15} /></button>}
             {canPages && !readOnly && <button className="btn square" title="New special page (person, monster, location…)" aria-label="New special page" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTypeMenu({ x: r.left, y: r.bottom + 4, folderId: null }) }}><Shapes size={15} /></button>}
             {canFolders && <button className="btn square" title="New folder" aria-label="New folder" onClick={() => newFolder(null)}><FolderPlus size={15} /></button>}
-            {canNotes && <button className="btn square" title="Quick capture (Alt+C)" aria-label="Quick capture" onClick={() => useStore.getState().setUi({ captureOpen: true })}><Zap size={15} /></button>}
+            {capture && <button className="btn square" title="Quick capture (Alt+C)" aria-label="Quick capture" onClick={() => useStore.getState().setUi({ captureOpen: true })}><Zap size={15} /></button>}
           </div>
         )}
       </div>
       <div className="scroll">
         <nav className="nav-group" aria-label="Play">
-          <NavItem icon={<Inbox size={15} />} label="Zettelkasten" badge={unprocessed} to={{ type: 'zettels' }} />
-          <NavItem icon={<Swords size={15} />} label="Tabletop" to={{ type: 'tabletop' }} />
-          <NavItem icon={<BookOpen size={15} />} label="Sessions" to={{ type: 'sessions' }} />
-          {worldGm && <NavItem icon={<HeartPulse size={15} />} label="Party" to={{ type: 'party' }} />}
+          <NavItem icon={<Inbox size={15} />} label="Zettelkasten" feature="zettels" badge={unprocessed} to={{ type: 'zettels' }} />
+          <NavItem icon={<Swords size={15} />} label="Tabletop" feature="tabletop" to={{ type: 'tabletop' }} />
+          <NavItem icon={<BookOpen size={15} />} label="Sessions" feature="sessions" to={{ type: 'sessions' }} />
+          {worldGm && <NavItem icon={<HeartPulse size={15} />} label="Party" feature="party" to={{ type: 'party' }} />}
           {worldGm && <NavItem icon={<ShieldCheck size={15} />} label="Permissions" to={{ type: 'permissions' }} />}
-          <NavItem icon={<ListTodo size={15} />} label="Todos" badge={openTodos} to={{ type: 'todos' }} />
-          <NavItem icon={<Flag size={15} />} label="Quest log" to={{ type: 'quests' }} />
-          <NavItem icon={<MessageSquare size={15} />} label="Comments" badge={unreadComments} badgeTitle="Open comments for you" to={{ type: 'comments' }} />
+          <NavItem icon={<ListTodo size={15} />} label="Todos" feature="todos" badge={openTodos} to={{ type: 'todos' }} />
+          <NavItem icon={<Flag size={15} />} label="Quest log" feature="quests" to={{ type: 'quests' }} />
+          <NavItem icon={<MessageSquare size={15} />} label="Comments" feature="comments" badge={unreadComments} badgeTitle="Open comments for you" to={{ type: 'comments' }} />
         </nav>
         <nav className="nav-group" aria-label="World">
-          <NavItem icon={<Network size={15} />} label="Graph" to={{ type: 'graph' }} />
-          <NavItem icon={<MapIcon size={15} />} label="Maps" to={{ type: 'maps' }} />
-          <NavItem icon={<CalendarDays size={15} />} label="Timeline" to={{ type: 'timeline' }} />
-          <NavItem icon={<Users size={15} />} label="Relations" to={{ type: 'relations' }} />
-          <NavItem icon={<StickyNote size={15} />} label="Boards" to={{ type: 'boards' }} />
+          <NavItem icon={<Network size={15} />} label="Graph" feature="graph" to={{ type: 'graph' }} />
+          <NavItem icon={<MapIcon size={15} />} label="Maps" feature="maps" to={{ type: 'maps' }} />
+          <NavItem icon={<CalendarDays size={15} />} label="Timeline" feature="timeline" to={{ type: 'timeline' }} />
+          <NavItem icon={<Users size={15} />} label="Relations" feature="relations" to={{ type: 'relations' }} />
+          <NavItem icon={<StickyNote size={15} />} label="Boards" feature="boards" to={{ type: 'boards' }} />
         </nav>
         <nav className="nav-group" aria-label="Toolkit">
-          <NavItem icon={<Library size={15} />} label="Library" to={{ type: 'library' }} />
-          <NavItem icon={<LayoutTemplate size={15} />} label="Templates" to={{ type: 'templates' }} />
-          <NavItem icon={<Dices size={15} />} label="Generators" to={{ type: 'generators' }} />
-          <NavItem icon={<Shapes size={15} />} label="Special pages" to={{ type: 'pagetypes' }} />
-          <NavItem icon={<ScrollText size={15} />} label="Stat block forms" to={{ type: 'stattemplates' }} />
+          <NavItem icon={<Library size={15} />} label="Library" feature="library" to={{ type: 'library' }} />
+          <NavItem icon={<LayoutTemplate size={15} />} label="Templates" feature="templates" to={{ type: 'templates' }} />
+          <NavItem icon={<Dices size={15} />} label="Generators" feature="generators" to={{ type: 'generators' }} />
+          <NavItem icon={<Shapes size={15} />} label="Special pages" feature="pagetypes" to={{ type: 'pagetypes' }} />
+          <NavItem icon={<ScrollText size={15} />} label="Stat block forms" feature="statforms" to={{ type: 'stattemplates' }} />
         </nav>
 
-        {favourites.length > 0 && (
+        {favouritesOn && favourites.length > 0 && (
           <>
             <div className="side-label">Favourites</div>
             <div role="list" aria-label="Favourites">
@@ -301,7 +307,7 @@ export function Sidebar() {
                   onContextMenu={(e) => { e.preventDefault(); setPageMenu({ x: e.clientX, y: e.clientY, pageId: p.id }) }}>
                   <Star size={14} className="fav-star" />
                   <span className="grow ellipsis">{p.title || 'Untitled'}</span>
-                  {news.has(p.id) && <span className="new-dot" title="Changed since your last visit" />}
+                  {newsOn && news.has(p.id) && <span className="new-dot" title="Changed since your last visit" />}
                 </div>
               ))}
             </div>
@@ -315,7 +321,7 @@ export function Sidebar() {
           {!data.pages.length && <div className="muted" style={{ padding: '6px 10px', fontSize: 13 }}>No pages yet.</div>}
         </div>
 
-        {tagTree.length > 0 && (
+        {tagsOn && tagTree.length > 0 && (
           <>
             <div className="side-label">Tags</div>
             {tagTree.map((n) => <TagItem key={n.full} node={n} depth={0} />)}
@@ -346,7 +352,7 @@ export function Sidebar() {
                 if (n?.trim()) useStore.getState().createWorkspace(n.trim()).catch((e) => alertDialog(e.message))
               }}><Plus size={14} /> New world</button>
             )}
-            {!readOnly && <button role="menuitem" onClick={() => { setWorldMenu(null); useStore.getState().setUi({ importOpen: true }) }}><Upload size={14} /> Import pages…</button>}
+            {!readOnly && importOn && <button role="menuitem" onClick={() => { setWorldMenu(null); useStore.getState().setUi({ importOpen: true }) }}><Upload size={14} /> Import pages…</button>}
           </div>
         </div>
       )}
@@ -358,7 +364,7 @@ export function Sidebar() {
                 <TypeIcon name={t.icon} size={15} /> {t.name}
               </button>
             ))}
-            <button onClick={() => { setTypeMenu(null); navigate({ type: 'pagetypes' }) }} style={{ color: 'var(--muted)', borderTop: '1px solid var(--border)' }}>Manage types…</button>
+            {designerOn && <button onClick={() => { setTypeMenu(null); navigate({ type: 'pagetypes' }) }} style={{ color: 'var(--muted)', borderTop: '1px solid var(--border)' }}>Manage types…</button>}
           </div>
         </div>
       )}
@@ -368,13 +374,13 @@ export function Sidebar() {
             {!readOnly && <>
               <button onClick={() => { const id = menu.folderId; setTypeMenu({ x: menu.x, y: menu.y, folderId: id }); setMenu(null) }}>New special page here…</button>
               {canFolders && <button onClick={() => { newFolder(menu.folderId); setMenu(null) }}>New subfolder</button>}
-              <button onClick={() => {
+              {copyOn && <button onClick={() => {
                 const inside = new Set([menu.folderId])
                 for (let grew = true; grew;) { grew = false; for (const f of data.folders) if (f.parentId && inside.has(f.parentId) && !inside.has(f.id)) { inside.add(f.id); grew = true } }
                 const ids = data.pages.filter((p) => p.folderId && inside.has(p.folderId)).map((p) => p.id)
                 setMenu(null)
                 if (ids.length) useStore.getState().setUi({ copyPages: ids }); else alertDialog('This folder has no pages.')
-              }}>Copy folder to another world…</button>
+              }}>Copy folder to another world…</button>}
               <button onClick={async () => {
                 const id = menu.folderId
                 setMenu(null)

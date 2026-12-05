@@ -5,6 +5,7 @@ import { formatDate, type Calendar } from '../lib/calendar'
 import { alertDialog } from '../lib/dialog'
 import { useWorld } from '../lib/world'
 import { useStore } from '../store'
+import { useFeature } from '../lib/useFeature'
 import type { WorldClock } from '../types'
 import { DateField } from './DateField'
 
@@ -30,7 +31,12 @@ export function addHours(c: WorldClock, hours: number): WorldClock {
 }
 
 /** The world's date with buttons to move it on: shown on the timeline and on Home. */
-export function WorldClockBar({ compact = false, hideEmpty = false }: { compact?: boolean; hideEmpty?: boolean }) {
+/** Gone while a GM has turned the feature off for the world. */
+export function WorldClockBar(props: { compact?: boolean; hideEmpty?: boolean }) {
+  return useFeature('worldclock') ? <WorldClockBarShown {...props} /> : null
+}
+
+function WorldClockBarShown({ compact = false, hideEmpty = false }: { compact?: boolean; hideEmpty?: boolean }) {
   const { clock, cal, canSet, set } = useWorldClock()
   const [editing, setEditing] = useState<WorldClock | null>(null)
   if (!clock && (!canSet || hideEmpty)) return null

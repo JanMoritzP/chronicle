@@ -6,6 +6,7 @@ import { liveBus } from '../lib/bus'
 import { alertDialog } from '../lib/dialog'
 import { usePrefs } from '../lib/prefs'
 import { useStore } from '../store'
+import { useFeature } from '../lib/useFeature'
 import type { Answer, NextSession } from '../types'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -54,7 +55,12 @@ const ICON: Record<Answer, React.ReactNode> = { yes: <Check size={13} />, maybe:
 const WORD: Record<Answer, string> = { yes: 'Can come', maybe: 'Maybe', no: 'Can not come' }
 
 /** The next game: when, a line about it, and, while no date is fixed, the dates proposed with who can come. */
-export function NextSessionPanel({ compact = false }: { compact?: boolean }) {
+/** Gone while a GM has turned the feature off for the world. */
+export function NextSessionPanel(props: { compact?: boolean }) {
+  return useFeature('nextsession') ? <NextSessionPanelShown {...props} /> : null
+}
+
+function NextSessionPanelShown({ compact = false }: { compact?: boolean }) {
   const { wsId, plan, canPlan, save } = useNextSession()
   const me = useStore((s) => s.user?.id)
   const prefs = usePrefs((s) => s.prefs)

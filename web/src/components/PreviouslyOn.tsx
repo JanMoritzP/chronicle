@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { liveBus } from '../lib/bus'
 import { useStore } from '../store'
+import { useFeature } from '../lib/useFeature'
 
 interface Node { type: string; text?: string; attrs?: Record<string, any>; content?: Node[] }
 const textOf = (n: Node): string => (n.type === 'wikilink' ? (n.attrs?.alias || n.attrs?.name || '') : n.text ?? '') + (n.content ?? []).map(textOf).join('')
@@ -23,7 +24,12 @@ export function recapOf(doc: Node | null | undefined, heading = 'Recap'): string
 }
 
 /** "Previously on…": the recap of the last session, for everyone who may read its page. Shown on Home and in Sessions. */
-export function PreviouslyOn({ compact = false }: { compact?: boolean }) {
+/** Gone while a GM has turned the feature off for the world. */
+export function PreviouslyOn(props: { compact?: boolean }) {
+  return useFeature('previouslyon') ? <PreviouslyOnShown {...props} /> : null
+}
+
+function PreviouslyOnShown({ compact = false }: { compact?: boolean }) {
   const wsId = useStore((s) => s.wsId)
   const navigate = useStore((s) => s.navigate)
   const [last, setLast] = useState<{ number: number; title: string; pageId: string; lines: string[] } | null>(null)

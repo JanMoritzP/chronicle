@@ -49,6 +49,9 @@ export function openLive(wsId: string | null): () => void {
     } else if (ev.k === 'time') {
       // the date in the world moved on, or the next session was planned
       useStore.setState((s) => ({ workspaces: s.workspaces.map((w) => (w.id === wsId ? { ...w, settings: { newPageTodo: 'Fill me', ...w.settings, clock: ev.clock ?? null, nextSession: ev.nextSession ?? null } } : w)) }))
+    } else if (ev.k === 'features') {
+      // a GM turned features of the world on or off
+      useStore.setState((s) => ({ workspaces: s.workspaces.map((w) => (w.id === wsId ? { ...w, settings: { newPageTodo: 'Fill me', ...w.settings, features: ev.features ?? {} } } : w)) }))
     } else if (ev.k === 'worlds') {
       st.refreshWorlds().catch(() => {})
     }

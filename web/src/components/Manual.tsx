@@ -289,6 +289,20 @@ const SECTIONS: Section[] = [
     ),
   },
   {
+    id: 'features', title: 'Turning features on and off', text: 'features turn off on switch hide disable enable simple fewer quest board tabletop dice export offline',
+    body: () => (
+      <>
+        <p>A GM can make a world simpler by turning off what the group does not use. Open Settings, <b>Features</b>: every part of Chronicle that can be switched is listed there by group (pages and editor, play, world, toolkit, tabletop, sharing), with a line on what it covers. Type in the box to find one, or turn a whole group on or off at once.</p>
+        <ul>
+          <li>Everything is on in a new world. The switches are for the whole world: players and GMs alike.</li>
+          <li>A feature that is off is gone from the sidebar, the search and its commands, the slash menu, Home and the menus of pages. Opening it from an old tab says it is turned off for this world.</li>
+          <li>Nothing is deleted. Blocks already in pages, such as dice chips, page lists or stat blocks, still show and work; turning the feature on again brings everything back as it was.</li>
+          <li>The server refuses changes to a feature that is off, such as a new board, map or timeline event, and downloads such as page and world export.</li>
+        </ul>
+      </>
+    ),
+  },
+  {
     id: 'keys', title: 'Keyboard shortcuts', text: 'shortcuts keys keyboard bindings',
     body: () => (
       <>

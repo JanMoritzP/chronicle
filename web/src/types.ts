@@ -82,6 +82,8 @@ export interface WorldSettings {
   clock?: WorldClock | null
   /** the next game: when, a line about it, and dates proposed to the players */
   nextSession?: NextSession | null
+  /** features the GM turned off for everyone (lib/features.ts): only those that are off, id → false */
+  features?: Record<string, boolean>
 }
 export interface WorldClock { t: number; hour: number }
 export interface NextSession { at: number | null; note: string; options: number[] }

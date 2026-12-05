@@ -8,6 +8,8 @@ import { formatDate } from '../lib/calendar'
 import type { PageMeta } from '../types'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { worldRoleNow } from '../lib/access'
+import { featureOfCommand } from '../lib/features'
+import { featureOn } from '../lib/useFeature'
 import { alertDialog } from '../lib/dialog'
 import { highlight } from '../lib/fuzzy'
 import { fuzzy } from '../lib/fuzzy'
@@ -94,6 +96,8 @@ export function SearchDialog() {
         ...st.workspaces.map((w) => ({ id: `ws-${w.id}`, label: `Switch world: ${w.name}`, run: () => st.selectWorkspace(w.id) })),
       ]
       return commands
+        // commands of a feature a GM turned off for the world are gone
+        .filter((c) => { const f = featureOfCommand(c.id); return !f || featureOn(f.id) })
         .map((c) => ({ c, h: fuzzy(cq, c.label) }))
         .filter((x) => x.h)
         .sort((a, b) => b.h!.score - a.h!.score)
@@ -102,7 +106,7 @@ export function SearchDialog() {
 
     const out: Row[] = []
     const parsed = parseQuery(q)
-    const filtered = hasFilters(parsed)
+    const filtered = featureOn('searchfilters') && hasFilters(parsed)
     // filters (type:, in:, #tags) narrow the pages; the words are then looked for in titles and text
     if (filtered) {
       const types = resolveTypes(data.pageTypes)
@@ -126,7 +130,7 @@ export function SearchDialog() {
     }
     if (!q) {
       // favourites first when nothing is typed
-      const favs = usePrefs.getState().prefs?.favourites ?? []
+      const favs = featureOn('favourites') ? usePrefs.getState().prefs?.favourites ?? [] : []
       const fav = favs.map((id) => data.pages.find((p) => p.id === id)).filter((p): p is PageMeta => !!p)
       return [...fav.map((p) => ({ key: `f:${p.id}`, group: 'Favourites', label: p.title || 'Untitled', icon: <Star size={15} />, run: nav({ type: 'page', id: p.id }) })), ...out]
     }
@@ -155,22 +159,22 @@ export function SearchDialog() {
         out.push({ key: `x:${p.id}`, group: hits.length > 15 ? `Full text (15 of ${hits.length}, narrow it with type:, in: or #tag)` : 'Full text', label: p.title || 'Untitled', sub: `…${p.text.slice(s, at + 70).replace(/\s+/g, ' ')}…`, icon: <FileText size={15} />, run: nav({ type: 'page', id: p.id }) })
       }
       // things that are not pages: timeline events, templates, and from the server markers, handouts and sessions
-      for (const e of useWorld.getState().events.filter((e) => wordsAt(e.title, words) >= 0).slice(0, 6)) {
+      for (const e of !featureOn('timeline') ? [] : useWorld.getState().events.filter((e) => wordsAt(e.title, words) >= 0).slice(0, 6)) {
         out.push({ key: `e:${e.id}`, group: 'Timeline', label: e.title, sub: formatDate(useWorld.getState().calendar, e.tStart), icon: <CalendarDays size={15} />, run: nav(e.pageId ? { type: 'page', id: e.pageId } : { type: 'timeline' }) })
       }
-      for (const t of (data.templates ?? []).filter((t) => wordsAt(`${t.name} ${t.description ?? ''}`, words) >= 0).slice(0, 5)) {
+      for (const t of !featureOn('templates') ? [] : (data.templates ?? []).filter((t) => wordsAt(`${t.name} ${t.description ?? ''}`, words) >= 0).slice(0, 5)) {
         out.push({ key: `t:${t.id}`, group: 'Templates', label: t.name, sub: `/${t.slug}`, icon: <LayoutTemplate size={15} />, run: nav({ type: 'template', id: t.id }) })
       }
-      for (const m of things?.q === q ? things.markers : []) {
+      for (const m of things?.q === q && featureOn('maps') ? things.markers : []) {
         out.push({ key: `m:${m.id}`, group: 'Map markers', label: m.title || 'Marker', sub: `on ${m.mapName}`, icon: <MapPin size={15} />, run: nav({ type: 'map', id: m.mapId, item: m.id }) })
       }
-      for (const h of things?.q === q ? things.handouts : []) {
+      for (const h of things?.q === q && featureOn('tabletop') && featureOn('handouts') ? things.handouts : []) {
         out.push({ key: `h:${h.id}`, group: 'Handouts', label: h.title, sub: h.text, icon: <ScrollText size={15} />, run: nav({ type: 'tabletop' }) })
       }
-      for (const s of things?.q === q ? things.sessions : []) {
+      for (const s of things?.q === q && featureOn('sessions') ? things.sessions : []) {
         out.push({ key: `s:${s.id}`, group: 'Sessions', label: `Session ${s.number}${s.title ? `: ${s.title}` : ''}`, sub: s.playedOn, icon: <BookOpen size={15} />, run: nav(s.pageId ? { type: 'page', id: s.pageId } : { type: 'sessions' }) })
       }
-      for (const z of data.zettels) {
+      for (const z of featureOn('zettels') ? data.zettels : []) {
         if (z.body.toLowerCase().includes(lower) || z.tags.some((t) => t.includes(lower))) {
           out.push({ key: `z:${z.id}`, group: 'Zettels', label: z.body.slice(0, 90), sub: z.pageId ? 'Processed' : z.tags.map((t) => `#${t}`).join(' '), icon: <Inbox size={15} />, run: nav({ type: 'zettels' }) })
         }

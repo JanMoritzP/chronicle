@@ -6,6 +6,7 @@ import { useIsGm } from '../lib/access'
 import { alertDialog, confirmDialog } from '../lib/dialog'
 import { dist, formatDistance, formatMeters, journeyTimes, pathLength, PACES, savedPace, travelTime } from '../lib/mapTime'
 import { useStore } from '../store'
+import { useFeature } from '../lib/useFeature'
 import type { Geometry, MapItem, MapLayer, MapMeta, Pt } from '../types'
 import { DateField } from './DateField'
 import { PagePicker } from './PagePicker'
@@ -59,6 +60,7 @@ function TimeCell({ cal, value, T, onChange, nullable, disabled }: {
 export function MapInspector(p: Props) {
   const { item, cal, T, canEdit } = p
   const pages = useStore((s) => s.data.pages)
+  const travelOn = useFeature('travel')
   const nav = useStore.getState().navigate
   const page = item.pageId ? pages.find((x) => x.id === item.pageId) : null
   const gm = useIsGm()
@@ -107,7 +109,7 @@ export function MapInspector(p: Props) {
         {canEdit && <button className="icon-btn" title="Delete (Del)" onClick={p.onDelete}><Trash2 size={15} /></button>}
         <button className="icon-btn" title="Close (Esc)" onClick={p.onClose}><X size={15} /></button>
       </div>
-      {item.kind === 'line' && p.scale && (() => {
+      {item.kind === 'line' && p.scale && travelOn && (() => {
         // how long the road is, and how long it takes at the pace last picked while measuring
         const m = pathLength(item.geometry as Pt[]) * p.scale
         const pace = savedPace()

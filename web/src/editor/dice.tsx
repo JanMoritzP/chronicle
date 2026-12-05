@@ -3,6 +3,7 @@ import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tip
 import { Dices } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { rollLocal, type LocalRoll } from '../lib/dice'
+import { featureOn } from '../lib/useFeature'
 
 /**
  * `[[2d6+3]]` in a page, the same roll syntax as the chat and roll tables: a chip that rolls when clicked.
@@ -71,7 +72,7 @@ export const DiceRoll = Node.create({
     return [new InputRule({
       find: TYPED,
       handler: ({ state, range, match }) => {
-        const d = parseDice(match[1])
+        const d = featureOn('dice') ? parseDice(match[1]) : null
         if (!d) return null
         state.tr.replaceWith(range.from, range.to, this.type.create(d))
       },
@@ -81,7 +82,7 @@ export const DiceRoll = Node.create({
     return [new PasteRule({
       find: PASTED,
       handler: ({ state, range, match }) => {
-        const d = parseDice(match[1])
+        const d = featureOn('dice') ? parseDice(match[1]) : null
         if (!d) return null
         state.tr.replaceWith(range.from, range.to, this.type.create(d))
       },

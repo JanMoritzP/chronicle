@@ -7,6 +7,7 @@ import { db, now } from '../db.js'
 import { publishWorld } from '../live.js'
 import { appendLive, revalidateCollab } from '../collab.js'
 import { may, permissionLabel, permissionsOf } from '../permissions.js'
+import { cleanSwitches } from '../features.js'
 import { emptyDoc, ensureHeadingIds, type DocNode } from '../doc.js'
 import { docToMarkdown } from '../markdown.js'
 import { parseSheet, patchSheet } from '../sheet.js'
@@ -78,6 +79,8 @@ const settingsSchema = z.object({
     note: z.string().max(300).default(''),
     options: z.array(z.number().int().min(0)).max(8).default([]),
   }).nullable(),
+  /** Features the GM turned off for everyone in the world (web/src/lib/features.ts): id → false; true turns one back on. */
+  features: z.record(z.string().max(40), z.boolean()),
 }).partial()
 
 export const DEFAULT_WORLD_SETTINGS = {
@@ -87,6 +90,7 @@ export const DEFAULT_WORLD_SETTINGS = {
   font: null as { body?: string | null; display?: string | null } | null,
   clock: null as { t: number; hour: number } | null,
   nextSession: null as { at: number | null; note: string; options: number[] } | null,
+  features: {} as Record<string, boolean>,
 }
 
 export function worldSettings(raw: string | null | undefined) {
@@ -104,6 +108,7 @@ export function worldSettings(raw: string | null | undefined) {
     ...(saved.customLook && typeof saved.customLook === 'object' ? { customLook: saved.customLook } : {}),
     ...(saved.font && typeof saved.font === 'object' ? { font: saved.font } : {}),
     ...(saved.clock && Number.isInteger(saved.clock.t) ? { clock: { t: saved.clock.t as number, hour: Number(saved.clock.hour) || 0 } } : {}),
+    features: cleanSwitches(saved.features),
     ...(saved.nextSession && typeof saved.nextSession === 'object' ? { nextSession: { at: saved.nextSession.at ?? null, note: String(saved.nextSession.note ?? ''), options: Array.isArray(saved.nextSession.options) ? saved.nextSession.options : [] } } : {}),
   }
 }
@@ -172,6 +177,8 @@ export async function contentRoutes(app: FastifyInstance) {
     if (look && worldRole(req.user!, id) !== 'gm') return reply.code(403).send({ error: 'Only a GM can change how the world looks.' })
     const sharing = b.data.settings?.sharedOnly !== undefined
     if (sharing && worldRole(req.user!, id) !== 'gm') return reply.code(403).send({ error: 'Only a GM can change who sees what.' })
+    const features = b.data.settings?.features !== undefined
+    if (features && worldRole(req.user!, id) !== 'gm') return reply.code(403).send({ error: 'Only a GM can turn features on or off.' })
     // the date in the world goes with the calendar, the next game with the session log (permissions.ts)
     const role = worldRole(req.user!, id)
     const clock = b.data.settings?.clock !== undefined
@@ -180,7 +187,10 @@ export async function contentRoutes(app: FastifyInstance) {
     if (plan && (!role || !may(id, req.user!.id, role, 'sessions'))) return reply.code(403).send({ error: 'A GM has not allowed you to plan sessions.' })
     if (b.data.name) db.prepare('UPDATE workspaces SET name = ? WHERE id = ?').run(b.data.name, id)
     if (b.data.settings) {
-      const next: Record<string, unknown> = { ...worldSettings(row.settings), ...b.data.settings }
+      const current = worldSettings(row.settings)
+      const next: Record<string, unknown> = { ...current, ...b.data.settings }
+      // the switches sent are merged into the stored ones; only what is off is kept
+      if (b.data.settings.features) next.features = cleanSwitches({ ...current.features, ...b.data.settings.features })
       if (typeof b.data.settings.pack === 'string') {
         // choosing a pack means playing by the engine it builds on
         const p = db.prepare('SELECT data FROM system_packs WHERE workspace_id = ? AND slug = ?').get(id, b.data.settings.pack) as { data: string } | undefined
@@ -200,6 +210,7 @@ export async function contentRoutes(app: FastifyInstance) {
     // who sees what changed for everyone: their lists reload and live editors are checked again
     if (sharing) { revalidateCollab(); publishWorld(id, { k: 'refresh', area: 'access' }) }
     if (clock || plan) publishWorld(id, { k: 'time', clock: settings.clock, nextSession: settings.nextSession })
+    if (features) publishWorld(id, { k: 'features', features: settings.features })
     return { ok: true, settings }
   })
 

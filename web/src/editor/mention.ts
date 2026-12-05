@@ -6,6 +6,7 @@ import { AtSign } from 'lucide-react'
 import { fuzzy } from '../lib/fuzzy'
 import { worldPeople } from '../lib/people'
 import { useStore } from '../store'
+import { featureOn } from '../lib/useFeature'
 import { suggestRender, type SuggestItem } from './suggest'
 
 /** Typing @ and a name leaves a comment for that person. */
@@ -23,7 +24,7 @@ export const Mentions = Extension.create({
         allow: ({ state }) => !state.selection.$from.parent.type.spec.code,
         items: async ({ query }): Promise<SuggestItem[]> => {
           const st = useStore.getState()
-          if (!st.wsId) return []
+          if (!st.wsId || !featureOn('comments')) return []
           const me = st.account?.username ?? st.user?.username ?? ''
           const people = await worldPeople(st.wsId)
           return people

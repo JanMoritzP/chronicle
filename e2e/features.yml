@@ -142,6 +142,9 @@ areas:
       - id: export
         name: "Export a world as a zip"
         files: [web/src/components/Views.tsx]
+      - id: settings.features
+        name: "A GM turns features on and off for a world: they leave the sidebar, palette and slash menu, the server refuses them, and they come back"
+        files: [web/src/lib/features.ts, web/src/components/FeatureSettings.tsx, web/src/components/FeatureOff.tsx, server/src/features.ts, server/src/access.ts]
 
   - id: pages
     name: Pages and folders

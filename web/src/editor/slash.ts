@@ -15,6 +15,8 @@ import { alertDialog, askText } from '../lib/dialog'
 import { useStore } from '../store'
 import { useWorld } from '../lib/world'
 import { worldDateText } from '../components/WorldClock'
+import { featureOfSlash } from '../lib/features'
+import { featureOn } from '../lib/useFeature'
 
 interface Cmd {
   id: string
@@ -204,10 +206,13 @@ function toItem(editor: Editor, cmd: Cmd, indices: number[] = [], group?: string
   }
 }
 
+/** Commands of the features a GM turned off for the world are left out; blocks already in pages stay. */
+const shown = (c: Cmd) => { const f = featureOfSlash(c.id); return !f || featureOn(f.id) }
+
 function items(editor: Editor, query: string): SuggestItem[] {
-  if (isChainSource(query)) return chainItems(editor, query)
+  if (isChainSource(query)) return featureOn('chains') ? chainItems(editor, query) : []
   if (/\s/.test(query)) return []
-  const all = [...templateCommands(), ...COMMANDS, ...statCommands()]
+  const all = [...(featureOn('templates') ? templateCommands() : []), ...[...COMMANDS, ...statCommands()].filter(shown)]
   // a bare "/": the last used first, then everything by group
   if (!query) {
     const recent = recentIds().map((id) => all.find((c) => c.id === id)).filter((c): c is Cmd => !!c)

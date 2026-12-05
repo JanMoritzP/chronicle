@@ -5,6 +5,7 @@ import { useCan, useIsGm } from '../lib/access'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { usePrefs } from '../lib/prefs'
 import { useDismiss } from '../lib/useDismiss'
+import { useFeature } from '../lib/useFeature'
 import { useStore } from '../store'
 import type { Folder } from '../types'
 
@@ -37,6 +38,7 @@ export function PageMenu({ x, y, pageId, onClose }: { x: number; y: number; page
   const gm = useIsGm()
   const canPages = useCan('pages')
   const fav = usePrefs((s) => !!s.prefs?.favourites.includes(pageId))
+  const favouritesOn = useFeature('favourites'), exportOn = useFeature('export')
   const [moving, setMoving] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
@@ -66,7 +68,7 @@ export function PageMenu({ x, y, pageId, onClose }: { x: number; y: number; page
       </> : <>
         <button role="menuitem" onClick={run(() => nav({ type: 'page', id: pageId }, { newTab: true }))}><ExternalLink size={14} /> Open in a new tab</button>
         <button role="menuitem" onClick={run(() => nav({ type: 'page', id: pageId }, { split: true }))}><PanelRightOpen size={14} /> Open in split view</button>
-        <button role="menuitem" onClick={run(() => usePrefs.getState().toggleFavourite(pageId))}>{fav ? <><StarOff size={14} /> Remove from favourites</> : <><Star size={14} /> Add to favourites</>}</button>
+        {favouritesOn && <button role="menuitem" onClick={run(() => usePrefs.getState().toggleFavourite(pageId))}>{fav ? <><StarOff size={14} /> Remove from favourites</> : <><Star size={14} /> Add to favourites</>}</button>}
         <div className="menu-sep" />
         {canEdit && <button role="menuitem" onClick={run(async () => {
           const t = await askText('Rename page', { label: 'Title', initial: page.title, okLabel: 'Rename' })
@@ -75,7 +77,7 @@ export function PageMenu({ x, y, pageId, onClose }: { x: number; y: number; page
         {canPages && !viewer && <button role="menuitem" onClick={run(() => useStore.getState().duplicatePage(pageId))}><Copy size={14} /> Duplicate</button>}
         {canEdit && (gm || !page.mine) && <button role="menuitem" onClick={() => setMoving(true)}><FolderInput size={14} /> Move to…</button>}
         <button role="menuitem" onClick={run(async () => { await navigator.clipboard.writeText(`{{${page.title}}}`); })}><Link2 size={14} /> Copy link</button>
-        <button role="menuitem" onClick={run(() => downloadMarkdown(pageId))}><Download size={14} /> Export as Markdown</button>
+        {exportOn && <button role="menuitem" onClick={run(() => downloadMarkdown(pageId))}><Download size={14} /> Export as Markdown</button>}
         {canEdit && <>
           <div className="menu-sep" />
           <button role="menuitem" className="danger" onClick={run(async () => {
