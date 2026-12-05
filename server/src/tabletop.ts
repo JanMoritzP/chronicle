@@ -226,6 +226,8 @@ export const clientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('token.delete'), ids: z.array(id).min(1).max(100) }),
   z.object({ t: z.literal('settings.set'), patch: settingsPatch }),
   z.object({ t: z.literal('chat'), text: z.string().min(1).max(600), as: z.string().max(60).optional() }),
+  /** takes a message back: the GM any, others their own */
+  z.object({ t: z.literal('chat.delete'), id }),
   z.object({ t: z.literal('wall.add'), sceneId: id, walls: z.array(wall).min(1).max(200) }),
   z.object({ t: z.literal('wall.update'), id, patch: wallPatch }),
   z.object({ t: z.literal('wall.delete'), ids: z.array(id).min(1).max(200) }),
@@ -240,14 +242,15 @@ export const clientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('combat.add'), tokenIds: z.array(id).min(1).max(100) }),
   z.object({ t: z.literal('combat.remove'), ids: z.array(id).min(1).max(100) }),
   z.object({ t: z.literal('combat.init'), id, value: z.number().int().min(-99).max(999).nullable() }),
-  z.object({ t: z.literal('combat.roll'), ids: z.array(id).max(100).optional() }),
+  /** group: tokens of one page or one name roll once and share the result */
+  z.object({ t: z.literal('combat.roll'), ids: z.array(id).max(100).optional(), group: z.boolean().optional() }),
   z.object({ t: z.literal('combat.flag'), id, hidden: z.boolean().optional(), done: z.boolean().optional() }),
   z.object({ t: z.literal('combat.reaction'), id, used: z.boolean() }),
   z.object({ t: z.literal('combat.delay'), id }),
   /** a creature uses its reaction to hit someone who walked away from it */
   z.object({ t: z.literal('reaction.attack'), from: id, target: id }),
   z.object({ t: z.literal('combat.marker'), name: z.string().trim().min(1).max(60), init: z.number().int().min(-99).max(999) }),
-  z.object({ t: z.literal('combat.legendary'), id, used: z.number().int().min(0).max(5).nullable() }),
+  z.object({ t: z.literal('combat.legendary'), id, used: z.number().int().min(0).max(9).nullable(), max: z.number().int().min(1).max(9).optional() }),
   z.object({ t: z.literal('combat.reminder'), id, text: z.string().max(300) }),
   z.object({ t: z.literal('combat.actions'), id, left: z.number().int().min(0).max(3) }),
   /** the GM sends someone away from the table (they have to open it again), bans them from it, or stops them talking */

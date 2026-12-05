@@ -45,7 +45,7 @@ export interface Deck { id: string; name: string; size: number; remaining: numbe
 export interface Trigger { id: string; name: string; scene: string | null; event: 'enter' | 'round' | 'down'; x: number; y: number; radius: number; action: 'say' | 'handout' | 'play' | 'travel'; arg: string; once: boolean; fired: boolean }
 export interface Track { id: string; name: string; url: string; loop: boolean; /** starts when this scene is shown to the table */ scene?: string | null }
 export interface Pin { id: string; x: number; y: number; label: string; pageId: string | null; gmOnly: boolean }
-export interface Combatant { id: string; tokenId: string | null; name: string; init: number | null; hidden: boolean; done: boolean; reaction?: boolean; actions?: number; moved?: number; legendary?: number; note?: string }
+export interface Combatant { id: string; tokenId: string | null; name: string; init: number | null; hidden: boolean; done: boolean; reaction?: boolean; actions?: number; moved?: number; legendary?: number; note?: string; tie?: number; legendaryMax?: number }
 export interface Combat { active: boolean; round: number; turn: string | null; list: Combatant[] }
 export const NO_COMBAT: Combat = { active: false, round: 0, turn: null, list: [] }
 export interface Die { v: number; dropped?: boolean; extra?: boolean }
@@ -53,7 +53,7 @@ export type RollTerm = { kind: 'num'; sign: 1 | -1; value: number } | { kind: 'd
 export interface RollJson { expr: string; label: string; total: number; terms: RollTerm[]; crit: 'hit' | 'miss' | null; dc?: number; degree?: 'critical success' | 'success' | 'failure' | 'critical failure' }
 export type InlinePart = { t: 'text'; text: string } | { t: 'roll'; roll: RollJson }
 export type ChatPart = InlinePart | { t: 'card'; title: string; rows: { label: string; parts: InlinePart[] }[] }
-export interface ChatMsg { id: string; ts: number; userId: string; name: string; kind: 'say' | 'roll' | 'gmroll' | 'emote' | 'whisper' | 'ooc'; to: string[]; parts: ChatPart[] }
+export interface ChatMsg { id: string; ts: number; userId: string; name: string; kind: 'say' | 'roll' | 'gmroll' | 'blindroll' | 'emote' | 'whisper' | 'ooc'; to: string[]; parts: ChatPart[] }
 
 export const DEFAULT_SETTINGS: Settings = { gms: [], playersMoveOwn: true, playersCreateTokens: false, playersEditOwnStats: true, playersOpenDoors: false, playersDraw: true, playersPing: true, playersRuler: true, wallsBlockMovement: true, showCursors: true, sharedVision: false, automation: { damage: false, concentration: false, deathSaves: false, attacks: false } }
 
@@ -160,6 +160,7 @@ export function applyMessage(m: any) {
       return { rulers: m.points ? { ...rest, [m.user]: { user: m.user, name: m.name, points: m.points } } : rest }
     }); break
     case 'chat.msg': set((s) => ({ chat: [...s.chat.slice(-299), m.msg], unread: m.msg.userId === s.you?.id ? s.unread : s.unread + 1 })); break
+    case 'chat.remove': set((s) => ({ chat: s.chat.filter((x) => x.id !== m.id) })); break
     case 'handouts': set((s) => ({ handouts: m.handouts, shown: s.shown && m.handouts.some((h: Handout) => h.id === s.shown!.id) ? m.handouts.find((h: Handout) => h.id === s.shown!.id) : null })); break
     case 'rolltables': set({ rolltables: m.tables }); break
     case 'decks': set({ decks: m.decks }); break

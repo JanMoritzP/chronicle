@@ -1,4 +1,4 @@
-import { degreeOf, parseChat, readable } from '../server/src/chat'
+import { degreeOf, forReader, mayDelete, parseChat, readable } from '../server/src/chat'
 import type { Rng } from '../server/src/dice'
 
 let failed = 0
@@ -58,5 +58,17 @@ p = parseChat('&{template:default} {{name=Fire bolt}} {{Hit=[[1d20+6]]}} {{Damag
 check('the Roll20 template form works too', p.parts[0].t === 'card' && p.parts[0].title === 'Fire bolt' && p.parts[0].rows.length === 2 && p.parts[0].rows[0].parts[0].roll.total === 9)
 check('a card needs a title', 'error' in (parseChat('/card') as any))
 check('a card holds at most twelve lines', 'error' in (parseChat('/card Many | ' + Array.from({ length: 13 }, (_, i) => `r${i}: [[1d4]]`).join(' | ')) as any))
+// blind rolls and taking messages back
+const blind = parseChat('/blindroll 1d20+3 perception', () => 12)
+check('a blind roll is its own kind', !('error' in blind) && blind.kind === 'blindroll')
+if (!('error' in blind)) {
+  const msg = { kind: blind.kind, userId: 'p', to: [] as string[], parts: blind.parts }
+  check('a blind roll reaches the GM and the roller', readable(msg, 'g', true) && readable(msg, 'p', false) && !readable(msg, 'x', false))
+  check('the roller is not shown the result', forReader(msg, false).parts.every((x) => x.t === 'text'))
+  check('the GM is shown the result', forReader(msg, true).parts.some((x) => x.t === 'roll'))
+}
+check('/br is short for a blind roll', (() => { const r = parseChat('/br 1d20', () => 5); return !('error' in r) && r.kind === 'blindroll' })())
+check('a writer takes back their own message, a GM any', mayDelete({ userId: 'a' }, 'a', false) && mayDelete({ userId: 'a' }, 'g', true) && !mayDelete({ userId: 'a' }, 'b', false))
+
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

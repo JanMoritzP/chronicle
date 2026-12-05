@@ -1,5 +1,5 @@
 import { Color } from 'pixi.js'
-import { BrickWall, ChevronRight, Dices, Eraser, Eye, EyeOff, Focus, Lightbulb, Lock, LockOpen, Map as MapIcon, MapPin, Maximize, MessageSquare, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Plus, Ruler, RotateCw, ScanEye, ScrollText, Settings2, Skull, SquareDashed, Sun, SunDim, Swords, Trash2, UserPlus, UserRound, Users, Ellipsis, Crosshair, X } from 'lucide-react'
+import { BrickWall, ChevronRight, Dices, Eraser, Eye, EyeOff, Focus, Lightbulb, Lock, LockOpen, Map as MapIcon, MapPin, Maximize, MessageSquare, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Plus, Ruler, RotateCw, ScanEye, ScrollText, Settings2, Skull, SquareDashed, Sun, SunDim, Swords, Trash2, UserPlus, ArrowUpToLine, ArrowDownToLine, UserRound, Users, Ellipsis, Crosshair, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useNarrow } from '../lib/useNarrow'
@@ -41,6 +41,8 @@ import { Select } from './Select'
 import { MoodSelect } from './WorldLook'
 import { blockedPath } from '../tabletop/movement'
 import { HpBar } from './HpBar'
+import { nextName } from '../lib/tokenNames'
+import { chime, titleNotice, turnIsMine } from '../lib/turnNotice'
 import { addHours, useWorldClock } from './WorldClock'
 import { formatDate } from '../lib/calendar'
 
@@ -293,7 +295,8 @@ export function TableView() {
     else if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C') && sel.length) { clipboard = sel.map((t) => structuredClone(t)) }
     else if ((e.ctrlKey || e.metaKey) && (e.key === 'v' || e.key === 'V') && clipboard.length && scene) {
       e.preventDefault()
-      for (const t of clipboard) sendTable({ t: 'token.add', sceneId: scene.id, token: { name: t.name, x: t.x + scene.gridSize, y: t.y + scene.gridSize, size: t.size, rotation: t.rotation, image: t.image, color: t.color, hidden: t.hidden, owners: gm ? t.owners : [], data: t.data, ...(t.pageId ? { pageId: t.pageId } : {}) } })
+      const taken = st.tokens.map((x) => x.name)
+      for (const t of clipboard) { const name = t.name ? nextName(t.name, taken) : ''; taken.push(name); sendTable({ t: 'token.add', sceneId: scene.id, token: { name, x: t.x + scene.gridSize, y: t.y + scene.gridSize, size: t.size, rotation: t.rotation, image: t.image, color: t.color, hidden: t.hidden, owners: gm ? t.owners : [], data: t.data, ...(t.pageId ? { pageId: t.pageId } : {}) } }) }
     }
     else if (pressed(e, keys, 'fit')) engine.current?.fit()
     else if (pressed(e, keys, 'rotate') && sel.length) for (const t of sel) sendTable({ t: 'token.update', id: t.id, patch: { rotation: (t.rotation + 45) % 360 } })
@@ -504,6 +507,7 @@ export function TableView() {
         )}
       </div>
       <HandoutViewer />
+      <TurnNotice />
       <ReadyBanner />
       <ThreatBanner />
       {pinAt && <PinDialog at={pinAt} onClose={() => setPinAt(null)} />}
@@ -550,6 +554,29 @@ function MyStrip() {
       {can && <><button className="btn sm" onClick={() => change(1)}>Damage</button><button className="btn sm" onClick={() => change(-1)}>Heal</button></>}
     </div>
   )
+}
+
+/** When a player's turn comes: a banner for a few seconds, a soft chime (unless switched off) and the tab's title while it is in the background. */
+function TurnNotice() {
+  const [who, setWho] = useState('')
+  useEffect(() => {
+    let timer = 0
+    const off = useTable.subscribe((s, prev) => {
+      if (s.role === 'gm') return
+      const c = s.combat, p = prev.combat
+      const tokenOf = (id: string) => { const x = c.list.find((y) => y.id === id); return x?.tokenId ? s.tokens.find((t) => t.id === x.tokenId) : undefined }
+      if (!turnIsMine(p.active ? p.turn : null, c.turn, c.active, tokenOf, s.you?.id)) return
+      const name = c.list.find((x) => x.id === c.turn)?.name ?? ''
+      setWho(name)
+      if (!loadPerf().quiet) chime()
+      titleNotice(`Your turn: ${name}`)
+      clearTimeout(timer)
+      timer = window.setTimeout(() => setWho(''), 4000)
+    })
+    return () => { off(); clearTimeout(timer) }
+  }, [])
+  if (!who) return null
+  return <div className="tt-turn-notice" role="status" onClick={() => setWho('')}>Your turn: <b>{who}</b></div>
 }
 
 /** Tokens copied with Ctrl+C, for Ctrl+V to put down again. */
@@ -602,6 +629,8 @@ function TokenPanel({ token, count }: { token: Token | null; count: number }) {
         {gm && <button className="btn sm" onClick={() => patch({ hidden: !token.hidden })}>{token.hidden ? <><Eye size={13} /> Reveal</> : <><EyeOff size={13} /> Hide</>}</button>}
         {gm && <button className="btn sm" onClick={() => patch({ locked: !token.locked })}>{token.locked ? <><LockOpen size={13} /> Unlock</> : <><Lock size={13} /> Lock</>}</button>}
         {canTurn && <button className="btn sm square" title="Turn 45 degrees (R)" aria-label="Turn" onClick={() => patch({ rotation: (token.rotation + 45) % 360 })}><RotateCw size={13} /></button>}
+        {gm && <button className="btn sm square" title="In front of the other tokens" aria-label="Bring to front" onClick={() => patch({ z: Math.min(1000, Math.max(...tokens.map((t) => t.z)) + 1) })}><ArrowUpToLine size={13} /></button>}
+        {gm && <button className="btn sm square" title="Behind the other tokens" aria-label="Send to back" onClick={() => patch({ z: Math.max(-1000, Math.min(...tokens.map((t) => t.z)) - 1) })}><ArrowDownToLine size={13} /></button>}
         {gm && <button className="btn sm square danger" title="Delete token" aria-label="Delete token" onClick={async () => { if (await confirmDialog(`“${token.name || 'This token'}” is removed from the scene for everyone.`, { title: 'Delete token', okLabel: 'Delete', danger: true })) sendTable({ t: 'token.delete', ids: [token.id] }) }}><Trash2 size={13} /></button>}
       </div>
       <TokenStats token={token} />
@@ -916,6 +945,7 @@ function TablePanel() {
         <b>If the table is slow</b>
         <PerfBox k="light" label="Lighter drawing: coarser fog, no weather, no moving lights or effects" />
         <PerfBox k="noDice" label="No tumbling dice when someone rolls" />
+        <PerfBox k="quiet" label="No chime when my turn comes" />
         <PerfBox k="show" label="Show frames per second" />
       </div>
       <div className="tt-form" role="group" aria-label="Keys">

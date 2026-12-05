@@ -1,4 +1,4 @@
-import { delay, marker, advance, emptyCombat, end, ordered, spoilsOf, start, visible, withList, type Combat, type Combatant } from '../server/src/combat'
+import { delay, marker, advance, emptyCombat, end, groupKey, ordered, spoilsOf, start, visible, withList, type Combat, type Combatant } from '../server/src/combat'
 
 let failed = 0
 const check = (name: string, ok: boolean, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${extra}`); if (!ok) failed++ }
@@ -66,6 +66,15 @@ check('the experience adds up and is shared between the characters', spoils.xp =
 check('items of the same name are counted together', spoils.items === 'Scimitar (2), Shortbow')
 check('coins add up, largest first', spoils.coins === '1 gp, 5 sp')
 check('with no characters there is no share', spoilsOf([{ name: 'x', xp: 10 }], 0).share === 0 && spoilsOf([], 2).items === '' && spoilsOf([], 2).coins === '')
+
+// ties and groups
+const tied = ordered([c('slow', 15, { tie: 10 }), c('quick', 15, { tie: 16 }), c('none', 15)])
+check('a tie goes to the higher Dexterity', tied.map((x) => x.id).join() === 'quick,slow,none')
+check('no initiative still goes last whatever the Dexterity', ordered([c('a', null, { tie: 20 }), c('b', 3)]).map((x) => x.id).join() === 'b,a')
+const waited = delay({ active: true, round: 1, turn: 'quick', list: [c('quick', 15, { tie: 18 }), c('slow', 15, { tie: 8 }), c('last', 2)] }, 'quick')!
+check('a quick one who waits goes after the next, not back in front', ordered(waited.list).map((x) => x.id).join() === 'slow,quick,last' && waited.turn === 'slow')
+check('tokens of one page roll together', groupKey('Goblin 1', 'p1') === groupKey('Boss', 'p1'))
+check('without a page, the name without its number groups them', groupKey('Goblin 1', null) === groupKey('goblin 12', null) && groupKey('Goblin 1', null) !== groupKey('Orc 1', null))
 
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

@@ -6,7 +6,7 @@ export type Inline = { t: 'text'; text: string } | { t: 'roll'; roll: Roll }
 /** A roll template: a titled card of labelled lines, each holding text and rolls. */
 export interface CardRow { label: string; parts: Inline[] }
 export type Part = Inline | { t: 'card'; title: string; rows: CardRow[] }
-export type Kind = 'say' | 'roll' | 'gmroll' | 'emote' | 'whisper' | 'ooc'
+export type Kind = 'say' | 'roll' | 'gmroll' | 'blindroll' | 'emote' | 'whisper' | 'ooc'
 export interface Parsed { kind: Kind; /** user name a whisper goes to */ to?: string; /** the name the GM speaks as (/as) */ as?: string; parts: Part[] }
 
 const INLINE = /\[\[([^\]]{1,80})\]\]/g
@@ -89,6 +89,12 @@ export function parseChat(line: string, rng: Rng = cryptoRng, system = '5e'): Pa
       if (!roll) return { error: 'That is not a roll. Try /roll 1d20+5, or 2d20kh1 for advantage.' }
       return { kind: name.toLowerCase().startsWith('g') ? 'gmroll' : 'roll', parts: [{ t: 'roll', roll: withDc(roll, system) }] }
     }
+    // the GM sees the result, the one who rolled does not (a Perception check the player should not judge)
+    case 'br': case 'blindroll': {
+      const roll = parseRoll(rest, rng)
+      if (!roll) return { error: 'That is not a roll. Try /blindroll 1d20+3 perception.' }
+      return { kind: 'blindroll', parts: [{ t: 'roll', roll: withDc(roll, system) }] }
+    }
     case 'card': case 'template': return parseCard(text, rng, system)
     case 'as': {
       const m = /^("[^"]{1,60}"|\S{1,60})\s+(.+)$/s.exec(rest)
@@ -102,13 +108,22 @@ export function parseChat(line: string, rng: Rng = cryptoRng, system = '5e'): Pa
       if (!m) return { error: 'Whisper to someone with /w name your message.' }
       return { kind: 'whisper', to: m[1], parts: withInline(m[2], rng) }
     }
-    default: return { error: `Unknown command /${name}. Try /roll, /gmroll, /w, /me, /ooc, /card or /table.` }
+    default: return { error: `Unknown command /${name}. Try /roll, /gmroll, /blindroll, /w, /me, /ooc, /card or /table.` }
   }
 }
 
 /** Who gets to read a message: talk and rolls are for everyone, a whisper for its two people, a GM roll for the GMs and its roller. */
 export function readable(m: { kind: Kind; userId: string; to: string[] }, userId: string, isGm: boolean) {
   if (m.kind === 'whisper') return userId === m.userId || m.to.includes(userId)
-  if (m.kind === 'gmroll') return userId === m.userId || isGm
+  if (m.kind === 'gmroll' || m.kind === 'blindroll') return userId === m.userId || isGm
   return true
 }
+
+/** What a reader is shown of a message: someone who rolled blind sees that they rolled, not what. */
+export function forReader<M extends { kind: Kind; parts: Part[] }>(m: M, isGm: boolean): M {
+  if (m.kind !== 'blindroll' || isGm) return m
+  return { ...m, parts: [{ t: 'text', text: 'rolls where only the GM sees the result' }] }
+}
+
+/** Who a message may be taken back by: its writer, or a GM. */
+export const mayDelete = (m: { userId: string }, userId: string, isGm: boolean) => isGm || m.userId === userId

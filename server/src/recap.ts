@@ -4,7 +4,7 @@ export interface ChatRow { ts: number; name: string; kind: string; parts: { t: s
 
 /** The messages of the latest session: the newest ones, back to the first gap of more than `gapMs` (6 hours). Only what everyone could read. */
 export function lastSession(rows: ChatRow[], gapMs = 6 * 3600_000): ChatRow[] {
-  const open = rows.filter((r) => r.kind !== 'whisper' && r.kind !== 'gmroll').sort((a, b) => a.ts - b.ts)
+  const open = rows.filter((r) => r.kind !== 'whisper' && r.kind !== 'gmroll' && r.kind !== 'blindroll').sort((a, b) => a.ts - b.ts)
   let from = open.length
   for (let i = open.length - 1; i >= 0; i--) {
     if (i < open.length - 1 && open[i + 1].ts - open[i].ts > gapMs) break

@@ -1,13 +1,13 @@
 // How the table is drawn on this machine: options for a slow one, and whether to show the numbers. Kept in this browser only.
 
-export interface Perf { /** lower fog detail, no weather, no moving lights */ light: boolean; /** show frames per second and the cost of the fog */ show: boolean; /** no tumbling dice when someone rolls */ noDice: boolean }
-export const DEFAULT_PERF: Perf = { light: false, show: false, noDice: false }
+export interface Perf { /** lower fog detail, no weather, no moving lights */ light: boolean; /** show frames per second and the cost of the fog */ show: boolean; /** no tumbling dice when someone rolls */ noDice: boolean; /** no chime when your turn comes */ quiet: boolean }
+export const DEFAULT_PERF: Perf = { light: false, show: false, noDice: false, quiet: false }
 const STORE = 'tt-perf'
 
 export function loadPerf(raw: string | null = (() => { try { return localStorage.getItem(STORE) } catch { return null } })()): Perf {
   try {
     const v = raw ? JSON.parse(raw) : {}
-    return { light: v?.light === true, show: v?.show === true, noDice: v?.noDice === true }
+    return { light: v?.light === true, show: v?.show === true, noDice: v?.noDice === true, quiet: v?.quiet === true }
   } catch { return { ...DEFAULT_PERF } }
 }
 

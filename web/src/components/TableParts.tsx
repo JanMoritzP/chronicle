@@ -4,7 +4,7 @@ import { api } from '../api'
 import { inTemplate } from '../tabletop/grid'
 import { useStore } from '../store'
 import { sendTable, useTable, type ChatMsg, type RollJson, type Token } from '../tabletop/state'
-import { alertDialog, askText } from '../lib/dialog'
+import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { PagePicker } from './PagePicker'
 import { MacroBar, addToSessionNotes, draftRecap, saveMessageAsMacro } from './TableMacros'
 import { macroLineOf, noteLineOf } from '../lib/macro'
@@ -321,7 +321,7 @@ function RollView({ r }: { r: RollJson }) {
   )
 }
 
-const KIND_LABEL: Record<ChatMsg['kind'], string> = { say: '', roll: '', emote: '', whisper: 'whispers', gmroll: 'rolls privately', ooc: 'out of character' }
+const KIND_LABEL: Record<ChatMsg['kind'], string> = { say: '', roll: '', emote: '', whisper: 'whispers', gmroll: 'rolls privately', blindroll: 'rolls blind', ooc: 'out of character' }
 
 function Message({ m, you, names }: { m: ChatMsg; you: string | undefined; names: Map<string, string> }) {
   const parts = m.parts.map((p, i) => p.t === 'text' ? <span key={i}>{p.text}</span> : p.t === 'roll' ? <RollView key={i} r={p.roll} /> : (
@@ -340,7 +340,9 @@ function Message({ m, you, names }: { m: ChatMsg; you: string | undefined; names
   const note = gm ? noteLineOf(m) : null
   const [noted, setNoted] = useState(false)
   const to = m.kind === 'whisper' ? (m.to.includes(you ?? '') ? 'you' : m.to.map((id) => names.get(id) ?? 'someone').join(', ')) : ''
+  const mayDelete = gm || m.userId === you
   const actions = (<>
+    {mayDelete && <button className="btn ghost sm tt-keep" aria-label="Take this message back" title={gm && m.userId !== you ? 'Remove this message for everyone' : 'Take this message back'} onClick={async () => { if (await confirmDialog('The message is removed for everyone at the table.', { title: 'Take back the message', okLabel: 'Remove', danger: true })) sendTable({ t: 'chat.delete', id: m.id }) }}>Remove</button>}
     {note && <button className="btn ghost sm tt-keep" aria-label="Add this message to the session notes" title="Add this line to the session notes page" onClick={async () => { if (await addToSessionNotes(note)) { setNoted(true); window.setTimeout(() => setNoted(false), 2500) } }}>{noted ? 'Noted' : 'Add to notes'}</button>}
     {line && <button className="btn ghost sm tt-keep" aria-label="Save this message as a macro" title="Keep this line as a macro" onClick={() => void saveMessageAsMacro(line)}>Save as macro</button>}
   </>)
@@ -375,7 +377,7 @@ export function ChatPanel() {
   return (
     <div className="tt-chat">
       <ul className="tt-messages" aria-label="Chat" aria-live="polite">
-        {chat.length === 0 && <li className="muted tt-hint">Nothing said yet. Type a message, or /roll 1d20+5. Use /w name to whisper and /gmroll to roll for the GM only.</li>}
+        {chat.length === 0 && <li className="muted tt-hint">Nothing said yet. Type a message, or /roll 1d20+5. Use /w name to whisper (/w gm reaches the GMs), /gmroll to roll for the GM only and /blindroll to roll where only the GM sees the result.</li>}
         {chat.map((m) => <Message key={m.id} m={m} you={you?.id} names={names} />)}
         <div ref={end} />
       </ul>
@@ -462,6 +464,7 @@ export function CombatPanel() {
           <button className="btn sm" disabled={!addSelected.length} onClick={() => sendTable({ t: 'combat.add', tokenIds: addSelected.map((t) => t.id) })}>Add selected ({addSelected.length})</button>
           <button className="btn sm" disabled={!addable.length} onClick={() => sendTable({ t: 'combat.add', tokenIds: addable.map((t) => t.id) })}>Add all ({addable.length})</button>
           <button className="btn sm" disabled={!combat.list.some((x) => x.init === null)} title="Roll for everyone without an initiative, using the Dexterity bonus on their sheet" onClick={() => sendTable({ t: 'combat.roll' })}>Roll initiative</button>
+          <button className="btn sm" disabled={!combat.list.some((x) => x.init === null)} title="Tokens of the same creature roll once and act together" onClick={() => sendTable({ t: 'combat.roll', group: true })}>Roll by group</button>
           <button className="btn sm" title="A line in the order that is not a creature: the lair acting at initiative 20" onClick={() => sendTable({ t: 'combat.marker', name: 'Lair actions', init: 20 })}>Lair actions</button>
           <button className="btn sm" onClick={async () => { const name = await askText('A line in the order', { label: 'Name', placeholder: 'Collapsing ceiling', okLabel: 'Next' }); if (!name?.trim()) return; const init = await askText('Initiative', { label: 'When it comes up', initial: '20', okLabel: 'Add' }); const n = Math.round(Number(init)); if (init !== null && Number.isFinite(n)) sendTable({ t: 'combat.marker', name: name.trim(), init: n }) }}>Another line</button>
         </div>
@@ -492,11 +495,12 @@ export function CombatPanel() {
                     onBlur={(e) => { const raw = e.target.value.trim(); const n = raw === '' ? null : Math.round(Number(raw)); if (n === null ? x.init !== null : Number.isFinite(n) && n !== x.init) sendTable({ t: 'combat.init', id: x.id, value: n }) }}
                     onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
                 : <span className="tt-init">{x.init ?? '–'}</span>}
+              {mine && !gm && x.init === null && <button className="btn sm" aria-label={`Roll initiative for ${x.name}`} title="Roll initiative with the bonus on the sheet" onClick={() => sendTable({ t: 'combat.roll', ids: [x.id] })}>Roll</button>}
               <span className="grow ellipsis">{x.name}{x.hidden ? ' (hidden)' : ''}{x.moved ? <small className="muted"> moved {x.moved} {unit}</small> : null}{hp && hp.max ? <small className="muted"> {hp.value}/{hp.max}</small> : null}</span>
               {(gm || mine) && combat.active && combat.turn === x.id && <button className="btn ghost sm" title="Wait: act later in the round, after the next one" aria-label={`${x.name} waits`} onClick={() => sendTable({ t: 'combat.delay', id: x.id })}>Wait</button>}
               {x.legendary !== undefined && (
                 <span className="tt-actions" role="group" aria-label={`Legendary actions of ${x.name}`}>
-                  {[1, 2, 3].map((n) => <button key={n} className={`tt-pip${n > (x.legendary ?? 0) ? ' on' : ''}`} disabled={!gm} aria-label={`Legendary action ${n} of ${x.name}, ${n > (x.legendary ?? 0) ? 'ready' : 'used'}`} onClick={() => sendTable({ t: 'combat.legendary', id: x.id, used: n > (x.legendary ?? 0) ? n : n - 1 })} />)}
+                  {Array.from({ length: x.legendaryMax ?? 3 }, (_, i) => i + 1).map((n) => <button key={n} className={`tt-pip${n > (x.legendary ?? 0) ? ' on' : ''}`} disabled={!gm} aria-label={`Legendary action ${n} of ${x.name}, ${n > (x.legendary ?? 0) ? 'ready' : 'used'}`} onClick={() => sendTable({ t: 'combat.legendary', id: x.id, used: n > (x.legendary ?? 0) ? n : n - 1 })} />)}
                 </span>
               )}
               {(gm || mine) && combat.active && !x.done && system === 'pf2e' && (
@@ -515,7 +519,14 @@ export function CombatPanel() {
                 <span className="tt-row-actions">
                   <button className="btn ghost sm" title={x.done ? 'Back in the fight' : 'Out of the fight'} aria-label={x.done ? 'Back in the fight' : 'Out of the fight'} onClick={() => sendTable({ t: 'combat.flag', id: x.id, done: !x.done })}>{x.done ? '↺' : '✕'}</button>
                   <button className="btn ghost sm" title={x.hidden ? 'Show to players' : 'Hide from players'} aria-label={x.hidden ? 'Show to players' : 'Hide from players'} onClick={() => sendTable({ t: 'combat.flag', id: x.id, hidden: !x.hidden })}>{x.hidden ? 'Show' : 'Hide'}</button>
-                  <button className="btn ghost sm" title={x.legendary === undefined ? 'Track legendary actions' : 'Stop tracking legendary actions'} aria-label={x.legendary === undefined ? `Track legendary actions of ${x.name}` : `Stop tracking legendary actions of ${x.name}`} onClick={() => sendTable({ t: 'combat.legendary', id: x.id, used: x.legendary === undefined ? 0 : null })}>L</button>
+                  <button className="btn ghost sm" title={x.legendary === undefined ? 'Track legendary actions' : 'How many legendary actions, or stop tracking them'} aria-label={x.legendary === undefined ? `Track legendary actions of ${x.name}` : `Stop tracking legendary actions of ${x.name}`} onClick={async () => {
+                    if (x.legendary === undefined) { sendTable({ t: 'combat.legendary', id: x.id, used: 0 }); return }
+                    const raw = await askText(`Legendary actions of ${x.name}`, { label: 'A round (0 stops tracking them)', initial: String(x.legendaryMax ?? 3), okLabel: 'Save' })
+                    if (raw === null) return
+                    const n = Math.round(Number(raw))
+                    if (n === 0) sendTable({ t: 'combat.legendary', id: x.id, used: null })
+                    else if (n >= 1 && n <= 9) sendTable({ t: 'combat.legendary', id: x.id, used: Math.min(x.legendary ?? 0, n), max: n })
+                  }}>L</button>
                   <button className="btn ghost sm" title={x.note ? `Reminder: ${x.note}` : 'Something to say when their turn begins'} aria-label={`Reminder for ${x.name}`} onClick={async () => { const t = await askText(`Reminder for ${x.name}`, { label: 'Said when their turn begins', initial: x.note ?? '', okLabel: 'Save' }); if (t !== null) sendTable({ t: 'combat.reminder', id: x.id, text: t }) }}>{x.note ? '✎' : '+'}</button>
                   <button className="btn ghost sm" title="Remove from the order" aria-label="Remove from the order" onClick={() => sendTable({ t: 'combat.remove', ids: [x.id] })}>–</button>
                 </span>

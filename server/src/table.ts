@@ -12,7 +12,7 @@ import { publishWorld } from './live.js'
 import { presenceChanged } from './presence.js'
 import { ALLOWED, AUDIO, VIDEO } from './routes/uploads.js'
 import { darknessAt } from './daylight.js'
-import { parseChat, readable, withInline, type Kind, type Part } from './chat.js'
+import { forReader, mayDelete, parseChat, readable, withInline, type Kind, type Part } from './chat.js'
 import { buildSight, canSee, type ObscureData, type Sight, type SightToken } from './sight.js'
 import { blockedPath, type MoveWall } from './movement.js'
 import { terrainExtra } from './terrain.js'
@@ -21,7 +21,7 @@ import { revalidateCollab } from './collab.js'
 
 /** Only a read-only member needs asking: everyone else is a player anyway. */
 const plays = (ws: string, userId: string, wr: WorldRole) => wr === 'viewer' && playsInWorld(W(ws), userId)
-import { advance, delay as delayTurn, marker as lairMarker, emptyCombat, end as endCombat, spoilsOf, start as startCombat, visible as visibleCombat, withList, type Combat, type Spoils } from './combat.js'
+import { advance, delay as delayTurn, marker as lairMarker, emptyCombat, end as endCombat, groupKey, spoilsOf, start as startCombat, visible as visibleCombat, withList, type Combat, type Spoils } from './combat.js'
 import { cryptoRng, parseRoll } from './dice.js'
 import { DAMAGE_TYPES_PF2E, firstAttack, leftReach, adjustDamage, concentrationDc, deathSave, exhaustionAfterRest, exhaustionOf, exhaustionRoll, longRest, walkSpeedOf, modOf, saveBonusOf, shortRest, type Effect } from './rules5e.js'
 import { parseSheet, type Sheet } from './sheet.js'
@@ -284,6 +284,16 @@ function initiativeBonus(ws: string, pageId: string | null) {
   if (sheet.ruleset === 'pf2e' && typeof sheet.pf2e?.perception === 'number') return sheet.pf2e.perception
   return Math.floor(((sheet.abilities?.dex ?? 10) - 10) / 2)
 }
+/** What breaks a tie of initiative, and how many legendary actions a creature has, from its sheet. */
+function combatSheetFacts(ws: string, pageId: string | null): { tie?: number; legendaryMax?: number } {
+  if (!pageId) return {}
+  const row = db.prepare('SELECT props FROM pages WHERE id = ? AND workspace_id = ?').get(pageId, W(ws)) as { props: string } | undefined
+  const sheet = parse<{ sheet?: { abilities?: { dex?: number }; legendaryUses?: number; features?: { legendary?: unknown[] } } }>(row?.props ?? '{}', {}).sheet
+  if (!sheet) return {}
+  const dex = sheet.abilities?.dex
+  const legendary = sheet.features?.legendary?.length ? sheet.legendaryUses ?? 3 : undefined
+  return { ...(typeof dex === 'number' ? { tie: dex } : {}), ...(legendary ? { legendaryMax: legendary } : {}) }
+}
 /** A barbarian's Feral Instinct: the character rolls initiative with advantage. */
 function initiativeAdvantage(ws: string, pageId: string | null) {
   if (!pageId) return false
@@ -369,7 +379,7 @@ const membersOf = (ws: string) => db.prepare(
 
 interface ChatOut { id: string; ts: number; userId: string; name: string; kind: Kind; to: string[]; parts: Part[] }
 /** A message as a reader sees it: a whisper also says who it was for. */
-const chatJson = (m: ChatOut, _reader: string) => ({ id: m.id, ts: m.ts, userId: m.userId, name: m.name, kind: m.kind, to: m.to, parts: m.parts })
+const chatJson = (m: ChatOut, _reader: string, gm = false) => { const r = forReader(m, gm); return { id: r.id, ts: r.ts, userId: r.userId, name: r.name, kind: r.kind, to: r.to, parts: r.parts } }
 
 function historyFor(c: Conn) {
   const rows = db.prepare('SELECT id, user_id, name, ts, kind, to_ids, parts FROM chat_messages WHERE workspace_id = ? AND table_id IS ? ORDER BY ts DESC LIMIT 200').all(W(c.ws), T(c.ws)) as { id: string; user_id: string; name: string; ts: number; kind: Kind; to_ids: string; parts: string }[]
@@ -378,7 +388,7 @@ function historyFor(c: Conn) {
     .filter((m) => readable(m, c.user.id, c.role === 'gm'))
     .slice(0, 100)
     .reverse()
-    .map((m) => chatJson(m, c.user.id))
+    .map((m) => chatJson(m, c.user.id, c.role === 'gm'))
 }
 
 interface HandoutDb { id: string; title: string; text: string; image: string; revealed: string; updated_at: number }
@@ -1435,15 +1445,25 @@ async function handle(c: Conn, m: ClientMessage) {
       let to: string[] = []
       if (parsed.kind === 'whisper') {
         const target = membersOf(ws).find((u) => u.username.toLowerCase() === parsed.to!.toLowerCase())
-        if (!target) return nack(c, m, `Nobody called “${parsed.to}” can be reached at this table.`)
-        to = [target.id]
+        if (target) to = [target.id]
+        // "/w gm" reaches every GM at the table, unless someone is called that
+        else if (/^gms?$/i.test(parsed.to!)) to = [...new Set(inWorld(ws).filter((x) => x.role === 'gm' && x.user.id !== c.user.id).map((x) => x.user.id))]
+        if (!to.length) return nack(c, m, /^gms?$/i.test(parsed.to!) ? 'No GM is at the table right now.' : `Nobody called “${parsed.to}” can be reached at this table.`)
       }
       if (parsed.as && !gm) return nack(c, m, 'Only the GM can speak as someone else.')
       const name = parsed.as ?? (gm && m.as ? m.as.trim() || c.user.username : c.user.username)
       const msg = { id: uid(), ts: now(), userId: c.user.id, name, kind: parsed.kind, to, parts: parsed.parts }
       db.prepare('INSERT INTO chat_messages(id,workspace_id,table_id,user_id,name,ts,kind,to_ids,parts) VALUES(?,?,?,?,?,?,?,?,?)').run(msg.id, W(ws), T(ws), msg.userId, name, msg.ts, msg.kind, JSON.stringify(to), JSON.stringify(msg.parts))
       db.prepare('DELETE FROM chat_messages WHERE workspace_id = ? AND ts < ?').run(W(ws), msg.ts - 90 * 24 * 3600 * 1000)
-      for (const x of inWorld(ws)) if (readable(msg, x.user.id, x.role === 'gm')) send(x, { t: 'chat.msg', msg: chatJson(msg, x.user.id) })
+      for (const x of inWorld(ws)) if (readable(msg, x.user.id, x.role === 'gm')) send(x, { t: 'chat.msg', msg: chatJson(msg, x.user.id, x.role === 'gm') })
+      return
+    }
+    case 'chat.delete': {
+      const row = db.prepare('SELECT user_id FROM chat_messages WHERE id = ? AND workspace_id = ? AND table_id IS ?').get(m.id, W(ws), T(ws)) as { user_id: string } | undefined
+      if (!row) return nack(c, m, 'no such message')
+      if (!mayDelete({ userId: row.user_id }, c.user.id, gm)) return nack(c, m, 'Only the GM or whoever wrote it can take a message back.')
+      db.prepare('DELETE FROM chat_messages WHERE id = ?').run(m.id)
+      for (const x of inWorld(ws)) send(x, { t: 'chat.remove', id: m.id })
       return
     }
     case 'wall.add': {
@@ -1665,7 +1685,7 @@ async function handle(c: Conn, m: ClientMessage) {
       const have = new Set(combat.list.map((x) => x.tokenId))
       const added = m.tokenIds.map((id) => tokenRow(id, ws)).filter((t): t is TokenRow => !!t && !have.has(t.id))
       if (!added.length) return
-      return saveCombat(ws, withList(combat, [...combat.list, ...added.map((t) => ({ id: uid(), tokenId: t.id, name: t.name || 'Unnamed', init: null, hidden: t.hidden, done: false }))]))
+      return saveCombat(ws, withList(combat, [...combat.list, ...added.map((t) => ({ id: uid(), tokenId: t.id, name: t.name || 'Unnamed', init: null, hidden: t.hidden, done: false, ...combatSheetFacts(ws, t.pageId) }))]))
     }
     case 'combat.remove': {
       if (!gm) return nack(c, m, 'only the GM can do that')
@@ -1681,19 +1701,25 @@ async function handle(c: Conn, m: ClientMessage) {
       return saveCombat(ws, withList(combat, combat.list.map((x) => (x.id === m.id ? { ...x, init: m.value } : x))))
     }
     case 'combat.roll': {
-      if (!gm) return nack(c, m, 'only the GM can do that')
       const combat = combatOf(ws)
       const targets = combat.list.filter((x) => (m.ids ? m.ids.includes(x.id) : x.init === null))
       if (!targets.length) return
+      // a player rolls for their own tokens only
+      if (!gm && !(c.role === 'player' && m.ids && targets.every((x) => { const tok = x.tokenId ? tokenRow(x.tokenId, ws) : undefined; return !!tok && tok.owners.includes(c.user.id) }))) return nack(c, m, 'not allowed')
       const rolled = new Map<string, number>()
+      // rolled by group: tokens of one page (or one name) roll once and share the result
+      const shared = new Map<string, number>()
       for (const x of targets) {
         const token = x.tokenId ? tokenRow(x.tokenId, ws) : undefined
+        const key = m.group ? groupKey(x.name, token?.pageId ?? null) : null
+        if (key && shared.has(key)) { rolled.set(x.id, shared.get(key)!); continue }
         const b = initiativeBonus(ws, token?.pageId ?? null)
         const die = activePack(W(ws))?.initiative?.replace(/^d/i, '1d') ?? '1d20'
         const adv = die === '1d20' && initiativeAdvantage(ws, token?.pageId ?? null) ? ' adv' : ''
         const roll = parseRoll(`${die}${b >= 0 ? '+' : '-'}${Math.abs(b)}${adv} Initiative: ${x.name}`)
         if (!roll) continue
         rolled.set(x.id, roll.total)
+        if (key) shared.set(key, roll.total)
         // a hidden combatant rolls where only the GM sees it
         postChat(ws, c.user.id, c.user.username, x.hidden ? 'gmroll' : 'roll', [], [{ t: 'roll', roll }])
       }
@@ -1769,7 +1795,14 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!gm) return nack(c, m, 'only the GM can do that')
       const combat = combatOf(ws)
       if (!combat.list.some((x) => x.id === m.id)) return nack(c, m, 'no such combatant')
-      return saveCombat(ws, withList(combat, combat.list.map((x) => { if (x.id !== m.id) return x; const { legendary: _l, ...rest } = x; return m.used === null ? rest : { ...rest, legendary: m.used } })))
+      return saveCombat(ws, withList(combat, combat.list.map((x) => {
+        if (x.id !== m.id) return x
+        const { legendary: _l, ...rest } = x
+        if (m.used === null) return rest
+        // switched on: the count comes from the sheet when it says one, or from the GM
+        const max = m.max ?? x.legendaryMax ?? (x.tokenId ? combatSheetFacts(ws, tokenRow(x.tokenId, ws)?.pageId ?? null).legendaryMax : undefined)
+        return { ...rest, legendary: Math.min(m.used, max ?? 3), ...(max ? { legendaryMax: max } : {}) }
+      })))
     }
     case 'combat.reminder': {
       if (!gm) return nack(c, m, 'only the GM can do that')

@@ -20,14 +20,23 @@ export interface Combatant {
   legendary?: number
   /** said at the table when this combatant's turn begins (a lair effect, a reminder) */
   note?: string
+  /** breaks a tie of initiative: the higher goes first (the Dexterity score, as the 5e rules suggest) */
+  tie?: number
+  /** legendary actions a round (3 when not set) */
+  legendaryMax?: number
 }
 export interface Combat { active: boolean; round: number; turn: string | null; list: Combatant[] }
 
 export const emptyCombat = (): Combat => ({ active: false, round: 0, turn: null, list: [] })
 
-/** Highest initiative first; those without one go last, and ties keep the order they were added in. */
+/** Highest initiative first; those without one go last. A tie goes to the higher Dexterity, then keeps the order they were added in. */
 export function ordered(list: Combatant[]): Combatant[] {
-  return list.map((c, i) => ({ c, i })).sort((a, b) => (b.c.init ?? -Infinity) - (a.c.init ?? -Infinity) || a.i - b.i).map((x) => x.c)
+  return list.map((c, i) => ({ c, i })).sort((a, b) => (b.c.init ?? -Infinity) - (a.c.init ?? -Infinity) || (b.c.init === null ? 0 : (b.c.tie ?? 0) - (a.c.tie ?? 0)) || a.i - b.i).map((x) => x.c)
+}
+
+/** Who rolls together when initiative is rolled by group: tokens of the same page, else of the same name without its number ("Goblin 3"). */
+export function groupKey(name: string, pageId: string | null): string {
+  return pageId ? `p:${pageId}` : `n:${name.trim().replace(/\s*\d+$/, '').toLowerCase()}`
 }
 
 const inPlay = (c: Combat) => ordered(c.list).filter((x) => !x.done && x.init !== null)
@@ -76,7 +85,7 @@ export function delay(c: Combat, id: string): Combat | null {
   const me = c.list.find((x) => x.id === id)!
   // same initiative as the one they now follow, and a place behind them in the list, so the order keeps them there
   const list = c.list.filter((x) => x.id !== id)
-  list.splice(list.findIndex((x) => x.id === next.id) + 1, 0, { ...me, init: next.init })
+  list.splice(list.findIndex((x) => x.id === next.id) + 1, 0, { ...me, init: next.init, tie: next.tie })
   return { ...c, list, turn: next.id }
 }
 
