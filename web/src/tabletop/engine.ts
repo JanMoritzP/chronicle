@@ -3,7 +3,7 @@ import { darknessOf, FogLayer, type Light, type Rect, type Wall } from './fog'
 import { bankTexture, blobTexture, cloudTexture, conditionFx, elementOf, mix, patternTexture, snowTexture, vignetteTexture, type ConditionFx, type Element } from './fx'
 import type { Pin } from './state'
 import type { DrawKind, Drawing, Tile } from './state'
-import { formatDistance, hexCentres, hexCorners, inTemplate, measure, snap, tokenPixels, type Pt } from './grid'
+import { formatDistance, gridOrigin, hexCentres, hexCorners, inTemplate, measure, snap, snapHalf, tokenPixels, type Pt } from './grid'
 import { blockedPath, reach } from './movement'
 import { terrainExtra } from './terrain'
 import { isLightSource, type Cursor, type Ruler, type Scene, type Token, type Weather } from './state'
@@ -43,9 +43,15 @@ export interface Hooks {
   onDrawMove(id: string, dx: number, dy: number): void
   onTileSelect(id: string | null): void
   onTileMove(id: string, x: number, y: number): void
+  /** a drawing or a pin was clicked (to edit it in the panel), or empty ground (null) */
+  onDrawSelect(id: string | null): void
+  onPinSelect(id: string | null): void
+  onPinMove(id: string, x: number, y: number): void
+  /** the GM dragged a box over cells of the map's own grid, to line the scene's grid up with it */
+  onAlign(r: { x: number; y: number; w: number; h: number }): void
   colorOf(userId: string): number
 }
-export type Tool = 'select' | 'ruler' | 'wall' | 'erase' | 'draw' | 'reveal' | 'conceal' | 'pin' | 'light'
+export type Tool = 'select' | 'ruler' | 'wall' | 'erase' | 'draw' | 'reveal' | 'conceal' | 'pin' | 'light' | 'align'
 
 const textures = new Map<string, Promise<Texture | null>>()
 /** Images come from our own server behind the login cookie, so they are fetched rather than handed to the loader by address. */
@@ -156,6 +162,10 @@ export class TableEngine {
   private wallShape: 'line' | 'rect' = 'line'
   private pins: Pin[] = []
   private pinLayer = new Container()
+  private pinViews = new Map<string, Container>()
+  /** the drawing or pin being edited in the panel, outlined on the map */
+  private picked: { kind: 'draw' | 'pin'; id: string } | null = null
+  private pickG = new Graphics()
   /** corners of a polygon being drawn, one click each */
   private polyPts: Pt[] = []
   private reveals: Rect[] = []
@@ -178,7 +188,7 @@ export class TableEngine {
   setGmLight(on: boolean) { this.gmLight = on; if (this.ready) this.fog.configure(this.scene, this.fogMode) }
   private shared = false
   private isViewer(t: Token) { const p = this.preview; return t.data?.sharedSight === true || (p ? p.tokens.includes(t.id) || t.owners.some((o) => p.users.includes(o)) : this.shared ? t.owners.length > 0 : t.owners.includes(this.me.id)) }
-  private drag: null | { kind: 'pan' | 'tokens' | 'ruler' | 'marquee' | 'draw' | 'tile' | 'wallend' | 'wallrect' | 'revealrect' | 'drawmove'; /** the drawing being moved */ drawing?: Drawing; start: Pt; screen: Pt; origins?: Map<string, Pt>; lead?: string; /** how far dragged tokens are from where they started, and how far they were when last sent */ off?: Pt; sentOff?: Pt; moved: boolean; sent: number; /** wall ends that move together, and where they went */ ends?: { id: string; end: 1 | 2 }[]; to?: Pt } = null
+  private drag: null | { kind: 'pan' | 'tokens' | 'ruler' | 'marquee' | 'draw' | 'tile' | 'wallend' | 'wallrect' | 'revealrect' | 'alignrect' | 'drawmove' | 'pinmove'; /** the drawing being moved */ drawing?: Drawing; /** the pin being moved */ pin?: Pin; start: Pt; screen: Pt; origins?: Map<string, Pt>; lead?: string; /** how far dragged tokens are from where they started, and how far they were when last sent */ off?: Pt; sentOff?: Pt; moved: boolean; sent: number; /** wall ends that move together, and where they went */ ends?: { id: string; end: 1 | 2 }[]; to?: Pt } = null
   private pointers = new Map<number, Pt>()
   private pinch: null | { dist: number; scale: number } = null
   private longPress: number | undefined
@@ -200,7 +210,7 @@ export class TableEngine {
     this.fog.setDetail(this.perf.light); this.fog.still = this.perf.light
     this.fog.onExplored = (png) => { if (!this.preview) this.hooks.onExplored(png) }
     this.fog.onDrawn = () => this.poke()
-    this.world.addChild(this.bg, this.fog.nightView, this.settled, this.gridG, this.tileBg, this.drawLayer, this.tokenLayer, this.fxG, this.tileOver, this.tileGm, this.ambientG, this.fog.view, this.revealG, this.pinLayer, this.wallG, this.triggerG, this.others, this.ruleG, this.ruleLabel, this.overlay, this.wallPreview, this.strokeG, this.tileSel, this.marquee)
+    this.world.addChild(this.bg, this.fog.nightView, this.settled, this.gridG, this.tileBg, this.drawLayer, this.tokenLayer, this.fxG, this.tileOver, this.tileGm, this.ambientG, this.fog.view, this.revealG, this.pinLayer, this.wallG, this.triggerG, this.others, this.ruleG, this.ruleLabel, this.overlay, this.wallPreview, this.strokeG, this.tileSel, this.marquee, this.pickG)
     this.ruleLabel.visible = false
     // dark corners and fog banks lie over the map only, not over the empty space around it
     this.overMap.addChild(this.vignette, ...this.banks)
@@ -298,11 +308,14 @@ export class TableEngine {
     const gridColor = Number.parseInt((s.gridColor ?? '#ffffff').slice(1), 16) || 0xffffff, gridAlpha = s.gridOpacity ?? 0.28
     const paint = () => { g.stroke({ width: 1, color: 0x000000, alpha: 0.35, pixelLine: true }) }
     if (s.grid === 'square') {
-      for (let x = 0; x <= w; x += s.gridSize) g.moveTo(x, 0).lineTo(x, h)
-      for (let y = 0; y <= h; y += s.gridSize) g.moveTo(0, y).lineTo(w, y)
+      const o = gridOrigin(s)
+      const lines = () => {
+        for (let x = o.x; x <= w; x += s.gridSize) g.moveTo(x, 0).lineTo(x, h)
+        for (let y = o.y; y <= h; y += s.gridSize) g.moveTo(0, y).lineTo(w, y)
+      }
+      lines()
       paint()
-      for (let x = 0; x <= w; x += s.gridSize) g.moveTo(x, 0).lineTo(x, h)
-      for (let y = 0; y <= h; y += s.gridSize) g.moveTo(0, y).lineTo(w, y)
+      lines()
       g.stroke({ width: 1, color: gridColor, alpha: gridAlpha, pixelLine: true })
       return
     }
@@ -728,6 +741,7 @@ export class TableEngine {
     this.poke()
     this.pins = list
     this.pinLayer.removeChildren().forEach((c) => c.destroy({ children: true }))
+    this.pinViews.clear()
     for (const p of list) {
       const box = new Container()
       box.position.set(p.x, p.y)
@@ -738,7 +752,32 @@ export class TableEngine {
       t.position.set(12, -18)
       box.addChild(dot, t)
       this.pinLayer.addChild(box)
+      this.pinViews.set(p.id, box)
     }
+    this.drawPicked()
+  }
+
+  /** Outlines the drawing or pin being edited in the panel. */
+  setPicked(p: { kind: 'draw' | 'pin'; id: string } | null) { this.poke(); this.picked = p; this.drawPicked() }
+  private drawPicked() {
+    const g = this.pickG.clear()
+    const p = this.picked
+    if (!p) return
+    const k = 1 / this.world.scale.x
+    if (p.kind === 'pin') {
+      const pin = this.pins.find((x) => x.id === p.id)
+      if (pin) g.circle(pin.x, pin.y - 10 * k, 14 * k).stroke({ width: 2 * k, color: 0x29b6f6 })
+      return
+    }
+    const d = this.drawings.find((x) => x.id === p.id)
+    if (!d) return
+    const a = d.points[0], b = d.points[d.points.length - 1]
+    const r = d.kind === 'blast' ? Math.hypot(b.x - a.x, b.y - a.y) : d.kind === 'cone' || d.kind === 'cube' ? Math.hypot(b.x - a.x, b.y - a.y) / 2 : 0
+    const xs = d.points.map((q) => q.x), ys = d.points.map((q) => q.y)
+    const pad = 8 * k + r
+    const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad
+    const w = Math.max(...xs) + pad - x0 + (d.kind === 'text' ? 120 : 0), h = Math.max(...ys) + pad - y0 + (d.kind === 'text' ? 20 : 0)
+    g.rect(x0, y0, w, h).stroke({ width: 2 * k, color: 0x29b6f6, alpha: 0.9 })
   }
 
   private nearPin(p: Pt): Pin | null {
@@ -871,10 +910,12 @@ export class TableEngine {
     // the grid squares the area covers, as the rules count them (the middle of the square inside)
     if (s && s.grid === 'square') {
       const cells = new Graphics()
-      const x0 = Math.floor((Math.min(a.x, b.x) - len) / s.gridSize), x1 = Math.ceil((Math.max(a.x, b.x) + len) / s.gridSize)
-      const y0 = Math.floor((Math.min(a.y, b.y) - len) / s.gridSize), y1 = Math.ceil((Math.max(a.y, b.y) + len) / s.gridSize)
+      const o = gridOrigin(s)
+      const x0 = Math.floor((Math.min(a.x, b.x) - len - o.x) / s.gridSize), x1 = Math.ceil((Math.max(a.x, b.x) + len - o.x) / s.gridSize)
+      const y0 = Math.floor((Math.min(a.y, b.y) - len - o.y) / s.gridSize), y1 = Math.ceil((Math.max(a.y, b.y) + len - o.y) / s.gridSize)
       for (let cx = x0; cx < x1; cx++) for (let cy = y0; cy < y1; cy++) {
-        if (inTemplate(kind as 'cone', a, b, { x: (cx + 0.5) * s.gridSize, y: (cy + 0.5) * s.gridSize }, s.gridSize)) cells.rect(cx * s.gridSize, cy * s.gridSize, s.gridSize, s.gridSize)
+        const left = o.x + cx * s.gridSize, top = o.y + cy * s.gridSize
+        if (inTemplate(kind as 'cone', a, b, { x: left + s.gridSize / 2, y: top + s.gridSize / 2 }, s.gridSize)) cells.rect(left, top, s.gridSize, s.gridSize)
       }
       cells.fill({ color, alpha: 0.1 }).stroke({ width: 1 / this.world.scale.x, color, alpha: 0.45 })
       box.addChild(cells)
@@ -898,6 +939,7 @@ export class TableEngine {
       this.drawLayer.addChild(this.shape(d.kind, d.points, d.color, d.width, d.fill, d.text, d.gmOnly ? 0.6 : 1))
       if (d.terrain) this.drawLayer.addChild(this.terrainLabel(d))
     }
+    this.drawPicked()
   }
 
   /** "Difficult terrain" written in the middle of an area marked as such. */
@@ -1054,7 +1096,7 @@ export class TableEngine {
     }
     if (best) return best
     const s = this.scene
-    if (s && s.grid === 'square') { const h = s.gridSize / 2; return { x: Math.round(p.x / h) * h, y: Math.round(p.y / h) * h } }
+    if (s && s.grid === 'square') return snapHalf(p, s)
     return { x: Math.round(p.x), y: Math.round(p.y) }
   }
 
@@ -1221,6 +1263,7 @@ export class TableEngine {
       return
     }
     if (!pan && this.me.gm && this.tool === 'reveal') { this.drag = { kind: 'revealrect', start: world, screen, moved: false, sent: 0 }; return }
+    if (!pan && this.me.gm && this.tool === 'align') { this.drag = { kind: 'alignrect', start: world, screen, moved: false, sent: 0 }; return }
     if (!pan && this.me.gm && this.tool === 'conceal') {
       const r = [...this.reveals].reverse().find((x) => world.x >= x.x && world.x <= x.x + x.w && world.y >= x.y && world.y <= x.y + x.h)
       if (r?.id) this.hooks.onUnreveal(r.id)
@@ -1281,8 +1324,10 @@ export class TableEngine {
     const tok = pan ? null : this.hit(world)
     if (!tok && !pan && this.tool === 'select') {
       const pin = this.nearPin(world)
+      // the GM drags a pin somewhere else, or clicks it to edit it; players open its page
+      if (pin && this.me.gm && !this.preview) { this.drag = { kind: 'pinmove', pin, start: world, screen, moved: false, sent: 0 }; return }
       if (pin) { this.hooks.onPin(pin); return }
-      // a drawing of your own (or any, for the GM) can be dragged somewhere else
+      // a drawing of your own (or any, for the GM) can be dragged somewhere else, or clicked to change it
       const dr = this.nearDrawing(world)
       if (dr && (this.me.gm || dr.userId === this.me.id)) { this.drag = { kind: 'drawmove', drawing: dr, start: world, screen, moved: false, sent: 0 }; return }
     }
@@ -1323,6 +1368,7 @@ export class TableEngine {
       return
     }
     if (!pan && this.selected.size) { this.hooks.onSelect([]); this.setSelected([]) }
+    if (!pan && this.picked) { this.hooks.onDrawSelect(null); this.hooks.onPinSelect(null) }
     this.drag = { kind: 'pan', start: world, screen, moved: false, sent: 0 }
     // holding still on empty ground pings, for touch screens
     if (e.pointerType === 'touch') this.longPress = window.setTimeout(() => { if (this.drag && !this.drag.moved) { this.drag = null; this.hooks.onPing(world) } }, 600)
@@ -1390,10 +1436,16 @@ export class TableEngine {
         break
       }
       case 'wallrect':
+      case 'alignrect':
       case 'revealrect': {
         const to = d.kind === 'wallrect' ? this.snapWall(world) : world
         const k = 1 / this.world.scale.x
-        this.wallPreview.clear().rect(Math.min(d.start.x, to.x), Math.min(d.start.y, to.y), Math.abs(to.x - d.start.x), Math.abs(to.y - d.start.y)).stroke({ width: 3 * k, color: d.kind === 'wallrect' ? 0xffd23f : 0x4caf50, alpha: 0.9 })
+        this.wallPreview.clear().rect(Math.min(d.start.x, to.x), Math.min(d.start.y, to.y), Math.abs(to.x - d.start.x), Math.abs(to.y - d.start.y)).stroke({ width: 3 * k, color: d.kind === 'wallrect' ? 0xffd23f : d.kind === 'alignrect' ? 0x29b6f6 : 0x4caf50, alpha: 0.9 })
+        break
+      }
+      case 'pinmove': {
+        const v = this.pinViews.get(d.pin!.id)
+        if (v) v.position.set(d.pin!.x + world.x - d.start.x, d.pin!.y + world.y - d.start.y)
         break
       }
       case 'wallend': {
@@ -1413,8 +1465,8 @@ export class TableEngine {
       }
       case 'tile': {
         const o = d.origins!.get(d.lead!)!
-        const half = this.scene ? this.scene.gridSize / 2 : 1
-        const nx = Math.round((o.x + world.x - d.start.x) / half) * half, ny = Math.round((o.y + world.y - d.start.y) / half) * half
+        const at = { x: o.x + world.x - d.start.x, y: o.y + world.y - d.start.y }
+        const { x: nx, y: ny } = this.scene ? snapHalf(at, this.scene) : { x: Math.round(at.x), y: Math.round(at.y) }
         this.tileBoxes.get(d.lead!)?.position.set(nx, ny)
         this.tileSel.position.set(nx, ny)
         break
@@ -1492,6 +1544,17 @@ export class TableEngine {
     if (d.kind === 'drawmove') {
       this.strokeG.removeChildren().forEach((c) => c.destroy({ children: true }))
       if (d.moved) { const w = this.toWorld(this.local(e)); this.hooks.onDrawMove(d.drawing!.id, w.x - d.start.x, w.y - d.start.y) }
+      else this.hooks.onDrawSelect(d.drawing!.id)
+    }
+    if (d.kind === 'pinmove') {
+      if (d.moved) { const w = this.toWorld(this.local(e)); this.hooks.onPinMove(d.pin!.id, Math.round(d.pin!.x + w.x - d.start.x), Math.round(d.pin!.y + w.y - d.start.y)) }
+      else this.hooks.onPinSelect(d.pin!.id)
+    }
+    if (d.kind === 'alignrect') {
+      this.wallPreview.clear()
+      const w = this.toWorld(this.local(e))
+      const r = { x: Math.min(d.start.x, w.x), y: Math.min(d.start.y, w.y), w: Math.abs(w.x - d.start.x), h: Math.abs(w.y - d.start.y) }
+      if (d.moved && r.w > 4 && r.h > 4) this.hooks.onAlign(r)
     }
     if ((d.kind === 'wallrect' || d.kind === 'revealrect')) {
       this.wallPreview.clear()

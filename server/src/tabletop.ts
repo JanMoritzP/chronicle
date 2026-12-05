@@ -151,6 +151,9 @@ export const scenePatch = z.object({
   height: z.number().int().min(100).max(40000),
   grid: z.enum(['square', 'hex-row', 'hex-col', 'none']),
   gridSize: z.number().min(10).max(1000),
+  /** where the grid starts, in pixels (lining it up with a map's own grid) */
+  gridX: z.number().finite().min(-1000).max(1000),
+  gridY: z.number().finite().min(-1000).max(1000),
   unit: z.string().min(1).max(8),
   dist: z.number().min(0.1).max(1000),
   diagonal: z.enum(['5-5-5', '5-10-5', 'euclid', 'manhattan']),
@@ -317,6 +320,13 @@ export const clientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('draw.move'), id, dx: coord, dy: coord }),
   z.object({ t: z.literal('pin.add'), sceneId: id, x: coord, y: coord, label: z.string().trim().min(1).max(60), pageId: id.nullable(), gmOnly: z.boolean() }),
   z.object({ t: z.literal('pin.delete'), id }),
+  /** changes a drawing after it was placed: its colour, width, fill or words, or its points (turning or stretching a spell area) */
+  z.object({ t: z.literal('draw.update'), id, patch: z.object({
+    color: z.string().regex(/^#[0-9a-fA-F]{3,8}$/), width: z.number().min(1).max(40), fill: z.string().regex(/^(#[0-9a-fA-F]{3,8}|)$/),
+    text: z.string().max(200), gmOnly: z.boolean(), terrain: z.boolean(), points: z.array(point).min(1).max(600),
+  }).partial().strict() }),
+  /** moves a pin or changes what it says, where it leads and who sees it */
+  z.object({ t: z.literal('pin.update'), id, patch: z.object({ x: coord, y: coord, label: z.string().trim().min(1).max(60), pageId: id.nullable(), gmOnly: z.boolean() }).partial().strict() }),
   z.object({ t: z.literal('draw.clear'), sceneId: id }),
   z.object({ t: z.literal('tile.add'), sceneId: id, image: tileImage, x: coord, y: coord, w: z.number().min(8).max(20000).optional(), h: z.number().min(8).max(20000).optional(), layer: z.enum(['bg', 'overhead', 'gm']).optional(), layerId: z.string().regex(/^[A-Za-z0-9-]{1,40}$/).optional() }),
   z.object({ t: z.literal('tile.update'), id, patch: tilePatch }),

@@ -51,9 +51,11 @@ for (const [name, rollBack] of Object.entries(SCENARIOS)) {
     d.exec('ALTER TABLE workspace_members DROP COLUMN gm; ALTER TABLE pages DROP COLUMN access; ALTER TABLE folders DROP COLUMN access')
     d.exec('ALTER TABLE map_items DROP COLUMN access; ALTER TABLE events DROP COLUMN access; ALTER TABLE drawings DROP COLUMN terrain')
     d.exec('DROP TABLE IF EXISTS tables; ALTER TABLE scenes DROP COLUMN table_id; ALTER TABLE chat_messages DROP COLUMN table_id')
-    for (const col of ['folder', 'notes', 'grid_color', 'grid_opacity', 'ambient']) d.exec(`ALTER TABLE scenes DROP COLUMN ${col}`)
+    for (const col of ['folder', 'notes', 'grid_color', 'grid_opacity', 'ambient', 'grid_x', 'grid_y']) d.exec(`ALTER TABLE scenes DROP COLUMN ${col}`)
+    d.exec('DROP TABLE IF EXISTS asset_packs; DROP TABLE IF EXISTS dungeon_presets; DROP TABLE IF EXISTS world_permissions; DROP TABLE IF EXISTS user_world_prefs; DROP TABLE IF EXISTS boards')
+    d.exec('ALTER TABLE pages DROP COLUMN created_by; ALTER TABLE zettels DROP COLUMN created_by; ALTER TABLE todos DROP COLUMN due; ALTER TABLE todos DROP COLUMN assignee; ALTER TABLE pages DROP COLUMN position')
     rollBack(d)
-    d.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(version - 23))
+    d.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(version - 29))
     d.close()
 
     proc = await start(dir)

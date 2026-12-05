@@ -55,18 +55,18 @@ const conns = new Set<Conn>()
 interface SceneRow {
   id: string; workspace_id: string; name: string; sort: number; bg: string; width: number; height: number
   grid: string; grid_size: number; unit: string; dist: number; diagonal: string; fog: number; darkness: number; lighting?: number; weather: string
-  folder: string; notes: string; grid_color: string; grid_opacity: number; ambient: string; layers?: string
+  folder: string; notes: string; grid_color: string; grid_opacity: number; ambient: string; layers?: string; grid_x?: number; grid_y?: number
 }
 interface SceneLayer { id: string; name: string; players: boolean; locked: boolean }
 const layersOf = (r: Pick<SceneRow, 'layers'> | undefined): SceneLayer[] => parse<SceneLayer[]>(r?.layers ?? '[]', [])
 const sceneJson = (r: SceneRow) => ({
   id: r.id, name: r.name, sort: r.sort, bg: r.bg, width: r.width, height: r.height,
   grid: r.grid, gridSize: r.grid_size, unit: r.unit, dist: r.dist, diagonal: r.diagonal, fog: !!r.fog, darkness: r.darkness, lighting: !!r.lighting, weather: r.weather ?? 'none',
-  folder: r.folder ?? '', gridColor: r.grid_color ?? '#ffffff', gridOpacity: r.grid_opacity ?? 0.28, ambient: r.ambient ?? '', layers: layersOf(r),
+  folder: r.folder ?? '', gridColor: r.grid_color ?? '#ffffff', gridOpacity: r.grid_opacity ?? 0.28, ambient: r.ambient ?? '', layers: layersOf(r), gridX: r.grid_x ?? 0, gridY: r.grid_y ?? 0,
 })
 /** What one person is sent of a scene: the notes are the GM's. */
 const sceneFor = (c: Conn, r: SceneRow) => ({ ...sceneJson(r), ...(c.role === 'gm' ? { notes: r.notes ?? '' } : {}) })
-const SCENE_COLUMNS: Record<string, string> = { name: 'name', bg: 'bg', width: 'width', height: 'height', grid: 'grid', gridSize: 'grid_size', unit: 'unit', dist: 'dist', diagonal: 'diagonal', fog: 'fog', darkness: 'darkness', lighting: 'lighting', weather: 'weather', folder: 'folder', notes: 'notes', gridColor: 'grid_color', gridOpacity: 'grid_opacity', ambient: 'ambient', layers: 'layers' }
+const SCENE_COLUMNS: Record<string, string> = { name: 'name', bg: 'bg', width: 'width', height: 'height', grid: 'grid', gridSize: 'grid_size', unit: 'unit', dist: 'dist', diagonal: 'diagonal', fog: 'fog', darkness: 'darkness', lighting: 'lighting', weather: 'weather', folder: 'folder', notes: 'notes', gridColor: 'grid_color', gridOpacity: 'grid_opacity', ambient: 'ambient', layers: 'layers', gridX: 'grid_x', gridY: 'grid_y' }
 
 interface TokenDb {
   id: string; scene_id: string; name: string; x: number; y: number; size: number; rotation: number; image: string; color: string
@@ -514,7 +514,7 @@ const travelArg = (arg: string) => { const m = /^([A-Za-z0-9-]{1,60})\|(\d{1,4})
 function travelToken(ws: string, who: TokenRow, dest: { scene: string; col: number; row: number }) {
   const sc = sceneRow(dest.scene, ws)
   if (!sc || sc.id === who.sceneId) return
-  const x = Math.min(sc.width, (dest.col + 0.5) * sc.grid_size), y = Math.min(sc.height, (dest.row + 0.5) * sc.grid_size)
+  const x = Math.min(sc.width, (sc.grid_x ?? 0) + (dest.col + 0.5) * sc.grid_size), y = Math.min(sc.height, (sc.grid_y ?? 0) + (dest.row + 0.5) * sc.grid_size)
   emitToken(ws, who, null)
   db.prepare('UPDATE tokens SET scene_id = ?, x = ?, y = ?, updated_at = ? WHERE id = ?').run(sc.id, x, y, now(), who.id)
   const after = tokenRow(who.id, ws)!
@@ -883,8 +883,8 @@ async function handle(c: Conn, m: ClientMessage) {
       const id = uid(), t = now()
       const sort = ((db.prepare('SELECT MAX(sort) AS s FROM scenes WHERE workspace_id = ?').get(W(ws)) as { s: number | null }).s ?? 0) + 1
       db.transaction(() => {
-        db.prepare(`INSERT INTO scenes(id,workspace_id,table_id,name,sort,bg,width,height,grid,grid_size,unit,dist,diagonal,fog,darkness,lighting,weather,folder,notes,grid_color,grid_opacity,ambient,layers,created_at,updated_at)
-          SELECT ?,workspace_id,?,?,?,bg,width,height,grid,grid_size,unit,dist,diagonal,fog,darkness,lighting,weather,folder,notes,grid_color,grid_opacity,ambient,layers,?,? FROM scenes WHERE id = ?`).run(id, T(to), (to === ws ? `${src.name} copy` : src.name).slice(0, 120), sort, t, t, src.id)
+        db.prepare(`INSERT INTO scenes(id,workspace_id,table_id,name,sort,bg,width,height,grid,grid_size,unit,dist,diagonal,fog,darkness,lighting,weather,folder,notes,grid_color,grid_opacity,ambient,layers,grid_x,grid_y,created_at,updated_at)
+          SELECT ?,workspace_id,?,?,?,bg,width,height,grid,grid_size,unit,dist,diagonal,fog,darkness,lighting,weather,folder,notes,grid_color,grid_opacity,ambient,layers,grid_x,grid_y,?,? FROM scenes WHERE id = ?`).run(id, T(to), (to === ws ? `${src.name} copy` : src.name).slice(0, 120), sort, t, t, src.id)
         for (const w of db.prepare('SELECT x1,y1,x2,y2,kind,open,locked FROM scene_walls WHERE scene_id = ?').all(src.id) as { x1: number; y1: number; x2: number; y2: number; kind: string; open: number; locked: number }[])
           db.prepare('INSERT INTO scene_walls(id,scene_id,workspace_id,x1,y1,x2,y2,kind,open,locked) VALUES(?,?,?,?,?,?,?,?,?,?)').run(uid(), id, W(ws), w.x1, w.y1, w.x2, w.y2, w.kind, w.open, w.locked)
         for (const tl of db.prepare('SELECT image,x,y,w,h,rotation,layer,locked,hidden,z,flip,layer_id FROM scene_tiles WHERE scene_id = ?').all(src.id) as Record<string, any>[])
@@ -1622,6 +1622,42 @@ async function handle(c: Conn, m: ClientMessage) {
       const moved = drawingRow(m.id)!
       for (const x of inWorld(ws)) if (x.scene === d.sceneId && (x.role === 'gm' || !moved.gmOnly)) send(x, { t: 'draw', drawing: moved })
       return
+    }
+    case 'draw.update': {
+      const d = drawingRow(m.id)
+      if (!d || !sceneRow(d.sceneId, ws)) return nack(c, m, 'no such drawing')
+      if (!gm && d.userId !== c.user.id) return nack(c, m, 'not allowed')
+      if (!gm && (m.patch.gmOnly !== undefined || m.patch.terrain !== undefined)) return nack(c, m, 'only the GM can do that')
+      const p = m.patch
+      const sets: string[] = [], vals: unknown[] = []
+      if (p.color !== undefined) { sets.push('color = ?'); vals.push(p.color) }
+      if (p.width !== undefined) { sets.push('width = ?'); vals.push(p.width) }
+      if (p.fill !== undefined) { sets.push('fill = ?'); vals.push(p.fill) }
+      if (p.text !== undefined) { sets.push('text = ?'); vals.push(p.text) }
+      if (p.points !== undefined) { sets.push('points = ?'); vals.push(JSON.stringify(p.points)) }
+      if (p.gmOnly !== undefined) { sets.push('gm_only = ?'); vals.push(p.gmOnly ? 1 : 0) }
+      if (p.terrain !== undefined) { sets.push('terrain = ?'); vals.push(p.terrain && (d.kind === 'rect' || d.kind === 'ellipse' || (d.kind === 'polygon' && (p.points ?? d.points).length > 2)) ? 1 : 0) }
+      if (!sets.length) return
+      db.prepare(`UPDATE drawings SET ${sets.join(', ')} WHERE id = ?`).run(...vals, m.id)
+      const after = drawingRow(m.id)!
+      for (const x of inWorld(ws)) {
+        if (x.scene !== d.sceneId) continue
+        // a drawing that became the GM's own leaves the players' screens
+        if (x.role === 'gm' || !after.gmOnly) send(x, { t: 'draw', drawing: after })
+        else if (!d.gmOnly) send(x, { t: 'draw.remove', ids: [m.id] })
+      }
+      return
+    }
+    case 'pin.update': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      const row = db.prepare('SELECT scene_id AS s FROM scene_pins WHERE id = ? AND workspace_id = ?').get(m.id, W(ws)) as { s: string } | undefined
+      if (!row) return nack(c, m, 'no such pin')
+      if (m.patch.pageId && !db.prepare('SELECT 1 FROM pages WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL').get(m.patch.pageId, W(ws))) return nack(c, m, 'no such page')
+      const cols: Record<string, string> = { x: 'x', y: 'y', label: 'label', pageId: 'page_id', gmOnly: 'gm_only' }
+      const entries = Object.entries(m.patch).filter(([, v]) => v !== undefined)
+      if (!entries.length) return
+      db.prepare(`UPDATE scene_pins SET ${entries.map(([k]) => `${cols[k]} = ?`).join(', ')} WHERE id = ?`).run(...entries.map(([k, v]) => (k === 'gmOnly' ? (v ? 1 : 0) : v)), m.id)
+      return sendPins(ws, row.s)
     }
     case 'pin.add': {
       if (!gm) return nack(c, m, 'only the GM can do that')

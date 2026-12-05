@@ -520,7 +520,7 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
       if (!url) { setBusy(false); return }
       await api.putMapDoc(wsId, scene.id, doc)
       savedDoc.current = doc
-      sendTable({ t: 'scene.update', id: scene.id, patch: { bg: url, width: doc.cols * SCENE_PX, height: doc.rows * SCENE_PX, grid: 'square', gridSize: SCENE_PX, dist: 5, unit: 'ft' } })
+      sendTable({ t: 'scene.update', id: scene.id, patch: { bg: url, width: doc.cols * SCENE_PX, height: doc.rows * SCENE_PX, grid: 'square', gridSize: SCENE_PX, gridX: 0, gridY: 0, dist: 5, unit: 'ft' } })
       for (let i = 0; i < sceneWalls.length; i += 100) sendTable({ t: 'wall.delete', ids: sceneWalls.slice(i, i + 100).map((w) => w.id) })
       for (let i = 0; i < walls.length; i += 200) sendTable({ t: 'wall.add', sceneId: scene.id, walls: walls.slice(i, i + 200) })
       const old = st.tokens.filter((t) => t.data?.editorLight).map((t) => t.id)

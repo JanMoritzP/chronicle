@@ -1,4 +1,4 @@
-import { formatDistance, inTemplate, measure, snap, type GridSpec } from '../web/src/tabletop/grid'
+import { alignedGrid, formatDistance, gridOrigin, hexCentres, inTemplate, measure, snap, snapHalf, type GridSpec } from '../web/src/tabletop/grid'
 
 let failed = 0
 const check = (name: string, ok: boolean, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${extra}`); if (!ok) failed++ }
@@ -45,6 +45,27 @@ check('a cone has no width at its point', !inTemplate('cone', O, { x: 100, y: 0 
 check('a ray is one cell wide', inTemplate('beam', O, { x: 200, y: 0 }, { x: 150, y: 25 }, 50) && !inTemplate('beam', O, { x: 200, y: 0 }, { x: 150, y: 26 }, 50) && !inTemplate('beam', O, { x: 200, y: 0 }, { x: 201, y: 0 }, 50))
 check('a cube is as wide as it is long', inTemplate('cube', O, { x: 0, y: 100 }, { x: 50, y: 50 }, 50) && !inTemplate('cube', O, { x: 0, y: 100 }, { x: 51, y: 50 }, 50))
 check('it works at an angle', inTemplate('cone', O, { x: 0, y: -100 }, { x: 0, y: -80 }, 50) && !inTemplate('cone', O, { x: 0, y: -100 }, { x: 80, y: 0 }, 50))
+
+
+// a grid that does not start in the corner
+{
+  const g: GridSpec = { grid: 'square', gridSize: 50, dist: 5, unit: 'ft', diagonal: '5-10-5', gridX: 20, gridY: 70 }
+  const p = snap({ x: 30, y: 30 }, 1, g)
+  check('an offset grid centres a token in its own cells', p.x === 45 && p.y === 45, JSON.stringify(p))
+  check('the offset is folded into one cell', gridOrigin(g).x === 20 && gridOrigin(g).y === 20 && gridOrigin({ ...g, gridX: -10 }).x === 40)
+  check('even sizes sit on the offset corners', JSON.stringify(snap({ x: 72, y: 66 }, 2, g)) === JSON.stringify({ x: 70, y: 70 }))
+  check('half cells follow the offset', JSON.stringify(snapHalf({ x: 47, y: 21 }, g)) === JSON.stringify({ x: 45, y: 20 }))
+  check('distances do not change with the offset', measure([{ x: 45, y: 45 }, { x: 245, y: 45 }], g).distance === 20)
+  const hex: GridSpec = { grid: 'hex-row', gridSize: 60, dist: 5, unit: 'ft', diagonal: '5-5-5', gridX: 13, gridY: 9 }
+  const c = snap({ x: 14, y: 10 }, 1, hex)
+  check('hexes take the offset too', Math.abs(c.x - 13) < 0.01 && Math.abs(c.y - 9) < 0.01, JSON.stringify(c))
+  check('hex centres start before the first one so the edge is covered', hexCentres(200, 200, hex).some((q) => q.x < 0))
+  const fit = alignedGrid({ x: 133, y: 61, w: 280, h: 140 }, 4)!
+  check('a box over 4 by 2 cells of 70 gives the cell size and where the grid starts', fit.gridSize === 70 && fit.gridX === 63 && fit.gridY === 61, JSON.stringify(fit))
+  const rough = alignedGrid({ x: 0, y: 0, w: 302, h: 298 }, 3)!
+  check('a rough drag is evened out by the height', Math.abs(rough.gridSize - 100) < 0.01, JSON.stringify(rough))
+  check('a box that gives no sensible cell is refused', alignedGrid({ x: 0, y: 0, w: 50, h: 50 }, 10) === null && alignedGrid({ x: 0, y: 0, w: 50, h: 50 }, 0) === null)
+}
 
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

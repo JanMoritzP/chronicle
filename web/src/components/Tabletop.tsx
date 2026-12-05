@@ -1,5 +1,5 @@
 import { Color } from 'pixi.js'
-import { BrickWall, ChevronRight, Dices, Eraser, Eye, EyeOff, Focus, Lightbulb, Lock, LockOpen, Map as MapIcon, MapPin, Maximize, MessageSquare, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Plus, Ruler, RotateCw, ScanEye, ScrollText, Settings2, Skull, SquareDashed, Sun, SunDim, Swords, Trash2, UserPlus, ArrowUpToLine, ArrowDownToLine, UserRound, Users, Ellipsis, Crosshair, X } from 'lucide-react'
+import { BrickWall, ChevronRight, Dices, Eraser, Eye, EyeOff, Focus, Lightbulb, Lock, LockOpen, Map as MapIcon, MapPin, Maximize, MessageSquare, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Plus, Ruler, RotateCw, ScanEye, ScrollText, Settings2, Skull, SquareDashed, Sun, SunDim, Swords, Trash2, UserPlus, ArrowUpToLine, ArrowDownToLine, Grid3x3, UserRound, Users, Ellipsis, Crosshair, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useNarrow } from '../lib/useNarrow'
@@ -42,6 +42,8 @@ import { MoodSelect } from './WorldLook'
 import { blockedPath } from '../tabletop/movement'
 import { HpBar } from './HpBar'
 import { nextName } from '../lib/tokenNames'
+import { DrawingPanel, PinPanel, drawingTitle } from './TableEdits'
+import { alignedGrid } from '../tabletop/grid'
 import { chime, titleNotice, turnIsMine } from '../lib/turnNotice'
 import { addHours, useWorldClock } from './WorldClock'
 import { formatDate } from '../lib/calendar'
@@ -163,6 +165,10 @@ export function TableView() {
       onDrawErase: (id) => { sendTable({ t: 'draw.delete', ids: [id] }) },
       onTileSelect: (id) => { useTable.setState(id ? { selectedTile: id, selected: [] } : { selectedTile: null }); if (id) setPanel('token') },
       onTileMove: (id, x, y) => { sendTable({ t: 'tile.update', id, patch: { x, y } }) },
+      onDrawSelect: (id) => { useTable.setState(id ? { selectedDrawing: id, selectedPin: null, selected: [], selectedTile: null } : { selectedDrawing: null }); if (id) setPanel('token') },
+      onPinSelect: (id) => { useTable.setState(id ? { selectedPin: id, selectedDrawing: null, selected: [], selectedTile: null } : { selectedPin: null }); if (id) setPanel('token') },
+      onPinMove: (id, x, y) => { sendTable({ t: 'pin.update', id, patch: { x, y } }) },
+      onAlign: (r) => { void alignGrid(r) },
       onExplored: (png) => { const id = useTable.getState().sceneId; if (id) sendTable({ t: 'fog.save', sceneId: id, mask: png }) },
       colorOf: colorNum,
     })
@@ -209,6 +215,7 @@ export function TableView() {
         if (s.sceneId !== prev.sceneId || s.fog !== prev.fog) e.setExplored(s.fog)
         if (s.tokens !== prev.tokens || s.hiddenLayers !== prev.hiddenLayers) e.setTokens(shownTokens(s))
         if (s.selected !== prev.selected) e.setSelected(s.selected)
+        if (s.selectedDrawing !== prev.selectedDrawing || s.selectedPin !== prev.selectedPin) e.setPicked(s.selectedDrawing ? { kind: 'draw', id: s.selectedDrawing } : s.selectedPin ? { kind: 'pin', id: s.selectedPin } : null)
         if (s.cursors !== prev.cursors || s.rulers !== prev.rulers) e.setOthers(s.cursors, s.rulers)
       })
       const unmsg = onTableMessage((m) => { if (m.t === 'ping') e.ping({ x: m.x, y: m.y }, m.user); if (m.t === 'camera') e.setView({ x: m.x, y: m.y, w: m.w, h: m.h }); if (m.t === 'fog.reset') e.setExplored(null) })
@@ -263,6 +270,8 @@ export function TableView() {
   const selected = useTable((s) => s.selected)
   const selectedTile = useTable((s) => s.selectedTile)
   const one = selected.length === 1 ? tokens.find((t) => t.id === selected[0]) ?? null : null
+  const pickedDrawing = useTable((s) => (s.selectedDrawing ? s.drawings.find((d) => d.id === s.selectedDrawing) ?? null : null))
+  const pickedPin = useTable((s) => (s.selectedPin && s.role === 'gm' ? s.pins.find((p) => p.id === s.selectedPin) ?? null : null))
 
   const [keys, setKeys] = useState(loadKeys)
   // a right click on a roll button of a sheet keeps that roll as a macro
@@ -341,7 +350,7 @@ export function TableView() {
     { id: 'games', label: 'Tables and decks', icon: <Dices size={16} />, show: on.games },
     { id: 'table', label: 'Table', icon: <Settings2 size={16} />, show: true },
   ]
-  const title: Record<typeof panel, string> = { token: one ? (isLightSource(one) ? (one.data.obscure ? (one.data.obscure.kind === 'fog' ? 'Fog' : 'Magical darkness') : 'Light') : one.name || 'Token') : selected.length > 1 ? `${selected.length} tokens` : selectedTile ? 'Prop' : 'Tokens', combat: 'Combat', chat: 'Chat and dice', scene: scene?.name ?? 'Scene', encounters: 'Encounters', handouts: 'Handouts', games: 'Tables, decks and sound', table: 'The table' }
+  const title: Record<typeof panel, string> = { token: pickedDrawing && !selected.length ? drawingTitle(pickedDrawing) : pickedPin && !selected.length ? `Pin: ${pickedPin.label}` : one ? (isLightSource(one) ? (one.data.obscure ? (one.data.obscure.kind === 'fog' ? 'Fog' : 'Magical darkness') : 'Light') : one.name || 'Token') : selected.length > 1 ? `${selected.length} tokens` : selectedTile ? 'Prop' : 'Tokens', combat: 'Combat', chat: 'Chat and dice', scene: scene?.name ?? 'Scene', encounters: 'Encounters', handouts: 'Handouts', games: 'Tables, decks and sound', table: 'The table' }
   const toolButton = (t: Tool, label: string, hint: string, icon: React.ReactNode) => (
     <button className={`tt-tool${tool === t ? ' on' : ''}`} title={hint} aria-label={label} aria-pressed={tool === t} onClick={() => setTool(tool === t && t !== 'select' ? 'select' : t)}>{icon}</button>
   )
@@ -411,6 +420,7 @@ export function TableView() {
               {gm && toolButton('pin', 'Pin a note', 'Click the map to pin a note, with a page if you like', <MapPin size={16} />)}
               {gm && toolButton('reveal', 'Show an area', 'Drag a rectangle to show that part of the map to the players', <ScanEye size={16} />)}
               {gm && toolButton('conceal', 'Hide a shown area', 'Click an area you showed to take it back', <SquareDashed size={16} />)}
+              {gm && toolButton('align', 'Line up the grid', 'Drag a box over cells of the map’s own grid to line the scene’s grid up with it', <Grid3x3 size={16} />)}
               {canAdd && <span className="tt-rail-sep" />}
               {canAdd && <button className="tt-tool" title="Add a token in the middle of the view" aria-label="New token" onClick={addToken}><UserPlus size={16} /></button>}
               <span className="tt-rail-sep" />
@@ -475,6 +485,7 @@ export function TableView() {
               {gm && tool === 'pin' && <span className="tt-hint-inline">Click the map to pin a note.</span>}
               {gm && tool === 'reveal' && <span className="tt-hint-inline">Drag a rectangle: players see it as if their tokens had.</span>}
               {gm && tool === 'conceal' && <span className="tt-hint-inline">Click a shown area to hide it again.</span>}
+              {gm && tool === 'align' && <span className="tt-hint-inline">Drag a box from corner to corner over some whole cells of the grid drawn in the map. Zoom in for a close fit.</span>}
               <button className="btn ghost sm square" title="Back to select (Esc)" aria-label="Close the tool" onClick={() => setTool('select')}><X size={14} /></button>
             </div>
           )}
@@ -493,7 +504,7 @@ export function TableView() {
             </div>
             <h3 className="tt-panel-title ellipsis">{title[panel]}</h3>
             <div className="tt-panel-body">
-              {panel === 'token' && (selectedTile && !selected.length && gm ? <TilePanel /> : <TokenPanel token={one} count={selected.length} />)}
+              {panel === 'token' && (pickedDrawing && !selected.length ? <DrawingPanel drawing={pickedDrawing} /> : pickedPin && !selected.length ? <PinPanel pin={pickedPin} /> : selectedTile && !selected.length && gm ? <TilePanel /> : <TokenPanel token={one} count={selected.length} />)}
               {panel === 'scene' && gm && scene && <ScenePanel scene={scene} active={active === scene.id} wsId={wsId} onPlaceLight={() => setTool('light')} centre={() => engine.current?.centre() ?? { x: scene.width / 2, y: scene.height / 2 }} />}
               {panel === 'scene' && gm && !scene && <p className="muted tt-hint">Create a scene first.</p>}
               {panel === 'table' && <TablePanel />}
@@ -554,6 +565,19 @@ function MyStrip() {
       {can && <><button className="btn sm" onClick={() => change(1)}>Damage</button><button className="btn sm" onClick={() => change(-1)}>Heal</button></>}
     </div>
   )
+}
+
+/** Lines the scene's grid up with the grid drawn in its map, from a box the GM dragged over some of its cells. */
+async function alignGrid(r: { x: number; y: number; w: number; h: number }) {
+  const st = useTable.getState()
+  const scene = st.scenes.find((x) => x.id === st.sceneId)
+  if (!scene) return
+  const guess = Math.max(1, Math.round(r.w / scene.gridSize))
+  const raw = await askText('Line up the grid', { label: 'How many cells across does the box cover?', initial: String(guess), okLabel: 'Line it up' })
+  if (raw === null) return
+  const fit = alignedGrid(r, Math.round(Number(raw)))
+  if (!fit) { useTable.setState({ error: 'That box does not give a cell between 10 and 1000 pixels. Drag over whole cells and give their number.' }); return }
+  sendTable({ t: 'scene.update', id: scene.id, patch: fit })
 }
 
 /** When a player's turn comes: a banner for a few seconds, a soft chime (unless switched off) and the tab's title while it is in the background. */
@@ -743,6 +767,11 @@ function ScenePanel({ scene, active, wsId, onPlaceLight, centre }: { scene: Scen
           <label className="tt-light-colour">Grid colour<input className="tt-color" type="color" aria-label="Grid colour" value={scene.gridColor ?? '#ffffff'} onChange={(e) => patch({ gridColor: e.target.value })} /></label>
           <label>Grid strength<input type="range" min={0} max={100} aria-label="Grid strength" value={Math.round((scene.gridOpacity ?? 0.28) * 100)} onChange={(e) => patch({ gridOpacity: Number(e.target.value) / 100 })} /></label>
         </div>
+        <div className="tt-row">
+          <label>Grid starts at x{num('gridX', scene.gridX ?? 0, -1000, 'Grid starts at x')}</label>
+          <label>y{num('gridY', scene.gridY ?? 0, -1000, 'Grid starts at y')}</label>
+        </div>
+        <p className="muted tt-hint">To fit the grid drawn in the map, use Line up the grid in the tools on the left.</p>
         <div className="tt-row"><label>Width (px){num('width', scene.width, 100, 'Width (px)')}</label><label>Height (px){num('height', scene.height, 100, 'Height (px)')}</label></div>
       </Fold>
       <Fold id="scene-light" title="Light and vision" open>

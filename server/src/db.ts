@@ -725,6 +725,11 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
   CREATE INDEX boards_ws ON boards(workspace_id);
   ALTER TABLE pages ADD COLUMN position REAL;
   `,
+  // where the grid of a scene starts, so it can be lined up with the grid drawn in an uploaded map
+  `
+  ALTER TABLE scenes ADD COLUMN grid_x REAL NOT NULL DEFAULT 0;
+  ALTER TABLE scenes ADD COLUMN grid_y REAL NOT NULL DEFAULT 0;
+  `,
 ]
 
 export const SCHEMA_VERSION = migrations.length

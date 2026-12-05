@@ -3,10 +3,18 @@
 
 export type GridType = 'square' | 'hex-row' | 'hex-col' | 'none'
 export type Diagonal = '5-5-5' | '5-10-5' | 'euclid' | 'manhattan'
-export interface GridSpec { grid: GridType; gridSize: number; dist: number; unit: string; diagonal: Diagonal }
+export interface GridSpec { grid: GridType; gridSize: number; dist: number; unit: string; diagonal: Diagonal; /** where the grid starts, in pixels (0 when it starts in the corner) */ gridX?: number; gridY?: number }
 export interface Pt { x: number; y: number }
 
 const ROOT3_2 = Math.sqrt(3) / 2
+
+/** Where the grid's first line or first centre lies: the scene's offset, folded into one cell. */
+export function gridOrigin(g: GridSpec): Pt {
+  const s = g.gridSize || 1
+  const fold = (v: number | undefined) => { const n = (v ?? 0) % s; return n < 0 ? n + s : n }
+  return { x: fold(g.gridX), y: fold(g.gridY) }
+}
+const shift = (p: Pt, o: Pt, k: 1 | -1): Pt => ({ x: p.x + k * o.x, y: p.y + k * o.y })
 
 // ---------- hexes ----------
 // hex-row: pointy-top hexes in rows, odd rows shifted right. hex-col: flat-top hexes in columns, odd columns shifted down.
@@ -41,15 +49,40 @@ function cube(col: number, row: number, flat: boolean) {
 /** The point a token of `size` cells snaps to: odd sizes centre on a cell, even sizes sit on a cell corner. */
 export function snap(p: Pt, size: number, g: GridSpec): Pt {
   if (g.grid === 'none') return p
+  const o = gridOrigin(g)
+  const q = shift(p, o, -1)
   if (g.grid === 'square') {
     const s = g.gridSize
     const even = Math.round(size) % 2 === 0
     const f = (v: number) => even ? Math.round(v / s) * s : Math.floor(v / s) * s + s / 2
-    return { x: f(p.x), y: f(p.y) }
+    return shift({ x: f(q.x), y: f(q.y) }, o, 1)
   }
   const flat = g.grid === 'hex-col'
-  const h = nearestHex(p, g, flat)
-  return hexCenter(h.col, h.row, g, flat)
+  const h = nearestHex(q, g, flat)
+  return shift(hexCenter(h.col, h.row, g, flat), o, 1)
+}
+
+/**
+ * The grid that fits a box the GM dragged over `across` cells of the grid drawn in a map: the cell size (from the width and,
+ * when it agrees, the height) and where the grid starts, so the scene's lines fall on the map's.
+ */
+export function alignedGrid(r: { x: number; y: number; w: number; h: number }, across: number): { gridSize: number; gridX: number; gridY: number } | null {
+  if (!(across >= 1) || r.w <= 0 || r.h <= 0) return null
+  const fromW = r.w / across
+  const down = Math.max(1, Math.round(r.h / fromW))
+  // the height counts too when it covers whole cells of about the same size, which halves the error of a rough drag
+  const fromH = r.h / down
+  const size = Math.abs(fromH - fromW) / fromW < 0.15 ? (r.w + r.h) / (across + down) : fromW
+  if (size < 10 || size > 1000) return null
+  const gridSize = Math.round(size * 100) / 100
+  const fold = (v: number) => Math.round((((v % gridSize) + gridSize) % gridSize) * 100) / 100
+  return { gridSize, gridX: fold(r.x), gridY: fold(r.y) }
+}
+
+/** A point on the half-cell lattice of a square grid (wall ends and props snap to it). */
+export function snapHalf(p: Pt, g: GridSpec): Pt {
+  const o = gridOrigin(g), h = g.gridSize / 2
+  return { x: o.x + Math.round((p.x - o.x) / h) * h, y: o.y + Math.round((p.y - o.y) / h) * h }
 }
 
 /** Pixel size of a token of `size` cells. */
@@ -83,9 +116,10 @@ export function measure(points: Pt[], g: GridSpec): { cells: number; distance: n
     }
   } else {
     const flat = g.grid === 'hex-col'
-    let prev = nearestHex(points[0], g, flat)
+    const o = gridOrigin(g)
+    let prev = nearestHex(shift(points[0], o, -1), g, flat)
     for (let i = 1; i < points.length; i++) {
-      const next = nearestHex(points[i], g, flat)
+      const next = nearestHex(shift(points[i], o, -1), g, flat)
       const a = cube(prev.col, prev.row, flat), b = cube(next.col, next.row, flat)
       cells += Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z))
       prev = next
@@ -114,7 +148,9 @@ export function hexCentres(w: number, h: number, g: GridSpec): Pt[] {
   const out: Pt[] = []
   const cols = Math.ceil(w / (flat ? g.gridSize * ROOT3_2 : g.gridSize)) + 1
   const rows = Math.ceil(h / (flat ? g.gridSize : g.gridSize * ROOT3_2)) + 1
-  for (let col = 0; col <= cols; col++) for (let row = 0; row <= rows; row++) out.push(hexCenter(col, row, g, flat))
+  const o = gridOrigin(g)
+  // one more column and row before the first, so a grid moved right or down still reaches the edge
+  for (let col = -1; col <= cols; col++) for (let row = -1; row <= rows; row++) out.push(shift(hexCenter(col, row, g, flat), o, 1))
   return out
 }
 
