@@ -2,6 +2,19 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.120.0 (2026-12-05)
+
+### Features
+- assistant GMs run scenes, tokens and combat and see what the GM sees, while the table's rules, muting, kicking, banning and deleting scenes stay with its GMs
+- PNG icons so more phones offer to install the app; the roadmaps no longer say that built things are missing, and the tabletop audit lists what has been done since
+- a table setting lets players see how hurt a creature looks (unhurt, hurt, bloodied, near death, down) when its hit points are kept from them, in the token panel and as a bar on the map
+- very large map pictures are drawn in pieces, so a map bigger than the graphics card can hold still shows; target rings grow with the token so they show on maps with large cells, and the distance is measured from a selected token that is not itself a target; the token menu stays open after the right-click that opened it
+- target tokens with T or from the token menu, so everyone sees a ring in your colour and you see how far each target is; the GM takes back changes to walls, props, pins, lights and tokens with Ctrl+Z or the new Undo button, and makes them again with Ctrl+Y
+- a right-click on a token (or a long press) opens a menu to damage, heal, open its page, add it to the fight, turn, hide, lock, reorder, duplicate or delete it, for every selected token at once; the GM drags a page from the sidebar onto the map to make a token of it, or a picture from the computer, and a token set up once can be kept as the default for every new token of its page
+- the grid of a scene can be lined up with the grid drawn in a map, by dragging a box over a few cells with the new Align tool or by typing where it starts; drawings, spell areas and pins open in the side panel when clicked, to change their colour, words, direction, length, page and who sees them, and the GM drags pins to move them
+- table dice reroll (2d6r1, 1d20ro<3), count successes (8d10>=7 with f1 for failures), explode into one die (1d6!!), cap a die (1d8max6) and do arithmetic with * / brackets and floor, ceil and round
+- at the table a tie of initiative goes to the higher Dexterity, creatures can roll initiative by group, players roll their own, legendary actions follow the sheet, a chime and a banner say when it is your turn, /w gm and /blindroll, chat messages can be taken back, pasted tokens are numbered and tokens can be brought to the front
+
 ## 0.119.0 (2026-12-05)
 
 ### Features
