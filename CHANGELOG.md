@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.121.0 (2026-12-05)
+
+### Features
+- generated dungeons get a map sized to their rooms, uneven caverns and winding tunnels, cell-for-cell mirrored palaces and temples, and a Dungeon tab with the buttons on top, folding settings, rooms shown at a click and no question when re-rolling
+
 ## 0.120.0 (2026-12-05)
 
 ### Features
