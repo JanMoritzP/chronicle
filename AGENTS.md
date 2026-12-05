@@ -86,6 +86,7 @@ Never test against the owner's real data directory.
 - **Shortcuts** are rebindable (`web/src/lib/keys.ts`). The Electron app deliberately adds only keys the web app does not use (see `electron/README.md`).
 - **Offline:** metadata and opened pages are cached in IndexedDB; offline writes are only retried while the page stays open. The service worker is a stub.
 - **Viewers:** hide or disable every editing control when `user.role === 'viewer'`.
+- **Features a GM can turn off** (ROADMAP "Features per world"): `web/src/lib/features.ts` is the one list, shared with the server. A new user-visible feature gets an entry there (group, label, hint, and its views, slash commands, palette commands, permissions or routes), and every place that offers it (sidebar, palette, slash menu, Home, buttons) checks `useFeature(id)` in components or `featureOn(id)` outside React (`web/src/lib/useFeature.ts`). Its write routes go in the entry so the central hook refuses them while it is off. Content already made with a feature stays visible when it is off; only the ways to make more go.
 - Editor extensions live in `web/src/editor/`; slash commands in `slash.ts`; wikilinks `{{Name}}`, `{{Name|text}}`, `{{Name#Section}}` in `wikilink.tsx`. Public/shared pages render the same nodes read-only, so a new node type needs a read-only rendering and a decision for `publicDoc` and Markdown export.
 
 ### Desktop app and updates
