@@ -742,6 +742,9 @@ areas:
       - id: table.dungeon-generator
         name: "Dungeon generator: kinds of dungeon, exactly the rooms asked for, doors where corridors meet rooms, numbered rooms with roles, furnished from chosen libraries with a chosen amount and content"
         files: [web/src/tabletop/dungeon.ts, web/src/tabletop/dress.ts, web/src/tabletop/assets.ts, web/src/components/DungeonPanel.tsx]
+      - id: table.dungeon-workflow
+        name: "Dungeon generator: a map made as big as the rooms need, the buttons and the rooms at the top of the tab with the settings folded below and summed up, a room of the list shown on the map at a click, and a dungeon nobody changed replaced without asking"
+        files: [web/src/components/DungeonPanel.tsx, web/src/components/MapEditor.tsx, web/src/tabletop/dungeon.ts]
       - id: table.dungeon-rooms
         name: "Dungeon generator: search kinds of room and say from how many to how many of each a dungeon must have (0 to 0 is never)"
         files: [web/src/tabletop/dungeon.ts, web/src/components/DungeonPanel.tsx]

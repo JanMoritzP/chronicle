@@ -2230,6 +2230,19 @@ div.ps-row.static { border: 1px solid var(--border); border-radius: 8px; backgro
 .me-result { border-top: 1px solid var(--border); padding-top: 6px; }
 .me-result ol { margin: 0 0 6px; padding-left: 26px; font-size: 13px; columns: 2; column-gap: 14px; }
 .me-result li { break-inside: avoid; }
+.me-result li button { all: unset; cursor: pointer; border-radius: 4px; padding: 0 2px; }
+.me-result li button:hover, .me-result li button:focus-visible { background: var(--bg-hover); outline: none; }
+.me-result li button:disabled { cursor: default; background: none; }
+.me-go { align-items: flex-end; flex-wrap: wrap; }
+.me-go .sv-mini { margin-left: auto; }
+.me-section { border-top: 1px solid var(--border); padding-top: 6px; }
+.me-section > summary { cursor: pointer; display: flex; flex-direction: column; gap: 1px; list-style: none; padding: 2px 0 4px; }
+.me-section > summary::-webkit-details-marker { display: none; }
+.me-section > summary b::before { content: '▸'; display: inline-block; width: 14px; color: var(--muted); transition: transform 0.12s; }
+.me-section[open] > summary b::before { transform: rotate(90deg); }
+.me-section > summary .muted { font-size: 12px; padding-left: 14px; overflow-wrap: anywhere; }
+.me-section[open] > summary .muted { display: none; }
+.me-section-body { display: flex; flex-direction: column; gap: 8px; padding-bottom: 6px; }
 .me-warn { color: var(--danger, #b04a3a); }
 .me-rooms, .me-required { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .me-rooms button { width: 100%; text-align: left; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; font-size: 13px; }

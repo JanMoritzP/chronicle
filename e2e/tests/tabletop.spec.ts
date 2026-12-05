@@ -2044,7 +2044,7 @@ test('the map editor: walls drawn by hand and pictures of your own as objects', 
   await expect(editor.getByRole('button', { name: 'Upload a picture' })).toBeVisible()
 })
 
-test('the dungeon generator: rooms as asked, the same rooms bare or furnished, and only from the chosen libraries', { tag: '@feature:table.dungeon-generator' }, async ({ app }) => {
+test('the dungeon generator: rooms as asked, the same rooms bare or furnished, and only from the chosen libraries', { tag: ['@feature:table.dungeon-generator', '@feature:table.dungeon-workflow'] }, async ({ app }) => {
   await openTable(app)
   await makeScene(app, 'Keep')
   await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
@@ -2062,13 +2062,28 @@ test('the dungeon generator: rooms as asked, the same rooms bare or furnished, a
   await expect(rooms.first()).toHaveText('Entrance')
   await expect(rooms.filter({ hasText: 'Temple' })).toHaveCount(1)
   await expect(editor).toContainText(/[1-9]\d* objects/)
+  const seed = await editor.getByLabel('Seed of the dungeon').inputValue()
   const floor = (await editor.locator('.me-status').textContent())!.match(/(\d+) cells of floor/)![1]
+  // the map was made as big as the rooms need, and a room of the list is shown on the map at a click
+  await expect(editor.getByTitle('Size of the map', { exact: true })).toContainText('As big as the rooms need')
+  const view = await editor.getByLabel('Map', { exact: true }).getAttribute('data-view')
+  await rooms.filter({ hasText: 'Temple' }).getByRole('button').click()
+  await expect(editor.getByLabel('Map', { exact: true })).not.toHaveAttribute('data-view', view!)
+  // another dungeon replaces one nobody changed without asking
+  await editor.getByRole('button', { name: 'Generate a dungeon' }).click()
+  await expect(app.locator('.dialog-host [role=dialog]')).toHaveCount(0)
+  await expect(rooms).toHaveCount(5)
+  await editor.getByLabel('Seed of the dungeon').fill(seed!)
+  await editor.getByLabel('Seed of the dungeon').press('Enter')
+  await expect(editor).toContainText(`${floor} cells of floor`)
 
   // the same seed, bare: the same rooms with nothing in them
+  // the settings below the rooms are folded away, each summed up
+  await expect(editor.locator('.me-section summary').filter({ hasText: 'Furnishing' })).toContainText('furnished')
+  await editor.locator('.me-section summary').filter({ hasText: 'Furnishing' }).click()
   await editor.getByTitle('How much is in the rooms').click()
   await app.getByRole('option', { name: /^Bare/ }).click()
   await editor.getByRole('button', { name: 'Same seed again' }).click()
-  await app.locator('.dialog-host button[type=submit]').click()
   await expect(editor).toContainText(`${floor} cells of floor`)
   await expect(editor).toContainText(' 0 objects')
 
@@ -2077,14 +2092,12 @@ test('the dungeon generator: rooms as asked, the same rooms bare or furnished, a
   await app.getByRole('option', { name: 'Furnished' }).click()
   await editor.getByLabel(/Chronicle drawings/).uncheck()
   await editor.getByRole('button', { name: 'Same seed again' }).click()
-  await app.locator('.dialog-host button[type=submit]').click()
   await expect(editor).toContainText(' 0 objects')
   await expect(editor.locator('.me-result')).toContainText('Not in the chosen libraries')
   await expect(editor.locator('.me-result')).toContainText('altar')
   // and back
   await editor.getByLabel(/Chronicle drawings/).check()
   await editor.getByRole('button', { name: 'Same seed again' }).click()
-  await app.locator('.dialog-host button[type=submit]').click()
   await expect(editor).toContainText(/[1-9]\d* objects/)
   await expect(editor).toContainText(`${floor} cells of floor`)
 })
@@ -2121,7 +2134,6 @@ test('the dungeon generator: rooms a dungeon must have, found by searching, from
   await editor.getByLabel('Fewest: Library').fill('6')
   await expect(editor).toContainText('It may get up to 9 rooms to fit them.')
   await editor.getByRole('button', { name: 'Same seed again' }).click()
-  await app.locator('.dialog-host button[type=submit]').click()
   await expect(rooms).toHaveCount(9)
   await expect(rooms.filter({ hasText: /^Library$/ })).toHaveCount(6)
   await expect(editor.locator('.me-result')).toContainText('9 rooms instead of 6')
@@ -2415,6 +2427,7 @@ test('asset packs: a folder on this computer read as a pack, its folders correct
 
     // the dungeon generator furnishes from the pack alone
     await editor.getByRole('tab', { name: 'Dungeon' }).click()
+    await editor.locator('.me-section summary').filter({ hasText: 'Furnishing' }).click()
     await editor.getByLabel(new RegExp(name)).check()
     await editor.getByLabel(/Chronicle drawings/).uncheck()
     await editor.getByRole('button', { name: 'Generate a dungeon' }).click()
@@ -2596,6 +2609,8 @@ test('enemies in a generated dungeon: fights for the party where they make sense
   await editor.getByLabel('Fewest rooms').fill('6')
   await editor.getByLabel('Most rooms').fill('6')
   await editor.getByLabel('Seed of the dungeon').fill('4242')
+  await expect(editor.locator('.me-section summary').filter({ hasText: 'Enemies' })).toContainText('some fights, for the party (4)')
+  await editor.locator('.me-section summary').filter({ hasText: 'Enemies' }).click()
   await choose('Enemies in the dungeon', 'Many fights')
   // the kind of foe that fits a classic dungeon, for the world's party
   await expect(editor.getByTitle('Kind of foe in the dungeon', { exact: true })).toContainText('Fits the dungeon (Goblins, orcs and kin)')

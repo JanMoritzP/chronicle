@@ -1,6 +1,6 @@
 import { BUILT_IN_LIBRARY, FUNCTIONS, type AssetLibrary, type ContentGroup, type DressFn, type MapAsset } from './assets'
 import { asPicture, DX, DY, Furnisher, shuffle, type Dir, type Step } from './dress'
-import { newId, objectLight, THEMES, type DocLabel, type DocLight, type DocObject, type DocOpening, type MapDoc, type MapLook, type OpeningKind, type ThemeId } from './mapdoc'
+import { MAX_SIDE, newId, objectLight, THEMES, type DocLabel, type DocLight, type DocObject, type DocOpening, type MapDoc, type MapLook, type OpeningKind, type ThemeId } from './mapdoc'
 
 // A dungeon made by itself, the way a person would draw one:
 // - Rooms: exactly as many as asked for (smaller when the map is crowded; it says so when they cannot fit).
@@ -287,6 +287,21 @@ export interface DungeonOptions {
   required?: RequiredRoom[]
   /** floors and walls from an asset pack, matched to the kind of dungeon (see packLooks.ts); without one the theme's own are drawn */
   look?: MapLook
+  /** make the map as big as the rooms need (fitSize) instead of the size given */
+  fit?: boolean
+}
+
+/** A map size that suits this many rooms of this kind: rooms of a good size to furnish and to fight in, about a quarter of the map, a
+ * little wider than high. */
+export function fitSize(kind: DungeonKind, rooms: number): { cols: number; rows: number } {
+  const k: Kind = DUNGEON_KINDS[kind] ?? DUNGEON_KINDS.classic
+  const big = k.big ?? 1
+  // rooms about 6.5 cells across times the kind's own bigness (5.5 to 12, caverns a quarter more as they fill less of their box); placeRooms scales its rooms by bigness again, hence the division
+  const side = (Math.min(12, Math.max(5.5, 6.5 * big)) * (k.shape === 'cave' ? 1.25 : 1)) / (1.074 * big)
+  const area = ((Math.max(1, rooms) * side * side) / 0.26) * (k.wide ? 1.15 : 1) * (k.layout === 'chain' ? 1.4 : k.layout === 'grid' || k.layout === 'mirror' ? 1.12 : 1)
+  const h = Math.sqrt(area * 0.75), w = area / h
+  const fit = (n: number) => Math.max(16, Math.min(MAX_SIDE, Math.round(n) + 4))
+  return { cols: fit(w), rows: fit(h) }
 }
 
 export const DEFAULT_CONTENT: Record<ContentGroup, boolean> = { furniture: true, lights: true, treasure: true, faith: true, grim: true, decay: true, traps: true, floors: true }
@@ -521,21 +536,95 @@ function mirrorPlan(rnd: () => number, cols: number, rows: number, n: number, bi
   return { boxes: placeRooms(rnd, cols, rows, n, big) }
 }
 
-/** The cells of a room: a rectangle, an ellipse, or for caves an uneven blob that stays inside its box. */
-function roomCells(rnd: () => number, r: { x: number; y: number; w: number; h: number }, shape: 'rect' | 'round' | 'cave', cols: number) {
+type RoomShape = 'rect' | 'round' | 'cave' | 'chamfer' | 'notch' | 'cross'
+
+/** The cells of a room, inside its box: a rectangle, an ellipse, a rectangle with its corners cut off, an L, a cross, or for caves an uneven
+ * cavern grown the way rock erodes (a few rounds of "a cell is open when most of its neighbours are"). */
+function roomCells(rnd: () => number, r: { x: number; y: number; w: number; h: number }, shape: RoomShape, cols: number) {
   const inEllipse = (x: number, y: number, k: number) => ((x + 0.5 - (r.x + r.w / 2)) / ((r.w / 2) * k)) ** 2 + ((y + 0.5 - (r.y + r.h / 2)) / ((r.h / 2) * k)) ** 2 <= 1.0001
-  const blobs: { x: number; y: number; r: number }[] = []
-  if (shape === 'cave') for (let i = 0; i < 3 + Math.floor(rnd() * 3); i++) {
-    const t = rnd() * Math.PI * 2, k = rnd() * 0.6
-    blobs.push({ x: r.x + r.w / 2 + Math.cos(t) * (r.w / 2) * k, y: r.y + r.h / 2 + Math.sin(t) * (r.h / 2) * k, r: 1.4 + rnd() * Math.min(r.w, r.h) * 0.35 })
-  }
   const out: number[] = []
+  if (shape === 'cave') {
+    const { w, h } = r
+    let on = new Uint8Array(w * h)
+    // an outline that bulges and pinches: its reach in each direction from a few random waves
+    const waves = Array.from({ length: 3 }, (_, k) => ({ f: k + 2, ph: rnd() * Math.PI * 2, a: 0.08 + rnd() * 0.1 }))
+    const reach = (t: number) => 0.86 + waves.reduce((s, v) => s + Math.sin(t * v.f + v.ph) * v.a, 0)
+    // a small cavern would be worn away to nothing: its middle is kept whole further out
+    const core = Math.min(w, h) < 7 ? 0.85 : 0.6
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const dx = (x + 0.5 - w / 2) / (w / 2), dy = (y + 0.5 - h / 2) / (h / 2), d = Math.hypot(dx, dy) / Math.min(1.08, Math.max(0.6, reach(Math.atan2(dy, dx))))
+      on[y * w + x] = d <= 1 && (d < core || rnd() < 0.7) ? 1 : 0
+    }
+    for (let k = 0; k < 3; k++) {
+      const next = new Uint8Array(w * h)
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        let n = 0
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && x + dx >= 0 && y + dy >= 0 && x + dx < w && y + dy < h) n += on[(y + dy) * w + x + dx]
+        next[y * w + x] = n >= 5 || (on[y * w + x] && n >= 3) ? 1 : 0
+      }
+      on = next
+    }
+    // the biggest open part, so the cavern is one piece
+    const seen = new Uint8Array(w * h)
+    let best: number[] = []
+    for (let s = 0; s < w * h; s++) {
+      if (!on[s] || seen[s]) continue
+      const part = [s], q = [s]
+      seen[s] = 1
+      while (q.length) {
+        const c = q.pop()!, x = c % w, y = Math.floor(c / w)
+        for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+          const n = ny * w + nx
+          if (nx >= 0 && ny >= 0 && nx < w && ny < h && on[n] && !seen[n]) { seen[n] = 1; part.push(n); q.push(n) }
+        }
+      }
+      if (part.length > best.length) best = part
+    }
+    if (best.length >= w * h * 0.35) return best.map((c) => (r.y + Math.floor(c / w)) * cols + r.x + (c % w)).sort((a, b) => a - b)
+    shape = 'round'
+  }
+  const cut = Math.max(1, Math.round(Math.min(r.w, r.h) * 0.22))
+  // an L: one corner taken away, a third to a half of each side
+  const corner = Math.floor(rnd() * 4), nw = Math.round(r.w * (0.35 + rnd() * 0.15)), nh = Math.round(r.h * (0.35 + rnd() * 0.15))
+  const arm = { w: Math.max(1, Math.round(r.w * 0.28)), h: Math.max(1, Math.round(r.h * 0.28)) }
   for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
-    const on = shape === 'rect' ? true : shape === 'round' ? inEllipse(x, y, 1) : inEllipse(x, y, 0.92) || blobs.some((b) => Math.hypot(x + 0.5 - b.x, y + 0.5 - b.y) <= b.r)
+    const ex = Math.min(x - r.x, r.x + r.w - 1 - x), ey = Math.min(y - r.y, r.y + r.h - 1 - y)
+    const right = x - r.x >= r.w - nw, bottom = y - r.y >= r.h - nh, left = x - r.x < nw, top = y - r.y < nh
+    const on = shape === 'round' ? inEllipse(x, y, 1)
+      : shape === 'chamfer' ? ex + ey >= cut
+      : shape === 'cross' ? ex >= arm.w || ey >= arm.h
+      : shape === 'notch' ? !([top && left, top && right, bottom && right, bottom && left][corner])
+      : true
     if (on) out.push(y * cols + x)
   }
   return out
 }
+
+/** The stretch of floor a room's label goes on: the longest run of cells on its top row, or the row below when that is much longer. */
+function labelRun(cells: number[], cols: number): { y: number; x0: number; x1: number } {
+  const longest = (y: number) => {
+    const xs = cells.filter((c) => Math.floor(c / cols) === y).map((c) => c % cols).sort((a, b) => a - b)
+    let best = { y, x0: xs[0] ?? 0, x1: xs[0] ?? 0 }, s = xs[0]
+    for (let k = 1; k <= xs.length; k++) {
+      if (k < xs.length && xs[k] === xs[k - 1] + 1) continue
+      if (xs[k - 1] - s > best.x1 - best.x0) best = { y, x0: s, x1: xs[k - 1] }
+      s = xs[k]
+    }
+    return best
+  }
+  const top = Math.floor(Math.min(...cells) / cols)
+  const a = longest(top), b = longest(top + 1)
+  return b.x1 - b.x0 >= (a.x1 - a.x0 + 1) * 2 ? b : a
+}
+
+/** Whether two labels would be drawn over each other (about 0.55 of the size a letter, as dungeonFoes.ts reckons too). */
+export function labelsOverlap(a: Pick<DocLabel, 'x' | 'y' | 'text' | 'size'>, b: Pick<DocLabel, 'x' | 'y' | 'text' | 'size'>) {
+  const w = (l: typeof a) => (l.text.length * l.size * 0.55) / 2
+  return Math.abs(a.x - b.x) < w(a) + w(b) + 0.2 && Math.abs(a.y - b.y) < (a.size + b.size) / 2 + 0.15
+}
+
+/** Ways of placing that fill a room by its size; the rest (a throne at the far wall, candles either side of it) are one of a kind. */
+const SPREAD = new Set<string>(['wall', 'free', 'cluster', 'rows', 'around'])
 
 /** A binary heap of numbers by priority (the corridor search). */
 class Heap {
@@ -569,15 +658,21 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
   const kind: Kind = DUNGEON_KINDS[opts.kind] ?? DUNGEON_KINDS.classic
   const counts = resolveCounts(opts)
   const theme = THEMES[opts.theme]?.outdoor || !THEMES[opts.theme] ? kind.theme : opts.theme
-  const N = cols * rows, notes: string[] = []
-  // rooms asked for by kind: the entrance, the boss's room and the vault count towards them
+  const notes: string[] = []
+  // rooms asked for by kind: the entrance, the boss's room, the vault and the great room of a hub count towards them
   const required = new Map<RoleId, number>()
   for (const r of counts.required) if (r.role in ROLES && r.count >= 0) required.set(r.role, Math.min(20, (required.get(r.role) ?? 0) + Math.round(r.count)))
   const fixedRoles = [kind.entrance, kind.boss, kind.vault, ...(kind.layout === 'hub' && kind.hub ? [kind.hub] : [])]
+  const fixedRooms = [kind.entrance, kind.boss, ...[kind.vault, ...(kind.layout === 'hub' && kind.hub ? [kind.hub] : [])].filter((r) => required.get(r) !== 0)].length
   const extra = [...required].reduce((s, [r, c]) => s + Math.max(0, c - fixedRoles.filter((f) => f === r).length), 0)
   const asked = Math.max(1, Math.min(40, Math.round(counts.rooms)))
-  const want = Math.min(40, extra ? Math.max(asked, 3 + extra) : asked)
-  if (want > asked) notes.push(`${want} rooms instead of ${asked}, to fit the rooms it must have.`)
+  const want = Math.min(40, extra ? Math.max(asked, fixedRooms + extra) : asked)
+  // more than the seed chose but within what the GM allowed is no news; beyond it, it is
+  const most = Math.max(...(Array.isArray(opts.rooms) ? opts.rooms : [opts.rooms]).map((v) => Math.round(v)))
+  if (want > most) notes.push(`${want} rooms instead of ${most}, to fit the rooms it must have.`)
+  if (opts.fit) ({ cols, rows } = fitSize(opts.kind, want))
+  const N = cols * rows
+  const mir = (c: number) => Math.floor(c / cols) * cols + (cols - 1 - (c % cols))
   const cave = kind.shape === 'cave' || THEMES[theme].rough
 
   const at = (x: number, y: number) => (x < 0 || y < 0 || x >= cols || y >= rows ? -1 : y * cols + x)
@@ -591,17 +686,32 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
       : kind.layout === 'grid' ? gridPlan(rnd, cols, rows, want, big) : kind.layout === 'mirror' ? mirrorPlan(rnd, cols, rows, want, big) : { boxes: placeRooms(rnd, cols, rows, want, big) }
     const boxes = plan.boxes
     const roundChance = kind.round ?? 0.1
-    const shapes: ('rect' | 'round' | 'cave')[] = []
+    // a mirrored layout is mirrored cell for cell: twins, the rooms on the middle line, the corridors and the doors
+    const mirrored = !!plan.twin
+    const shapeOf = (b: Box, i: number): RoomShape => {
+      if (cave) return 'cave'
+      const m = Math.min(b.w, b.h)
+      if (m >= 5 && rnd() < roundChance) return 'round'
+      // the great room of a hub stays whole; an L on the middle line would not be mirrored
+      if (i === plan.hub) return 'rect'
+      const t = rnd()
+      if (m >= 6 && t < 0.16) return 'chamfer'
+      if (m >= 8 && t < 0.24) return 'cross'
+      if (m >= 6 && t < 0.36 && kind.layout !== 'grid' && !(mirrored && !plan.twin!.has(i))) return 'notch'
+      return 'rect'
+    }
+    const rooms: LRoom[] = []
     boxes.forEach((b, i) => {
       const t = plan.twin?.get(i)
-      shapes[i] = t !== undefined && t < i ? shapes[t] : cave ? 'cave' : Math.min(b.w, b.h) >= 5 && rnd() < roundChance ? 'round' : 'rect'
-    })
-    const rooms: LRoom[] = boxes.map((b, i) => {
-      const shape = shapes[i]
-      let cells = roomCells(rnd, b, shape, cols)
-      if (cells.length < 6) cells = roomCells(rnd, b, 'rect', cols)
+      let cells: number[]
+      if (t !== undefined && t < i) cells = rooms[t].cells.map(mir).sort((p, q) => p - q)
+      else {
+        cells = roomCells(rnd, b, shapeOf(b, i), cols)
+        if (cells.length < 6) cells = roomCells(rnd, b, 'rect', cols)
+        if (mirrored && t === undefined) cells = [...new Set([...cells, ...cells.map(mir)])].sort((p, q) => p - q)
+      }
       const cx = cells.reduce((s, c) => s + (c % cols) + 0.5, 0) / cells.length, cy = cells.reduce((s, c) => s + Math.floor(c / cols) + 0.5, 0) / cells.length
-      return { ...b, cells, cx, cy }
+      rooms.push({ ...b, cells, cx, cy })
     })
     const roomAt = new Int16Array(N).fill(-1)
     rooms.forEach((r, i) => r.cells.forEach((c) => (roomAt[c] = i)))
@@ -637,41 +747,58 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
     // which rooms to join: the layout's own corridors first (a string, the blocks of a grid, the middle line), then the shortest tree (to a
     // hub before anything else), and a few more for loops
     const dist = (a: LRoom, b: LRoom) => Math.hypot(a.cx - b.cx, a.cy - b.cy)
+    // in a mirrored layout only the left half and the middle line are joined; the right half is their mirror image
+    const canon = rooms.map((_, i) => !mirrored || !plan.twin!.has(i) || boxes[i].x < boxes[plan.twin!.get(i)!].x)
+    const ids0 = rooms.map((_, i) => i).filter((i) => canon[i])
     const edges: [number, number, boolean][] = []
-    if (rooms.length > 1) {
+    if (ids0.length > 1) {
       const set = rooms.map((_, i) => i)
       const top = (i: number): number => (set[i] === i ? i : (set[i] = top(set[i])))
-      const add = (a: number, b: number) => { if (a < rooms.length && b < rooms.length && top(a) !== top(b)) { set[top(a)] = top(b); edges.push([a, b, false]) } }
+      const add = (a: number, b: number) => { if (a < rooms.length && b < rooms.length && canon[a] && canon[b] && top(a) !== top(b)) { set[top(a)] = top(b); edges.push([a, b, false]) } }
       for (const [a, b] of plan.tree ?? []) add(a, b)
       const weight = (a: number, b: number) => dist(rooms[a], rooms[b]) * (plan.hub !== undefined && (a === plan.hub || b === plan.hub) ? 0.6 : 1)
       const pairs: [number, number, number][] = []
-      for (let a = 0; a < rooms.length; a++) for (let b = a + 1; b < rooms.length; b++) pairs.push([a, b, weight(a, b)])
+      for (const a of ids0) for (const b of ids0) if (a < b) pairs.push([a, b, weight(a, b)])
       pairs.sort((p, q) => p[2] - q[2])
       for (const [a, b] of pairs) add(a, b)
       const has = (a: number, b: number) => edges.some(([p, q]) => (p === a && q === b) || (p === b && q === a))
       let extra = 0
-      const cap = Math.ceil(rooms.length * opts.loops * 0.7)
+      const cap = Math.ceil(ids0.length * opts.loops * 0.7)
       if (plan.loops) {
-        for (const [a, b] of plan.loops) if (a < rooms.length && b < rooms.length && !has(a, b) && rnd() < opts.loops * 0.6 && extra < cap) { edges.push([a, b, true]); extra++ }
-      } else for (let a = 0; a < rooms.length; a++) {
-        const near = rooms.map((_, b) => b).filter((b) => b !== a).sort((p, q) => dist(rooms[a], rooms[p]) - dist(rooms[a], rooms[q])).slice(0, 3)
+        for (const [a, b] of plan.loops) if (a < rooms.length && b < rooms.length && canon[a] && canon[b] && !has(a, b) && rnd() < opts.loops * 0.6 && extra < cap) { edges.push([a, b, true]); extra++ }
+      } else for (const a of ids0) {
+        const near = ids0.filter((b) => b !== a).sort((p, q) => dist(rooms[a], rooms[p]) - dist(rooms[a], rooms[q])).slice(0, 3)
         for (const b of near) if (!has(a, b) && rnd() < opts.loops * 0.6 && extra < cap) { edges.push([a, b, true]); extra++ }
       }
     }
 
-    // corridors, found one by one so they share their way where they can
+    // corridors, found one by one so they share their way where they can. Caves follow a smooth noise, so their tunnels wind.
     const corridor = new Uint8Array(N)
     const noise = new Float32Array(N).map(() => rnd() * 0.35)
+    if (cave) {
+      const gw = Math.ceil(cols / 5) + 2, coarse = Float32Array.from({ length: gw * (Math.ceil(rows / 5) + 2) }, () => rnd())
+      for (let c = 0; c < N; c++) {
+        const fx = (c % cols) / 5, fy = Math.floor(c / cols) / 5, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy
+        const v = (a: number, b: number) => coarse[b * gw + a]
+        const top = v(ix, iy) * (1 - tx) + v(ix + 1, iy) * tx, bottom = v(ix, iy + 1) * (1 - tx) + v(ix + 1, iy + 1) * tx
+        noise[c] += (top * (1 - ty) + bottom * ty) * 2.4
+      }
+    }
+    const turnCost = cave ? 0.5 : 2
+    // the right half is never walked in a mirrored layout: the middle column (of an odd width) is the last
+    const lastX = mirrored ? Math.floor((cols - 1) / 2) : cols - 1
     const usedMouth = new Map<number, number>() // mouth cell -> room
     const route = (a: number, b: number): number[] | null => {
+      // between two rooms on the middle line the passage keeps to the middle, so with its mirror image it is one passage two cells wide
+      const pull = mirrored && !plan.twin!.has(a) && !plan.twin!.has(b) ? (c: number) => (lastX - (c % cols)) * 1.5 : () => 0
       const S = N * 5, g = new Float32Array(S).fill(Infinity), prev = new Int32Array(S).fill(-1), heap = new Heap()
       const goal = new Uint8Array(N)
       let gx = 0, gy = 0, gn = 0
-      for (let c = 0; c < N; c++) if (rim[c] === b && mouthDir[c] >= 0) { goal[c] = 1; gx += c % cols; gy += Math.floor(c / cols); gn++ }
+      for (let c = 0; c < N; c++) if (rim[c] === b && mouthDir[c] >= 0 && c % cols <= lastX) { goal[c] = 1; gx += c % cols; gy += Math.floor(c / cols); gn++ }
       if (!gn) return null
       gx /= gn; gy /= gn
       const h = (c: number) => (Math.abs((c % cols) - gx) + Math.abs(Math.floor(c / cols) - gy)) * 0.35
-      for (let c = 0; c < N; c++) if (rim[c] === a && mouthDir[c] >= 0) { const s = c * 5 + 4; g[s] = mouthCost[c] + (usedMouth.has(c) ? -1 : 0) + 2; heap.push(s, g[s] + h(c)) }
+      for (let c = 0; c < N; c++) if (rim[c] === a && mouthDir[c] >= 0 && c % cols <= lastX) { const s = c * 5 + 4; g[s] = mouthCost[c] + (usedMouth.has(c) ? -1 : 0) + 2 + pull(c); heap.push(s, g[s] + h(c)) }
       while (heap.size) {
         const s = heap.pop(), c = Math.floor(s / 5), came = s % 5
         if (goal[c] && came !== 4) {
@@ -684,14 +811,15 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
         const dirs = came === 4 ? [(mouthDir[c] + 2) % 4] : [0, 1, 2, 3]
         for (const d of dirs) {
           const n = at(x + DX[d], y + DY[d])
-          if (n < 0 || border(n) || roomAt[n] >= 0) continue
+          if (n < 0 || border(n) || roomAt[n] >= 0 || n % cols > lastX) continue
           if (rim[n] !== -1) {
             // into the other room's mouth, and only walking straight in
             if (!(goal[n] && mouthDir[n] === d)) continue
           }
-          let cost = 1 + noise[n] + (came !== 4 && came !== d ? 2 : 0)
+          let cost = 1 + noise[n] + (came !== 4 && came !== d ? turnCost : 0)
           if (corridor[n]) cost -= 0.6
           else for (let e = 0; e < 4; e++) { const m = at(x + DX[e] + DX[d], y + DY[e] + DY[d]); if (m >= 0 && corridor[m] && m !== c) { cost += 2.5; break } }
+          cost += pull(n)
           if (goal[n]) cost += mouthCost[n] + (usedMouth.has(n) ? -1 : 0)
           const ns = n * 5 + d, ng = g[s] + Math.max(0.2, cost)
           if (ng < g[ns]) { g[ns] = ng; prev[ns] = s; heap.push(ns, ng + h(n)) }
@@ -702,23 +830,28 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
 
     const parent = rooms.map((_, i) => i)
     const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])))
-    const links: { a: number; b: number; loop: boolean; path: number[] }[] = []
+    const links: { a: number; b: number; loop: boolean; path: number[]; mirror?: boolean }[] = []
+    const lay = (a: number, b: number, loop: boolean, p: number[], mirror?: boolean) => {
+      for (const c of p) corridor[c] = 1
+      usedMouth.set(p[0], a); usedMouth.set(p[p.length - 1], b)
+      links.push({ a, b, loop, path: p, mirror })
+      parent[find(a)] = find(b)
+    }
+    const twinOf = (i: number) => plan.twin?.get(i) ?? i
     const join = (a: number, b: number, loop: boolean) => {
       const p = route(a, b)
       if (!p) return false
-      for (const c of p) corridor[c] = 1
-      usedMouth.set(p[0], a); usedMouth.set(p[p.length - 1], b)
-      links.push({ a, b, loop, path: p })
-      parent[find(a)] = find(b)
+      lay(a, b, loop, p)
+      if (mirrored) { const q = p.map(mir); if (q.some((c, k) => c !== p[k])) lay(twinOf(a), twinOf(b), loop, q, true) }
       return true
     }
     for (const [a, b, loop] of edges) if (!loop) join(a, b, false)
     // anything left apart is joined to its nearest room that is not
     for (let pass = 0; pass < rooms.length; pass++) {
-      const groups = new Set(rooms.map((_, i) => find(i)))
+      const groups = new Set(ids0.map((i) => find(i)))
       if (groups.size <= 1) break
       const pairs: [number, number, number][] = []
-      for (let a = 0; a < rooms.length; a++) for (let b = a + 1; b < rooms.length; b++) if (find(a) !== find(b)) pairs.push([a, b, dist(rooms[a], rooms[b])])
+      for (const a of ids0) for (const b of ids0) if (a < b && find(a) !== find(b)) pairs.push([a, b, dist(rooms[a], rooms[b])])
       pairs.sort((p, q) => p[2] - q[2])
       if (!pairs.some(([a, b]) => join(a, b, false))) break
     }
@@ -735,17 +868,48 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
     }
     const live = rooms.map((r, i) => ({ r, i })).filter(({ i }) => keep[i])
 
-    // caves: corridors wander a little wider
-    if (cave) for (const l of links) if (keep[l.a]) for (const c of l.path.slice(1, -1)) {
-      if (rnd() > 0.55) continue
-      const x = c % cols, y = Math.floor(c / cols), d = Math.floor(rnd() * 4), n = at(x + DX[d], y + DY[d])
-      if (n >= 0 && !border(n) && roomAt[n] < 0 && rim[n] === -1) corridor[n] = 1
+    // passages are widened only where nothing else is: not into a room, its ring or the map's edge
+    const free = (n: number) => n >= 0 && !border(n) && roomAt[n] < 0 && rim[n] === -1 && n % cols <= lastX
+    const onPath = new Uint8Array(N)
+    for (const l of links) if (keep[l.a]) for (const c of l.path) onPath[c] = 1
+    const near4 = (c: number) => { const x = c % cols, y = Math.floor(c / cols); let k = 0; for (let d = 0; d < 4; d++) { const n = at(x + DX[d], y + DY[d]); if (n >= 0 && corridor[n]) k++ } return k }
+    const near8 = (c: number) => { const x = c % cols, y = Math.floor(c / cols); let k = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const n = at(x + dx, y + dy); if ((dx || dy) && n >= 0 && corridor[n]) k++ } return k }
+    const grown = links.filter((l) => keep[l.a] && !l.mirror)
+    // caves: tunnels of uneven width, here and there opening out, then worn smooth
+    if (cave) {
+      for (const l of grown) {
+        const p = l.path.slice(2, -2)
+        // stretches two cells wide, to one side or the other, and now and then a little chamber
+        let side = Math.floor(rnd() * 2), left = 0
+        for (let k = 0; k < p.length; k++) {
+          const c = p[k], x = c % cols, y = Math.floor(c / cols)
+          if (left <= 0 && rnd() < 0.18) { left = 2 + Math.floor(rnd() * 5); side = Math.floor(rnd() * 2) }
+          if (left-- > 0) {
+            const o = p[k + 1] ?? p[k - 1] ?? c, across = o % cols !== x
+            const n = across ? at(x, y + (side ? 1 : -1)) : at(x + (side ? 1 : -1), y)
+            if (free(n)) corridor[n] = 1
+          }
+          if (rnd() < 0.05) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const n = at(x + dx, y + dy); if (free(n)) corridor[n] = 1 }
+        }
+      }
+      for (let k = 0; k < 2; k++) for (let c = 0; c < N; c++) if (!corridor[c] && free(c) && near8(c) >= 5) corridor[c] = 1
     }
-    // wide passages: each corridor cell takes the one beside it, away from the rooms
-    if (kind.wide && !cave) for (const l of links) if (keep[l.a]) for (const c of l.path.slice(1, -1)) {
-      const x = c % cols, y = Math.floor(c / cols)
-      for (const [dx, dy] of [[1, 0], [0, 1]]) { const n = at(x + dx, y + dy); if (n >= 0 && !border(n) && roomAt[n] < 0 && rim[n] === -1) corridor[n] = 1 }
+    // wide passages: two cells wide all along, each straight run widened to the same side and the corners filled
+    if (kind.wide && !cave) for (const l of grown) {
+      const p = l.path
+      for (let k = 1; k < p.length - 1; k++) {
+        const c = p[k], x = c % cols, y = Math.floor(c / cols)
+        const across = p[k - 1] % cols !== x || p[k + 1] % cols !== x, along = Math.floor(p[k - 1] / cols) !== y || Math.floor(p[k + 1] / cols) !== y
+        const add = [...(across ? [at(x, y + 1)] : []), ...(along ? [at(x + 1, y)] : []), ...(across && along ? [at(x + 1, y + 1)] : [])]
+        for (const n of add) if (free(n)) corridor[n] = 1
+      }
     }
+    if (cave || kind.wide) {
+      // fill the notches, then take away the stubs left where a passage could not be widened
+      for (let k = 0; k < 2; k++) for (let c = 0; c < N; c++) if (!corridor[c] && free(c) && near4(c) >= 3) corridor[c] = 1
+      if (!cave) for (let k = 0; k < 2; k++) for (let c = 0; c < N; c++) if (corridor[c] && !onPath[c] && near4(c) <= 1) corridor[c] = 0
+    }
+    if (mirrored) for (let c = 0; c < N; c++) if (corridor[c] && c % cols <= lastX) corridor[mir(c)] = 1
     return { rnd, rooms, roomAt, mouthDir, corridor, links, keep, live, dist, plan }
   }
   let lay = attempt(0)
@@ -845,18 +1009,33 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
   }
 
   // doors
-  const openings: DocOpening[] = []
+  let openings: DocOpening[] = []
   const doorRnd = rng(opts.seed ^ 0x5eed)
+  // a mirrored doorway is the same kind as its twin (null: an open doorway)
+  const kindAt = new Map<number, OpeningKind | null>()
   for (const { i } of live) for (const d of doorsOf.get(i) ?? []) {
     if (kind.doors === 'none') continue
     const ro = ROLES[role.get(i)!] as Role
-    const k: OpeningKind = d.loop && doorRnd() < 0.5 ? 'secret' : ro.door ?? (doorRnd() < 0.8 ? 'door' : 'arch')
-    if (k === 'arch' && doorRnd() < 0.5) continue
+    const key = plan.twin ? Math.min(d.cell, mir(d.cell)) : d.cell
+    if (!kindAt.has(key)) {
+      const k: OpeningKind = d.loop && doorRnd() < 0.5 ? 'secret' : ro.door ?? (doorRnd() < 0.8 ? 'door' : 'arch')
+      kindAt.set(key, k === 'arch' && doorRnd() < 0.5 ? null : k)
+    }
+    const k = kindAt.get(key)
+    if (!k) continue
     const x = d.cell % cols, y = Math.floor(d.cell / cols)
     // the edge between the mouth and the room cell it opens into
     const o = d.dir === 0 ? { x, y, side: 'n' as const } : d.dir === 2 ? { x, y: y + 1, side: 'n' as const } : d.dir === 3 ? { x, y, side: 'w' as const } : { x: x + 1, y, side: 'w' as const }
     openings.push({ id: newId(), ...o, len: 1, kind: k })
   }
+  // two doorways side by side (a passage two cells wide on the middle line) are one double door
+  openings.sort((a, b) => (a.side === b.side ? (a.side === 'n' ? a.y - b.y || a.x - b.x : a.x - b.x || a.y - b.y) : a.side < b.side ? -1 : 1))
+  openings = openings.reduce<DocOpening[]>((out, o) => {
+    const p = out[out.length - 1]
+    if (p && p.len === 1 && p.side === o.side && p.kind === o.kind && (o.side === 'n' ? p.y === o.y && p.x + 1 === o.x : p.x === o.x && p.y + 1 === o.y)) p.len = 2
+    else out.push(o)
+    return out
+  }, [])
 
   // furnishing, terrain and lights, room by room
   const intensity = opts.intensity
@@ -892,10 +1071,12 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
     }
     if (intensity !== 'bare') {
       let budget = Math.max(2, Math.round(r.cells.length * cap))
+      // a big room has more along its walls and on its floor than a small one of the same kind (its centrepiece stays one)
+      const roomy = Math.min(3, Math.max(1, r.cells.length / 30))
       for (const step of ro.steps) {
         if (!groupOn(step.fn)) continue
         if (step.chance !== undefined && R() > step.chance * (intensity === 'lavish' ? 1.6 : 1)) continue
-        let want = Math.round((step.n[0] + R() * (step.n[1] - step.n[0])) * mult)
+        let want = Math.round((step.n[0] + R() * (step.n[1] - step.n[0])) * mult * (SPREAD.has(step.place) ? roomy : 1))
         if (intensity === 'lavish' && step.n[0] === 0 && step.n[1] > 0 && R() < 0.5) want = Math.max(want, 1)
         if (intensity === 'sparse' && !step.need && R() < 0.35) want = 0
         if (step.need) want = Math.max(1, want)
@@ -941,12 +1122,12 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
     // the room's number
     const name = i === bossPick && kind.bossName ? kind.bossName : ro.name
     if (opts.numbers !== 'none') {
-      const first = r.cells.slice().sort((a, b) => a - b)[0]
-      const fx = first % cols, ly = Math.floor(first / cols) + 0.5, text = `${n} ${name}`
-      // a label is centred on its point: the GM's starts at the room's first cell, about 0.38 cells a letter at this size
+      // on the room's top row, over its longest stretch of floor (the top row of a round or cut room can be one or two cells)
+      const run = labelRun(r.cells, cols)
+      const text = `${n} ${name}`
       labels.push(opts.numbers === 'gm'
-        ? { id: newId(), x: Math.round((fx + 0.15 + text.length * 0.42 * 0.19) * 10) / 10, y: ly, text, size: 0.42, gm: true }
-        : { id: newId(), x: fx + 0.55, y: ly, text: String(n), size: 0.9, gm: false })
+        ? { id: newId(), x: Math.round(((run.x0 + run.x1 + 1) / 2) * 10) / 10, y: run.y + 0.5, text, size: 0.42, gm: true }
+        : { id: newId(), x: run.x0 + 0.55, y: run.y + 0.5, text: String(n), size: 0.9, gm: false })
     }
     summary.push({ n, role: rid, name, x: r.x, y: r.y, w: r.w, h: r.h, cells: r.cells.slice().sort((a, b) => a - b), doors, objects: objs.length })
   })
@@ -990,12 +1171,21 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
     if (opts.content.traps) {
       const TRAPS = ['Trap: pit (DC 13 Perception to spot)', 'Trap: poison darts', 'Trap: falling block', 'Trap: tripwire and bell', 'Trap: scything blade', 'Trap: glyph of warding']
       const k = Math.max(1, Math.round((links.length / 4) * mult))
-      // not over a room's label
-      const clear = (c: number) => labels.every((l) => Math.abs(l.x - ((c % cols) + 0.5)) > 3.5 || Math.abs(l.y - (Math.floor(c / cols) + 0.5)) > 1.2)
-      for (const c of shuffle(cells.filter((c) => !used.has(c) && clear(c)), C).slice(0, k)) labels.push({ id: newId(), x: (c % cols) + 0.5, y: Math.floor(c / cols) + 0.5, text: TRAPS[Math.floor(C() * TRAPS.length)], size: 0.32, gm: true })
-      // the vault's chest
+      // never over another label: a room's name or another trap
+      let placed = 0
+      for (const c of shuffle(cells.filter((c) => !used.has(c)), C)) {
+        if (placed >= k) break
+        const l = { id: newId(), x: (c % cols) + 0.5, y: Math.floor(c / cols) + 0.5, text: TRAPS[Math.floor(C() * TRAPS.length)], size: 0.32, gm: true }
+        if (labels.some((o) => labelsOverlap(o, l))) continue
+        labels.push(l); placed++
+      }
+      // the vault's chest, on the lowest free row of the vault
       const vault = summary.find((s) => s.role === kind.vault)
-      if (vault) labels.push({ id: newId(), x: vault.x + vault.w / 2, y: vault.y + vault.h - 0.6, text: 'Trap: on the best chest', size: 0.32, gm: true })
+      if (vault) {
+        const text = 'Trap: on the best chest', x = vault.x + vault.w / 2
+        const spot = [0.6, 1.6, 2.6].map((up) => ({ id: newId(), x, y: vault.y + vault.h - up, text, size: 0.32, gm: true })).find((l) => !labels.some((o) => labelsOverlap(o, l)))
+        labels.push(spot ?? { id: newId(), x, y: vault.y + vault.h - 0.6, text, size: 0.32, gm: true })
+      }
     }
   }
 

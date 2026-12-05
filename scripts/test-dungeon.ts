@@ -1,7 +1,7 @@
 // The dungeon generator and the asset vocabulary it dresses rooms with.
 // Run: npx esbuild scripts/test-dungeon.ts --bundle --platform=node --format=esm --outfile=<temp>/test-dungeon.mjs && node <temp>/test-dungeon.mjs
 import { BUILT_IN_LIBRARY, classify, coverage, picturesLibrary, sizeIn, type AssetLibrary } from '../web/src/tabletop/assets'
-import { defaultOptions, DUNGEON_KINDS, generateDungeon, kindDefaults, resolveCounts, ROOM_TYPES, searchRooms, type DungeonKind, type DungeonOptions, type DungeonRoom, type RoleId } from '../web/src/tabletop/dungeon'
+import { defaultOptions, DUNGEON_KINDS, fitSize, generateDungeon, kindDefaults, labelsOverlap, resolveCounts, ROOM_TYPES, searchRooms, type DungeonKind, type DungeonOptions, type DungeonRoom, type RoleId } from '../web/src/tabletop/dungeon'
 import { cleanDoc, floorWalls, objectBlocks, objectLight, type MapDoc } from '../web/src/tabletop/mapdoc'
 
 let failed = 0
@@ -233,6 +233,63 @@ check('every kind of room is furnished from the built-in drawings', ROOM_TYPES.e
   check('a grid: rooms in rows and columns', gridOk >= gridAll * 0.9, `${gridOk} of ${gridAll}`)
   check('a mirror: the same either side of the middle line', mirrorOk >= mirrorAll * 0.9, `${mirrorOk} of ${mirrorAll}`)
   if (bad.length) console.log('  not as laid out:', bad.slice(0, 12).join(', '))
+}
+
+// ---- a map as big as the rooms need, and each kind as it comes says nothing ----
+{
+  const quiet: string[] = [], small: string[] = [], short: string[] = []
+  for (const k of Object.keys(DUNGEON_KINDS) as DungeonKind[]) for (const s2 of SEEDS.slice(0, 6)) {
+    const d = kindDefaults(k)
+    const r = generateDungeon(30, 20, opts(s2, { kind: k, rooms: d.rooms, loops: d.loops, required: d.required, fit: true }))
+    if (r.notes.length) quiet.push(`${k}/${s2}: ${r.notes.join(' ')}`)
+    if (r.rooms.length < resolveCounts({ seed: s2, rooms: d.rooms }).rooms) short.push(`${k}/${s2}`)
+    const sizes = r.rooms.map((x) => x.cells.length).sort((a, b) => a - b)
+    if (sizes[Math.floor(sizes.length / 2)] < (k === 'warren' ? 12 : 20)) small.push(`${k}/${s2}: ${sizes.join(',')}`)
+  }
+  check("a kind's own settings need no explaining (no notes)", quiet.length === 0, quiet.slice(0, 3).join('; '))
+  check('a map made to fit has all the rooms', short.length === 0, short.slice(0, 5).join(', '))
+  check('a map made to fit has rooms big enough to furnish and fight in', small.length === 0, small.slice(0, 3).join('; '))
+  const f8 = fitSize('classic', 8), f20 = fitSize('classic', 20)
+  check('more rooms, a bigger map, within the limits', f20.cols > f8.cols && f20.rows > f8.rows && f8.cols >= 16 && fitSize('dragon', 40).cols <= 150)
+}
+
+// ---- how it looks ----
+{
+  const asym: string[] = [], stubs: string[] = [], overlap: string[] = [], offLabel: string[] = []
+  for (const k of Object.keys(DUNGEON_KINDS) as DungeonKind[]) for (const s2 of SEEDS.slice(0, 8)) {
+    const { doc, rooms } = generateDungeon(51 + (s2 % 2), 38, opts(s2, { kind: k, rooms: 9 }))
+    const fl = (x: number, y: number) => x >= 0 && y >= 0 && x < doc.cols && y < doc.rows && doc.floor[y][x] !== '0'
+    // a mirrored kind is the same either side, floor and doors
+    if ((DUNGEON_KINDS[k] as { layout?: string }).layout === 'mirror' && rooms.length === 9) {
+      const flat = doc.floor.map((row) => row.replace(/[^0]/g, '1'))
+      const doors = (o: { x: number; y: number; side: string; len: number; kind: string }) => o.side === 'n' ? `n${o.x},${o.y},${o.len},${o.kind}` : `w${o.x},${o.y},${o.len},${o.kind}`
+      const mirrorDoor = (o: { x: number; y: number; side: string; len: number; kind: string }) => o.side === 'n' ? `n${doc.cols - o.x - o.len},${o.y},${o.len},${o.kind}` : `w${doc.cols - o.x},${o.y},${o.len},${o.kind}`
+      const set = new Set(doc.openings.map(doors))
+      if (!flat.every((row) => row === [...row].reverse().join('')) || !doc.openings.every((o) => set.has(mirrorDoor(o)))) asym.push(`${k}/${s2}`)
+    }
+    // passages have no stubs: every cell of a corridor (not a cave tunnel) has floor on two sides or more
+    const inRoom = new Set(rooms.flatMap((r) => r.cells))
+    if (!(DUNGEON_KINDS[k] as { shape?: string }).shape) for (let y = 0; y < doc.rows; y++) for (let x = 0; x < doc.cols; x++) {
+      if (!fl(x, y) || inRoom.has(y * doc.cols + x)) continue
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => fl(x + dx, y + dy)).length < 2) { stubs.push(`${k}/${s2} at ${x},${y}`); break }
+    }
+    // traps never cover another label, and a room's name is on its own floor
+    const traps = doc.labels.filter((l) => l.text.startsWith('Trap'))
+    for (const t of traps) if (doc.labels.some((o) => o !== t && labelsOverlap(o, t))) overlap.push(`${k}/${s2}: ${t.text}`)
+    for (const r of rooms) {
+      const l = doc.labels.find((x) => x.text === `${r.n} ${r.name}`)
+      if (!l || !r.cells.includes(Math.floor(l.y) * doc.cols + Math.floor(l.x))) offLabel.push(`${k}/${s2}: ${r.n}`)
+    }
+  }
+  check('a mirrored dungeon is mirrored cell for cell, corridors and doors too', asym.length === 0, asym.slice(0, 4).join(', '))
+  check('corridors and wide passages have no stubs', stubs.length === 0, stubs.slice(0, 4).join('; '))
+  check('trap notes never cover another label', overlap.length === 0, overlap.slice(0, 3).join('; '))
+  check("a room's name stands on its own floor", offLabel.length === 0, offLabel.slice(0, 4).join('; '))
+  const cavern = generateDungeon(50, 40, opts(5, { kind: 'cave', rooms: 6 })).rooms
+  const lopsided = (r: DungeonRoom) => r.cells.some((c) => { const x = c % 50, y = Math.floor(c / 50); return !r.cells.includes(y * 50 + (2 * r.x + r.w - 1 - x)) })
+  check('caverns are uneven: not boxes, and not the same either side', cavern.every((r) => r.cells.length < r.w * r.h * 0.95) && cavern.filter(lopsided).length >= cavern.length / 2)
+  const things = (r: ReturnType<typeof generateDungeon>) => r.rooms.reduce((s2, x) => s2 + x.objects, 0) / r.rooms.length
+  check('a big room holds more than a small one of the same kind', things(generateDungeon(80, 60, opts(7, { rooms: 5 }))) > things(generateDungeon(36, 26, opts(7, { rooms: 5 }))) * 1.8)
 }
 
 // ---- every kind, and fast enough ----

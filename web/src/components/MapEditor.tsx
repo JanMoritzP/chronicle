@@ -4,7 +4,7 @@ import { api } from '../api'
 import { packLookFor, packsApi, type PackLooks, type PackSummary } from '../lib/assetPacks'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import type { AssetLibrary } from '../tabletop/assets'
-import { DUNGEON_KINDS, type DungeonKind, type DungeonResult } from '../tabletop/dungeon'
+import { DUNGEON_KINDS, type DungeonKind, type DungeonResult, type DungeonRoom } from '../tabletop/dungeon'
 import {
   cellsBetween, cleanDoc, CLEAR, copyItems, deleteItems, docStats, emptyDoc, floodFill, hasRef, inObject, itemAt, itemOf, itemsIn, LIMITS, MATERIALS, moveItems, newId, newObject,
   openingFromDrag, openingLine, paintBrush, paintCorridor, paintEllipse, paintPolygon, paintRect, pasteItems, patchItem, placeOpening, resizeDoc, rotateItems, scaleItems,
@@ -170,6 +170,7 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
     setView({ zoom, ox: (box.w - d.cols * zoom) / 2, oy: (box.h - d.rows * zoom) / 2 })
   }
   const fitted = useRef(false)
+  const generated = useRef<MapDoc | null>(null)
   useEffect(() => { if (doc && box.w > 100 && !fitted.current) { fitted.current = true; fitView(doc) } }, [doc, box])
 
   useEffect(() => { setPoly([]); setGesture(null) }, [tool])
@@ -631,10 +632,18 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
     const left = anchor === 'c' ? Math.floor((c - doc.cols) / 2) : 0, top = anchor === 'c' ? Math.floor((r - doc.rows) / 2) : 0
     commit(resizeDoc(doc, c, r, left, top)); setSel([])
   }
+  // a dungeon nobody has changed since it was made is replaced without asking, so trying one after another is quick
   const generate = async (r: DungeonResult) => {
-    if (hasFloor && !(await confirmDialog('Everything on this map is replaced by a new dungeon. Undo brings it back.', { title: 'Generate a dungeon', okLabel: 'Generate' }))) return false
+    const resized = r.doc.cols !== doc.cols || r.doc.rows !== doc.rows ? ` The map becomes ${r.doc.cols} × ${r.doc.rows} cells.` : ''
+    if (hasFloor && doc !== generated.current && !(await confirmDialog(`Everything on this map is replaced by a new dungeon.${resized} Undo brings it back.`, { title: 'Generate a dungeon', okLabel: 'Generate' }))) return false
+    generated.current = r.doc
     commit(r.doc); setSel([])
+    if (resized) fitView(r.doc)
     return true
+  }
+  const showRoom = (r: DungeonRoom) => {
+    const zoom = Math.max(6, Math.min(80, Math.min((box.w - 40) / (r.w + 6), (box.h - 40) / (r.h + 6))))
+    setView({ zoom, ox: box.w / 2 - (r.x + r.w / 2) * zoom, oy: box.h / 2 - (r.y + r.h / 2) * zoom })
   }
   const upload = async () => {
     const f = await pickImage()
@@ -697,7 +706,7 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
               <p className="muted tt-hint">Hidden layers are still part of the map and its picture. Locked layers cannot be selected, so you can work on what lies under them.</p>
             </>
           )}
-          {panel === 'dungeon' && <DungeonPanel wsId={wsId} onFoes={(foes) => { commit({ ...doc, foes }); setSel([]) }} cols={doc.cols} rows={doc.rows} theme={doc.theme} pictures={pictures} packs={packLibs} looks={looks} onGenerate={generate} />}
+          {panel === 'dungeon' && <DungeonPanel wsId={wsId} onFoes={(foes) => { const next = { ...doc, foes }; if (doc === generated.current) generated.current = next; commit(next); setSel([]) }} cols={doc.cols} rows={doc.rows} theme={doc.theme} pictures={pictures} packs={packLibs} looks={looks} onGenerate={generate} onFocus={showRoom} />}
           {panel === 'map' && (
             <div className="tt-form">
               <label className="sv-mini">Look
