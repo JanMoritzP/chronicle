@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.119.0 (2026-12-05)
+
+### Features
+- a GM can turn Chronicle's features on or off for each world in Settings, Features: quests, boards, maps, the tabletop, dice chips, page lists, export and over forty more, each gone from the sidebar, search and slash menu while off, with pages and blocks kept as they were
+
 ## 0.118.0 (2026-12-05)
 
 ### Features
