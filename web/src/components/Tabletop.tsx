@@ -10,7 +10,7 @@ import { useStore } from '../store'
 import { useFeature } from '../lib/useFeature'
 import { TableEngine, type Tool } from '../tabletop/engine'
 import { snap } from '../tabletop/grid'
-import { isLightSource, joinTable, leaveTable, loadTables, onTableMessage, sendTable, toggleTargets, useTable, type DrawKind, type Scene, type Token } from '../tabletop/state'
+import { useFullGm, isLightSource, joinTable, leaveTable, loadTables, onTableMessage, sendTable, toggleTargets, useTable, type DrawKind, type Scene, type Token } from '../tabletop/state'
 import { pickBackground, pickImage, uploadImage, videoSize } from '../tabletop/upload'
 import { exportUvtt, importUvtt } from '../tabletop/uvttFiles'
 import { EncounterPanel } from './TableEncounters'
@@ -788,6 +788,7 @@ function SendPlayers({ scene }: { scene: Scene }) {
 function ScenePanel({ scene, active, wsId, onPlaceLight, centre }: { scene: Scene; active: boolean; wsId: string; onPlaceLight: () => void; centre: () => { x: number; y: number } }) {
   const [name, setName] = useState(scene.name)
   const [editing, setEditing] = useState(false)
+  const full = useFullGm()
   const [library, setLibrary] = useState(false)
   useEffect(() => setName(scene.name), [scene.id, scene.name])
   const patch = (p: Record<string, unknown>) => sendTable({ t: 'scene.update', id: scene.id, patch: p })
@@ -843,7 +844,7 @@ function ScenePanel({ scene, active, wsId, onPlaceLight, centre }: { scene: Scen
       </Fold>
       <Fold id="scene-light" title="Light and vision" open>
         <label className="tt-check"><input type="checkbox" checked={scene.fog} onChange={(e) => patch({ fog: e.target.checked })} />Fog of war: players only see what their tokens see</label>
-        {scene.fog && <button className="btn ghost sm" onClick={() => sendTable({ t: 'fog.reset', sceneId: scene.id })}>Forget what players explored</button>}
+        {scene.fog && full && <button className="btn ghost sm" onClick={() => sendTable({ t: 'fog.reset', sceneId: scene.id })}>Forget what players explored</button>}
         <label className="tt-check"><input type="checkbox" checked={lighting} onChange={(e) => patch(e.target.checked ? { lighting: true, ...(scene.darkness > 0 ? {} : { darkness: 0.7 }) } : { lighting: false })} />Lighting: darkness, light sources and darkvision</label>
         {!lighting && <p className="muted tt-hint">Off: the whole map is in daylight and lights do nothing.</p>}
         {lighting && (
@@ -889,7 +890,7 @@ function ScenePanel({ scene, active, wsId, onPlaceLight, centre }: { scene: Scen
           <button className="btn sm" title="Save this scene, its walls and lights as a map file" onClick={() => void exportUvtt(scene)}>Export as Universal VTT</button>
         </div>
         <SceneToTable scene={scene} />
-        <button className="btn sm danger" onClick={async () => { if (await confirmDialog(`“${scene.name}” and every token on it are deleted for good.`, { title: 'Delete scene', okLabel: 'Delete', danger: true })) sendTable({ t: 'scene.delete', id: scene.id }) }}><Trash2 size={13} /> Delete scene</button>
+        {full && <button className="btn sm danger" onClick={async () => { if (await confirmDialog(`“${scene.name}” and every token on it are deleted for good.`, { title: 'Delete scene', okLabel: 'Delete', danger: true })) sendTable({ t: 'scene.delete', id: scene.id }) }}><Trash2 size={13} /> Delete scene</button>}
       </Fold>
     </div>
   )
@@ -900,6 +901,7 @@ function SceneToTable({ scene }: { scene: Scene }) {
   const tables = useTable((s) => s.tables)
   const tableId = useTable((s) => s.tableId)
   const others = tables.filter((t) => t.id !== tableId)
+  const full = useFullGm()
   if (!others.length) return null
   const go = async (v: string) => {
     const [how, raw] = [v.slice(0, 1), v.slice(2)]
@@ -912,7 +914,7 @@ function SceneToTable({ scene }: { scene: Scene }) {
     <Select className="input" value="" placeholder="To another table" title="Copy or move this scene to another table" onChange={(v) => void go(v)}>
       <option value="">To another table</option>
       {others.map((t) => <option key={'c' + t.id} value={`c:${t.id ?? ''}`}>Copy to {t.name}</option>)}
-      {others.map((t) => <option key={'m' + t.id} value={`m:${t.id ?? ''}`}>Move to {t.name}</option>)}
+      {full && others.map((t) => <option key={'m' + t.id} value={`m:${t.id ?? ''}`}>Move to {t.name}</option>)}
     </Select>
   )
 }
@@ -992,6 +994,7 @@ function Seats() {
 
 function TablePanel() {
   const online = useTable((s) => s.online)
+  const full = useFullGm()
   const settings = useTable((s) => s.settings)
   const members = useTable((s) => s.members)
   const you = useTable((s) => s.you)
@@ -1022,7 +1025,7 @@ function TablePanel() {
         {online.map((o) => (
           <li key={o.id}><span className="avatar" style={{ background: colorFor(o.id) }}>{o.username.slice(0, 1).toUpperCase()}</span>{o.username}{o.id === you?.id ? ' (you)' : ''}<small className="muted"> {o.role === 'gm' ? 'GM' : o.role === 'spectator' ? 'watching' : ''}{settings.muted?.includes(o.id) ? ' muted' : ''}</small>
             <span className="grow" />
-            {gm && o.id !== you?.id && o.role !== 'gm' && (
+            {full && o.id !== you?.id && o.role !== 'gm' && (
               <>
                 <button className="btn ghost sm" aria-label={`${settings.muted?.includes(o.id) ? 'Unmute' : 'Mute'} ${o.username}`} onClick={() => sendTable({ t: 'user.mute', user: o.id, muted: !settings.muted?.includes(o.id) })}>{settings.muted?.includes(o.id) ? 'Unmute' : 'Mute'}</button>
                 <button className="btn ghost sm" aria-label={`Send ${o.username} away`} title="Disconnects them; they can open the table again" onClick={() => sendTable({ t: 'user.kick', user: o.id })}>Kick</button>
@@ -1032,7 +1035,7 @@ function TablePanel() {
           </li>
         ))}
       </ul>
-      {gm && (settings.banned ?? []).length > 0 && (
+      {full && (settings.banned ?? []).length > 0 && (
         <ul className="tt-people" aria-label="Banned from the table">
           {(settings.banned ?? []).map((id) => <li key={id}><span className="grow">{members.find((m) => m.id === id)?.username ?? 'Someone'} <small className="muted">banned</small></span><button className="btn sm" aria-label={`Let ${members.find((m) => m.id === id)?.username ?? 'them'} back in`} onClick={() => sendTable({ t: 'user.ban', user: id, banned: false })}>Let back in</button></li>)}
         </ul>
@@ -1052,8 +1055,9 @@ function TablePanel() {
       {gm && <button className="btn sm" title="Watch the last session again: tokens moving over the map, and what was said" onClick={() => setReplaying(true)}>Replay the last session</button>}
       {replaying && <Replay wsId={wsId} tableId={useTable.getState().tableId} onClose={() => setReplaying(false)} />}
       {gm && <button className="btn sm" title="Ask everyone whether they are ready" onClick={() => sendTable({ t: 'ready.start' })}>Ready check</button>}
-      {gm && <Seats />}
-      {gm && (
+      {full && <Seats />}
+      {gm && !full && <p className="muted tt-hint">You are an assistant GM: you run scenes, tokens and combat. The table's rules and its people stay with its GMs.</p>}
+      {full && (
         <>
           <b><Crosshair size={13} /> Rules of the table</b>
           {flags.map(([k, label]) => <label key={k} className="tt-check"><input type="checkbox" checked={settings[k] !== false} onChange={(e) => set({ [k]: e.target.checked })} />{label}</label>)}
@@ -1064,7 +1068,12 @@ function TablePanel() {
           ))}
           <b>Also runs the table</b>
           {members.filter((m) => m.role !== 'owner' && m.role !== 'viewer').map((m) => (
-            <label key={m.id} className="tt-check"><input type="checkbox" checked={settings.gms.includes(m.id)} onChange={(e) => set({ gms: e.target.checked ? [...settings.gms, m.id] : settings.gms.filter((g) => g !== m.id) })} />{m.username}</label>
+            <label key={m.id} className="tt-check"><input type="checkbox" checked={settings.gms.includes(m.id)} onChange={(e) => set({ gms: e.target.checked ? [...settings.gms, m.id] : settings.gms.filter((g) => g !== m.id), ...(e.target.checked ? { assistants: (settings.assistants ?? []).filter((g) => g !== m.id) } : {}) })} />{m.username}</label>
+          ))}
+          <b>Assistant GMs</b>
+          <p className="muted tt-hint">They see what you see and run scenes, tokens, walls and combat, but cannot change these rules, mute, kick or ban, or delete scenes.</p>
+          {members.filter((m) => m.role !== 'owner' && !settings.gms.includes(m.id)).map((m) => (
+            <label key={m.id} className="tt-check"><input type="checkbox" checked={(settings.assistants ?? []).includes(m.id)} onChange={(e) => set({ assistants: e.target.checked ? [...(settings.assistants ?? []), m.id] : (settings.assistants ?? []).filter((g) => g !== m.id) })} />{m.username}</label>
           ))}
         </>
       )}

@@ -9,6 +9,8 @@ export type TableRole = 'gm' | 'player' | 'spectator'
 export const settingsSchema = z.object({
   /** Accounts that may run the table besides the owner. */
   gms: z.array(z.string().max(64)).max(20).default([]),
+  /** Assistant GMs: they run scenes, tokens and combat and see what the GM sees, but cannot change the table's rules, its people or delete scenes. */
+  assistants: z.array(z.string().max(64)).max(20).default([]),
   /** What players may do. Spectators can do none of it. */
   playersMoveOwn: z.boolean().default(true),
   playersCreateTokens: z.boolean().default(false),
@@ -39,6 +41,7 @@ export const settingsSchema = z.object({
 /** A change to the settings: only the keys that are present (a partial of the schema above would fill the defaults back in). */
 export const settingsPatch = z.object({
   gms: z.array(z.string().max(64)).max(20),
+  assistants: z.array(z.string().max(64)).max(20),
   playersMoveOwn: z.boolean(), playersCreateTokens: z.boolean(), playersEditOwnStats: z.boolean(), playersOpenDoors: z.boolean(), playersDraw: z.boolean(), playersPing: z.boolean(), playersRuler: z.boolean(), wallsBlockMovement: z.boolean(), showCursors: z.boolean(), sharedVision: z.boolean(), healthWords: z.boolean(), banned: z.array(z.string().max(64)).max(50), muted: z.array(z.string().max(64)).max(50),
   automation: z.object({ damage: z.boolean(), concentration: z.boolean(), deathSaves: z.boolean(), attacks: z.boolean() }),
   hour: z.number().int().min(0).max(23),
@@ -56,8 +59,15 @@ export function parseSettings(raw: string | null | undefined): TableSettings {
  * The owner account, the GMs of the world and anyone named in the settings run the table. Members who write in the world are players. Members who only read it
  * watch, unless they play a character (a page names them, or they move a token): then they are players too.
  */
+/** Runs the table with every right: the owner account, a GM of the world, or someone named a GM of this table. */
+export const isFullGm = (user: { id: string; role: string }, worldRole: 'gm' | 'editor' | 'viewer', settings: TableSettings) =>
+  user.role === 'owner' || worldRole === 'gm' || settings.gms.includes(user.id)
+
+/** What only a full GM may do at the table: its rules and its people, and taking scenes away. Assistant GMs may do the rest. */
+export const FULL_GM_ONLY = new Set(['settings.set', 'user.kick', 'user.ban', 'user.mute', 'scene.delete', 'scene.move', 'fog.reset'])
+
 export function roleAt(user: { id: string; role: string }, worldRole: 'gm' | 'editor' | 'viewer', settings: TableSettings, plays = false): TableRole {
-  if (user.role === 'owner' || worldRole === 'gm' || settings.gms.includes(user.id)) return 'gm'
+  if (isFullGm(user, worldRole, settings) || settings.assistants.includes(user.id)) return 'gm'
   return worldRole === 'viewer' && !plays ? 'spectator' : 'player'
 }
 

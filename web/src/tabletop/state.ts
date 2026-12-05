@@ -20,7 +20,7 @@ export interface Token {
 /** A light the GM put on the map (with the light tool, the map editor or a map file): not a creature, only light. */
 export const isLightSource = (t: Pick<Token, 'data'>) => t.data?.lightSource === true || t.data?.editorLight === true
 export interface Settings {
-  gms: string[]; playersMoveOwn: boolean; playersCreateTokens: boolean; playersEditOwnStats: boolean; playersOpenDoors: boolean; playersDraw: boolean; playersPing: boolean; playersRuler: boolean; wallsBlockMovement?: boolean; showCursors: boolean; sharedVision: boolean; healthWords?: boolean
+  gms: string[]; assistants?: string[]; playersMoveOwn: boolean; playersCreateTokens: boolean; playersEditOwnStats: boolean; playersOpenDoors: boolean; playersDraw: boolean; playersPing: boolean; playersRuler: boolean; wallsBlockMovement?: boolean; showCursors: boolean; sharedVision: boolean; healthWords?: boolean
   banned?: string[]; muted?: string[]
   /** who may sit at this table besides its GMs; everyone when empty */
   seats?: string[]
@@ -29,7 +29,7 @@ export interface Settings {
   /** Rules the table applies for the GM (all off by default). */
   automation: { damage: boolean; concentration: boolean; deathSaves: boolean; attacks: boolean }
 }
-export interface Who { id: string; username: string; role: string }
+export interface Who { id: string; username: string; role: string; /** runs the table as an assistant GM: not its rules, its people or deleting scenes */ assistant?: boolean }
 export interface Cursor { user: string; name: string; x: number; y: number; at: number }
 export interface Ruler { user: string; name: string; points: { x: number; y: number }[] }
 /** `away`: the GM sent this person away (or banned them, or their access ended); no reconnecting until they sit down again */
@@ -55,7 +55,7 @@ export type InlinePart = { t: 'text'; text: string } | { t: 'roll'; roll: RollJs
 export type ChatPart = InlinePart | { t: 'card'; title: string; rows: { label: string; parts: InlinePart[] }[] }
 export interface ChatMsg { id: string; ts: number; userId: string; name: string; kind: 'say' | 'roll' | 'gmroll' | 'blindroll' | 'emote' | 'whisper' | 'ooc'; to: string[]; parts: ChatPart[] }
 
-export const DEFAULT_SETTINGS: Settings = { gms: [], playersMoveOwn: true, playersCreateTokens: false, playersEditOwnStats: true, playersOpenDoors: false, playersDraw: true, playersPing: true, playersRuler: true, wallsBlockMovement: true, showCursors: true, sharedVision: false, healthWords: false, automation: { damage: false, concentration: false, deathSaves: false, attacks: false } }
+export const DEFAULT_SETTINGS: Settings = { gms: [], assistants: [], playersMoveOwn: true, playersCreateTokens: false, playersEditOwnStats: true, playersOpenDoors: false, playersDraw: true, playersPing: true, playersRuler: true, wallsBlockMovement: true, showCursors: true, sharedVision: false, healthWords: false, automation: { damage: false, concentration: false, deathSaves: false, attacks: false } }
 
 interface TableState {
   conn: Conn
@@ -289,3 +289,6 @@ export function toggleTargets(ids: string[], clear = false) {
   const next = clear ? [] : allOn ? cur.filter((id) => !ids.includes(id)) : [...new Set([...cur, ...ids])].slice(-20)
   sendTable({ t: 'target', ids: next })
 }
+
+/** Runs the table with every right (not as an assistant GM). */
+export const useFullGm = () => useTable((s) => s.role === 'gm' && !s.you?.assistant)

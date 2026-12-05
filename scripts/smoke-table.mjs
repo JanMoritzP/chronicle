@@ -1717,6 +1717,28 @@ gm.send({ t: 'scene.delete', id: tav })
 const gone = await pa.until((m) => m.t === 'scene.remove' && m.id === tav)
 check('deleting the active scene moves the table to another', gone?.active === crypt && !!(await pa.until((m) => m.t === 'view' && m.sceneId === crypt && pa.msgs.indexOf(m) > pa.msgs.indexOf(gone))))
 
+// an assistant GM runs the table but not its rules or its people
+{
+  let k = pb.mark()
+  gm.send({ t: 'settings.set', patch: { assistants: [bob.id] } })
+  const st = await pb.until((m, i) => i >= k && m.t === 'settings' && m.you?.role === 'gm')
+  check('an assistant GM runs the table', st?.you.assistant === true && st.settings.assistants.includes(bob.id))
+  const gst = gm.msgs.filter((m) => m.t === 'settings').at(-1)
+  check('the GM is not an assistant', gst?.you.assistant === false)
+  k = pb.mark()
+  pb.send({ t: 'scene.update', id: crypt, patch: { notes: 'from the assistant' } })
+  check('the assistant changes a scene', !!(await pb.until((m, i) => i >= k && m.t === 'scene' && m.scene.notes === 'from the assistant')))
+  pb.send({ t: 'settings.set', patch: { playersDraw: false }, op: 'as1' })
+  check('but not the rules of the table', !!(await pb.until((m) => m.t === 'nack' && m.op === 'as1')))
+  pb.send({ t: 'user.kick', user: alice.id, op: 'as2' })
+  check('nor sends people away', !!(await pb.until((m) => m.t === 'nack' && m.op === 'as2')) && !pa.closed)
+  pb.send({ t: 'scene.delete', id: crypt, op: 'as3' })
+  check('nor deletes scenes', !!(await pb.until((m) => m.t === 'nack' && m.op === 'as3')))
+  k = pb.mark()
+  gm.send({ t: 'settings.set', patch: { assistants: [] } })
+  check('and is a player again when taken off', !!(await pb.until((m, i) => i >= k && m.t === 'settings' && m.you?.role === 'player' && !m.you.assistant)))
+}
+
 for (const c of [gm, gm2, pa, pb, sp]) c.sock.close()
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await call('DELETE', `/api/workspaces/${ws2}`, null, gmCookie)

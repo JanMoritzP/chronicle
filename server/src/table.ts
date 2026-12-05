@@ -31,7 +31,7 @@ import { packDamageTypes } from './pack.js'
 import { addEffect, effectsOf, MAX_EFFECTS, modsOf, tick, withEffects } from './effects.js'
 import { encounterRow } from './routes/encounters.js'
 import {
-  canCreateToken, canEditStats, canMoveToken, canPing, canRuler, canSeeToken, clientMessage, makeLimiter, parseSettings, redact, roleAt, settingsSchema,
+  canCreateToken, canEditStats, canMoveToken, canPing, canRuler, canSeeToken, clientMessage, FULL_GM_ONLY, isFullGm, makeLimiter, parseSettings, redact, roleAt, settingsSchema,
   type ClientMessage, type TableRole, type TableSettings, type TokenRow,
 } from './tabletop.js'
 
@@ -651,7 +651,7 @@ function sendSnapshot(c: Conn) {
   send(c, { t: 'call', members: callMembers(c.ws), ice: config.iceServers })
   viewFor(c, c.scene)
   send(c, {
-    t: 'snapshot', you: { id: c.user.id, username: c.user.username, role: c.role }, settings, scenes: scenesOf(c.ws, c), active,
+    t: 'snapshot', you: { id: c.user.id, username: c.user.username, role: c.role, assistant: c.role === 'gm' && !isFullGm(c.user, c.wr, settings) }, settings, scenes: scenesOf(c.ws, c), active,
     sceneId: c.scene, tokens: tokensFor(c, c.scene), online: onlineIn(c.ws), members: membersOf(c.ws), chat: historyFor(c), combat: visibleCombat(combatOf(c.ws), c.role === 'gm'), handouts: handoutsFor(c), rolltables: rollTablesFor(c), decks: decksFor(c), jukebox: jukeboxFor(c.ws), ready: readyState(c.ws), ...(c.role === 'gm' ? { triggers: triggerRows(c.ws).map(triggerJson) } : {}), ...sceneState(c),
   })
 }
@@ -914,6 +914,8 @@ async function handle(c: Conn, m: ClientMessage) {
   const { settings } = stateOf(ws)
   c.role = roleAt(c.user, c.wr, settings, plays(c.ws, c.user.id, c.wr))
   const gm = c.role === 'gm'
+  // an assistant GM runs the table, but its rules and its people stay with the GMs
+  if (gm && FULL_GM_ONLY.has(m.t) && !isFullGm(c.user, c.wr, settings)) return nack(c, m, 'Only a GM of the table can do that; assistant GMs cannot.')
 
   switch (m.t) {
     case 'view': {
@@ -2031,7 +2033,7 @@ async function handle(c: Conn, m: ClientMessage) {
       for (const x of inWorld(ws)) {
         const was = x.role
         x.role = roleAt(x.user, x.wr, next, plays(ws, x.user.id, x.wr))
-        send(x, { t: 'settings', settings: next, you: { id: x.user.id, username: x.user.username, role: x.role } })
+        send(x, { t: 'settings', settings: next, you: { id: x.user.id, username: x.user.username, role: x.role, assistant: x.role === 'gm' && !isFullGm(x.user, x.wr, next) } })
         // someone who stopped running the table goes back to the table's scene
         if (x.role !== 'gm' && x.scene !== stateOf(ws).active) { viewFor(x, null); sendView(x) }
         // what people see may have changed with shared vision
