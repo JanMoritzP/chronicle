@@ -5,7 +5,7 @@ import type { Pin } from './state'
 import type { DrawKind, Drawing, Tile } from './state'
 import { formatDistance, gridOrigin, hexCentres, hexCorners, inTemplate, measure, snap, snapHalf, tokenDistance, tokenPixels, heightOf, type Pt } from './grid'
 import { blockedPath, reach } from './movement'
-import { terrainExtra } from './terrain'
+import { terrainExtra, type TerrainArea } from './terrain'
 import { fitInside, needsPieces, pieceLimit, pieces, type Piece } from './picture'
 import { isLightSource, type Cursor, type Ruler, type Scene, type Token, type Weather } from './state'
 import { inReveal, revealPolys, roomAt, simplify, type Reveal } from './reveal'
@@ -33,6 +33,8 @@ export interface Hooks {
   onUnreveal(id: string): void
   /** the GM put the fog back over an area the players explored */
   onForget(r: Reveal): void
+  /** the GM clicked out the outline of a region */
+  onRegionShape?(points: Pt[]): void
   /** something the person should be told in a line (a room that the walls do not close in) */
   onNotice?(text: string): void
   /** the GM held Alt and Shift: ping here and bring everyone to look at it */
@@ -61,7 +63,7 @@ export interface Hooks {
   onHover?(id: string | null, at: Pt): void
   colorOf(userId: string): number
 }
-export type Tool = 'select' | 'ruler' | 'wall' | 'erase' | 'draw' | 'reveal' | 'conceal' | 'forget' | 'pin' | 'light' | 'align'
+export type Tool = 'select' | 'ruler' | 'wall' | 'erase' | 'draw' | 'reveal' | 'conceal' | 'forget' | 'region' | 'pin' | 'light' | 'align'
 /** How the GM marks an area to show or to put the fog back over: a box, corners clicked one by one, a brush, or the room clicked. */
 export type FogShape = 'rect' | 'poly' | 'brush' | 'room'
 
@@ -199,7 +201,12 @@ export class TableEngine {
   private spinners: { node: Container; speed: number }[] = []
   private lastFrame = performance.now()
   private stone = (() => { const f = new ColorMatrixFilter(); f.desaturate(); f.tint(0xb9b2a6, true); return f })()
-  private triggers: { x: number; y: number; radius: number; fired: boolean }[] = []
+  private triggers: { x: number; y: number; radius: number; fired: boolean; shape?: Pt[] | null; quiet?: boolean; terrain?: boolean }[] = []
+  /** difficult terrain from regions, counted in the cost of a walk like terrain drawings */
+  private regionTerrain: TerrainArea[] = []
+  /** where no weather falls: one outline for the rain and snow over the screen, one for the snow settled on the map */
+  private quietFall = new Graphics()
+  private quietSettled = new Graphics()
   private drawLayer = new Container()
   private tileBg = new Container()
   private tileOver = new Container()
@@ -280,6 +287,8 @@ export class TableEngine {
     this.fog.setDetail(this.perf.light); this.fog.still = this.perf.light
     this.fog.onExplored = (png) => { if (!this.preview) this.hooks.onExplored(png) }
     this.fog.onDrawn = () => this.poke()
+    // the outlines of places with no weather ride with the map; as masks they are never drawn themselves
+    this.world.addChild(this.quietFall, this.quietSettled)
     this.world.addChild(this.bg, this.fog.nightView, this.settled, this.gridG, this.tileBg, this.drawLayer, this.tokenLayer, this.fxG, this.floatLayer, this.tileOver, this.tileGm, this.ambientG, this.fog.view, this.revealG, this.pinLayer, this.wallG, this.triggerG, this.others, this.targetLayer, this.ruleG, this.ruleLabel, this.overlay, this.wallPreview, this.strokeG, this.tileSel, this.marquee, this.pickG)
     this.ruleLabel.visible = false
     // dark corners and fog banks lie over the map only, not over the empty space around it
@@ -951,14 +960,39 @@ export class TableEngine {
     if (!on) { this.weatherG.clear(); this.glare.clear(); if (this.fog && this.fog.flash) { this.fog.flash = 0; this.fog.animate(performance.now(), true) } }
   }
 
-  setTriggers(list: { x: number; y: number; radius: number; fired: boolean }[]) { this.poke(); this.triggers = list; this.drawTriggers() }
+  setTriggers(list: TableEngine['triggers']) { this.poke(); this.triggers = list; this.drawTriggers() }
+
+  /** What the regions of the scene make of the ground: difficult terrain, and places where no weather falls. */
+  setRegions(r: { terrain: TerrainArea[]; quiet: TerrainArea[] }) {
+    this.poke()
+    this.regionTerrain = r.terrain
+    for (const g of [this.quietFall, this.quietSettled]) {
+      g.clear()
+      for (const a of r.quiet) this.areaPath(g, a).fill({ color: 0xffffff })
+    }
+    const on = r.quiet.length > 0
+    if (on) { this.weatherG.setMask({ mask: this.quietFall, inverse: true }); this.settled.setMask({ mask: this.quietSettled, inverse: true }) }
+    else { this.weatherG.mask = null; this.settled.mask = null }
+  }
+  private areaPath(g: Graphics, a: TerrainArea) {
+    const [p, q] = [a.points[0], a.points[a.points.length - 1]]
+    if (a.kind === 'ellipse') return g.ellipse((p.x + q.x) / 2, (p.y + q.y) / 2, Math.abs(q.x - p.x) / 2, Math.abs(q.y - p.y) / 2)
+    if (a.kind === 'rect') return g.rect(Math.min(p.x, q.x), Math.min(p.y, q.y), Math.abs(q.x - p.x), Math.abs(q.y - p.y))
+    return g.poly(a.points.flatMap((x) => [x.x, x.y]))
+  }
 
   private drawTriggers() {
     const g = this.triggerG
     g.clear()
     if (!this.ready || !this.me.gm || !this.scene) return
     const k = 1 / this.world.scale.x
-    for (const t of this.triggers) g.circle(t.x, t.y, t.radius * this.scene.gridSize).fill({ color: 0xe08a2e, alpha: t.fired ? 0.05 : 0.12 }).stroke({ width: 2 * k, color: 0xe08a2e, alpha: t.fired ? 0.3 : 0.8 })
+    for (const t of this.triggers) {
+      // orange for a region where something happens, brown for one that is only terrain, blue-grey for one that only keeps the weather out
+      const color = t.terrain && !t.quiet ? 0xc9a66b : t.quiet && !t.terrain ? 0x8fa3b8 : 0xe08a2e
+      if (t.shape && t.shape.length > 2) g.poly(t.shape.flatMap((p) => [p.x, p.y]))
+      else g.circle(t.x, t.y, t.radius * this.scene.gridSize)
+      g.fill({ color, alpha: t.fired ? 0.05 : 0.12 }).stroke({ width: 2 * k, color, alpha: t.fired ? 0.3 : 0.8 })
+    }
   }
 
   setWalls(walls: Wall[]) { this.walls = walls; if (this.ready) { this.poke(); this.fog.setWalls(walls); this.drawWalls() } }
@@ -1217,7 +1251,7 @@ export class TableEngine {
   private walkCost(a: Pt, b: Pt): number {
     const g = this.scene!
     const base = measure([a, b], g).distance
-    const areas = this.drawings.filter((d) => d.terrain)
+    const areas: TerrainArea[] = [...this.drawings.filter((d) => d.terrain), ...this.regionTerrain]
     if (!areas.length) return base
     const steps = g.grid === 'square' && g.diagonal !== 'manhattan' ? measure([a, b], { ...g, diagonal: '5-5-5' }).cells : measure([a, b], g).cells
     return base + terrainExtra(a, b, Math.round(steps), g.grid === 'none', g.gridSize, areas) * g.dist
@@ -1338,8 +1372,8 @@ export class TableEngine {
   /** How areas are marked with the show and forget tools, and how wide the brush is in cells. */
   setFogShape(shape: FogShape, cells: number) { this.fogShape = shape; this.brushCells = cells; this.fogPoly = []; this.wallPreview.clear() }
   private brushRadius() { return ((this.scene?.gridSize ?? 100) * this.brushCells) / 2 }
-  private fogArea(area: Reveal) { if (this.tool === 'forget') this.hooks.onForget(area); else this.hooks.onReveal(area) }
-  private fogColour() { return this.tool === 'forget' ? 0x8e7cc3 : 0x4caf50 }
+  private fogArea(area: Reveal) { if (this.tool === 'region') { if (area.shape?.kind === 'poly') this.hooks.onRegionShape?.(area.shape.points); return } if (this.tool === 'forget') this.hooks.onForget(area); else this.hooks.onReveal(area) }
+  private fogColour() { return this.tool === 'forget' ? 0x8e7cc3 : this.tool === 'region' ? 0xe08a2e : 0x4caf50 }
   /** Ends the shape being clicked out for the fog and sends it. */
   finishFogPoly() { this.poke()
     const p = this.fogPoly.slice(0, 600)
@@ -1592,10 +1626,12 @@ export class TableEngine {
       this.drag = { kind: 'wallrect', start, screen, moved: false, sent: 0 }
       return
     }
-    if (!pan && this.me.gm && (this.tool === 'reveal' || this.tool === 'forget')) {
-      if (this.fogShape === 'rect') this.drag = { kind: 'revealrect', start: world, screen, moved: false, sent: 0 }
-      else if (this.fogShape === 'brush') { this.brushPts = [world]; this.drag = { kind: 'brush', start: world, screen, moved: false, sent: 0 }; this.drawBrush() }
-      else if (this.fogShape === 'room') this.fogRoom(world)
+    if (!pan && this.me.gm && (this.tool === 'reveal' || this.tool === 'forget' || this.tool === 'region')) {
+      // a region is always clicked out corner by corner
+      const shape = this.tool === 'region' ? 'poly' : this.fogShape
+      if (shape === 'rect') this.drag = { kind: 'revealrect', start: world, screen, moved: false, sent: 0 }
+      else if (shape === 'brush') { this.brushPts = [world]; this.drag = { kind: 'brush', start: world, screen, moved: false, sent: 0 }; this.drawBrush() }
+      else if (shape === 'room') this.fogRoom(world)
       else {
         const now = performance.now()
         const again = now - this.lastClick.t < 350 && Math.hypot(world.x - this.lastClick.x, world.y - this.lastClick.y) < 4 / this.world.scale.x
@@ -1739,7 +1775,7 @@ export class TableEngine {
     }
     const world = this.toWorld(screen)
     const now = performance.now()
-    if ((this.tool === 'reveal' || this.tool === 'forget') && this.fogPoly.length) this.drawFogPoly(world)
+    if ((this.tool === 'reveal' || this.tool === 'forget' || this.tool === 'region') && this.fogPoly.length) this.drawFogPoly(world)
     if (this.tool === 'wall' && this.wallPoly.length) {
       const last = this.wallPoly[this.wallPoly.length - 1], to = this.snapWall(world)
       this.wallPreview.clear().moveTo(last.x, last.y).lineTo(to.x, to.y).stroke({ width: 3 / this.world.scale.x, color: 0xffd23f, alpha: 0.9 })

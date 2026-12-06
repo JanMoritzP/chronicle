@@ -2415,3 +2415,6 @@ table.perms.sees .perms-lock { margin-left: 6px; vertical-align: -1px; color: va
 .tt-hover dt { color: var(--muted); }
 .tt-hover dd { margin: 0; font-variant-numeric: tabular-nums; }
 .tt-hover-chips { display: flex; flex-wrap: wrap; gap: 3px; }
+
+/* one thing that happens in a region, in the region editor */
+.tt-region-step { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid var(--border); }

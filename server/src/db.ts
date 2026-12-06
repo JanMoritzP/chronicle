@@ -753,6 +753,14 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
   ALTER TABLE scene_walls ADD COLUMN top REAL NOT NULL DEFAULT 0;
   ALTER TABLE drawings ADD COLUMN token_id TEXT;
   `,
+  // triggers become regions: an outline of any shape (or the circle they had), any number of things that happen there, and
+  // what the place is like (difficult terrain, no weather)
+  `
+  ALTER TABLE triggers ADD COLUMN shape TEXT NOT NULL DEFAULT '';
+  ALTER TABLE triggers ADD COLUMN behaviours TEXT NOT NULL DEFAULT '';
+  ALTER TABLE triggers ADD COLUMN terrain INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE triggers ADD COLUMN no_weather INTEGER NOT NULL DEFAULT 0;
+  `,
 ]
 
 export const SCHEMA_VERSION = migrations.length

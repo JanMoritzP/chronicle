@@ -14,6 +14,7 @@ import { ALLOWED, AUDIO, VIDEO } from './routes/uploads.js'
 import { darknessAt } from './daylight.js'
 import { forReader, mayDelete, parseChat, readable, withInline, type Kind, type Part } from './chat.js'
 import { buildSight, canSee, type ObscureData, type Sight, type SightToken } from './sight.js'
+import { pointInPolygon } from './visibility.js'
 import { boundsOf, type RevealShape } from '../../web/src/tabletop/reveal.js'
 import { blockedPath, type MoveWall } from './movement.js'
 import { terrainExtra } from './terrain.js'
@@ -356,6 +357,7 @@ function trackMove(ws: string, before: TokenRow, after: TokenRow) {
   if (!sc) return
   const steps = Math.max(Math.abs(after.x - before.x), Math.abs(after.y - before.y)) / sc.grid_size
   const terrain = (db.prepare('SELECT kind, points FROM drawings WHERE scene_id = ? AND terrain = 1').all(sc.id) as { kind: string; points: string }[]).map((r) => ({ kind: r.kind, points: parse<{ x: number; y: number }[]>(r.points, []) }))
+    .concat(regionAreasFor(ws, sc.id).terrain)
   // walking through difficult terrain costs double
   const cells = steps + terrainExtra(before, after, Math.round(steps), sc.grid === 'none', sc.grid_size, terrain)
   const moved = Math.round(((who.moved ?? 0) + cells * sc.dist) * 10) / 10
@@ -463,7 +465,7 @@ function tilesFor(c: Conn, scene: string | null) {
 }
 const sendTiles = (ws: string, sceneId: string) => { for (const c of inWorld(ws)) if (c.scene === sceneId) send(c, { t: 'tiles', sceneId, tiles: tilesFor(c, sceneId) }) }
 
-const sceneState = (c: Conn) => ({ pins: pinsFor(c, c.scene), walls: wallsFor(c, c.scene), reveals: revealsOf(c.ws, c.scene), lights: lightsOf(c.ws, c.scene), fog: fogOf(c, c.scene), forgets: forgetsFor(c, c.scene), drawings: drawingsFor(c, c.scene), tiles: tilesFor(c, c.scene) })
+const sceneState = (c: Conn) => ({ regions: regionAreasFor(c.ws, c.scene), pins: pinsFor(c, c.scene), walls: wallsFor(c, c.scene), reveals: revealsOf(c.ws, c.scene), lights: lightsOf(c.ws, c.scene), fog: fogOf(c, c.scene), forgets: forgetsFor(c, c.scene), drawings: drawingsFor(c, c.scene), tiles: tilesFor(c, c.scene) })
 
 function sendView(c: Conn) {
   send(c, { t: 'view', sceneId: c.scene, tokens: tokensFor(c, c.scene), ...sceneState(c) })
@@ -596,15 +598,47 @@ function applyDaylight(ws: string, s: TableSettings) {
 
 // ---------- triggers ----------
 
-interface TriggerDb { id: string; scene_id: string | null; name: string; event: string; x: number; y: number; radius: number; action: string; arg: string; once: number; fired: number }
-/** The triggers of a table: those on its scenes, and those on no scene (which go off at any table of the world). */
+interface TriggerDb { id: string; scene_id: string | null; name: string; event: string; x: number; y: number; radius: number; action: string; arg: string; once: number; fired: number; shape: string; behaviours: string; terrain: number; no_weather: number }
+type Behaviour = { on: 'enter' | 'leave' | 'turn' | 'round' | 'down'; do: 'say' | 'handout' | 'play' | 'stop' | 'travel' | 'teleport' | 'damage' | 'condition'; arg: string; once: boolean; fired?: boolean }
+type Pt2 = { x: number; y: number }
+/** The regions (triggers) of a table: those on its scenes, and those on no scene (which go off at any table of the world). */
 const triggerRows = (ws: string) => db.prepare(
-  'SELECT id, scene_id, name, event, x, y, radius, action, arg, once, fired FROM triggers WHERE workspace_id = ? AND (scene_id IS NULL OR scene_id IN (SELECT id FROM scenes WHERE workspace_id = ? AND table_id IS ?)) ORDER BY created_at',
+  'SELECT id, scene_id, name, event, x, y, radius, action, arg, once, fired, shape, behaviours, terrain, no_weather FROM triggers WHERE workspace_id = ? AND (scene_id IS NULL OR scene_id IN (SELECT id FROM scenes WHERE workspace_id = ? AND table_id IS ?)) ORDER BY created_at',
 ).all(W(ws), W(ws), T(ws)) as TriggerDb[]
 const triggerHere = (ws: string, id: string) => triggerRows(ws).some((t) => t.id === id)
-const triggerJson = (t: TriggerDb) => ({ id: t.id, name: t.name, scene: t.scene_id, event: t.event, x: t.x, y: t.y, radius: t.radius, action: t.action, arg: t.arg, once: !!t.once, fired: !!t.fired })
-/** Only the GM is told about triggers: a player must not learn where the traps are. */
-function sendTriggers(ws: string) { for (const c of allOf(ws)) if (c.role === 'gm') send(c, { t: 'triggers', triggers: triggerRows(c.ws).map(triggerJson) }) }
+/** What happens in a region; a trigger made before regions had one event and one action. */
+const behavioursOf = (t: TriggerDb): Behaviour[] => {
+  const list = parse<Behaviour[] | null>(t.behaviours, null)
+  if (list?.length) return list
+  return t.event && t.action ? [{ on: t.event as Behaviour['on'], do: t.action as Behaviour['do'], arg: t.arg, once: !!t.once, fired: !!t.fired }] : []
+}
+const outlineOf = (t: TriggerDb) => { const s = parse<Pt2[] | null>(t.shape, null); return s && s.length > 2 ? s : null }
+/** Is the point inside the region: its outline, or the circle of a region that has none (radius in cells)? */
+const inRegion = (t: TriggerDb, p: Pt2, gridSize: number) => { const s = outlineOf(t); return s ? pointInPolygon(p, s) : Math.hypot(p.x - t.x, p.y - t.y) <= t.radius * gridSize }
+/** A region as an area for difficult terrain or quiet weather: its outline, or the circle as an ellipse in its box. */
+const regionArea = (t: TriggerDb, gridSize: number) => { const s = outlineOf(t); const r = t.radius * gridSize; return s ? { kind: 'polygon', points: s } : { kind: 'ellipse', points: [{ x: t.x - r, y: t.y - r }, { x: t.x + r, y: t.y + r }] } }
+const triggerJson = (t: TriggerDb) => {
+  const list = behavioursOf(t)
+  return {
+    id: t.id, name: t.name, scene: t.scene_id, x: t.x, y: t.y, radius: t.radius, shape: outlineOf(t), behaviours: list, terrain: !!t.terrain, noWeather: !!t.no_weather,
+    // the first thing that happens, as a trigger used to say it
+    event: list[0]?.on ?? 'enter', action: list[0]?.do ?? 'say', arg: list[0]?.arg ?? '', once: !!list[0]?.once, fired: !!list[0]?.fired,
+  }
+}
+/**
+ * Only the GM is told about regions: a player must not learn where the traps are. What a place is like is another matter: everyone's
+ * screen is sent the outlines of difficult terrain (for the cost of a walk) and of places with no weather, and nothing else.
+ */
+function sendTriggers(ws: string) {
+  for (const c of allOf(ws)) if (c.role === 'gm') send(c, { t: 'triggers', triggers: triggerRows(c.ws).map(triggerJson) })
+  for (const c of inWorld(ws)) if (c.scene) send(c, { t: 'regions', sceneId: c.scene, ...regionAreasFor(c.ws, c.scene) })
+}
+function regionAreasFor(ws: string, scene: string | null) {
+  const sc = scene ? sceneRow(scene, ws) : undefined
+  if (!sc) return { terrain: [], quiet: [] }
+  const here = triggerRows(ws).filter((t) => t.scene_id === sc.id)
+  return { terrain: here.filter((t) => t.terrain).map((t) => regionArea(t, sc.grid_size)), quiet: here.filter((t) => t.no_weather).map((t) => regionArea(t, sc.grid_size)) }
+}
 
 /** The scene, column and row a travel trigger sends a token to, from its text "sceneId|column|row". */
 const travelArg = (arg: string) => { const m = /^([A-Za-z0-9-]{1,60})\|(\d{1,4})\|(\d{1,4})$/.exec(arg); return m ? { scene: m[1], col: Number(m[2]), row: Number(m[3]) } : null }
@@ -621,49 +655,89 @@ function travelToken(ws: string, who: TokenRow, dest: { scene: string; col: numb
   for (const c of inWorld(ws)) if (c.role === 'player' && after.owners.includes(c.user.id)) { c.scene = sc.id; sendView(c) }
 }
 
-/** What a trigger does: says its text at the table, shows a handout to everyone, starts a track, or takes the token that set it off to another scene. */
-function fireTrigger(ws: string, userId: string, t: TriggerDb, who?: TokenRow) {
-  if (t.once) db.prepare('UPDATE triggers SET fired = 1 WHERE id = ?').run(t.id)
-  if (t.action === 'say') {
-    postChat(ws, userId, t.name, 'say', [], [{ t: 'text', text: t.arg.replace(/\{name\}/g, who?.name ?? 'Someone') }])
-  } else if (t.action === 'handout') {
-    const h = db.prepare('SELECT id, title, text, image, revealed, updated_at FROM handouts WHERE id = ? AND workspace_id = ?').get(t.arg, W(ws)) as HandoutDb | undefined
+/**
+ * What one thing in a region does: says its text at the table, shows a handout to everyone, starts or stops a track, takes the token
+ * to another scene or another place on this one, hurts it, or gives it a condition. Used up when it happens only once.
+ */
+function fireTrigger(ws: string, userId: string, t: TriggerDb, i: number, who?: TokenRow) {
+  const list = behavioursOf(t)
+  const b = list[i]
+  if (!b) return
+  if (b.once) db.prepare('UPDATE triggers SET behaviours = ?, fired = ? WHERE id = ?').run(JSON.stringify(list.map((x, j) => (j === i ? { ...x, fired: true } : x))), i === 0 ? 1 : t.fired, t.id)
+  const settings = stateOf(ws).settings
+  if (b.do === 'say') {
+    postChat(ws, userId, t.name, 'say', [], [{ t: 'text', text: b.arg.replace(/\{name\}/g, who?.name ?? 'Someone') }])
+  } else if (b.do === 'stop') {
+    if (playing.get(ws)?.delete(b.arg)) sendJukebox(ws)
+  } else if (b.do === 'teleport') {
+    const to = /^(-?\d{1,6})\|(-?\d{1,6})$/.exec(b.arg)
+    const sc = who ? sceneRow(who.sceneId, ws) : undefined
+    if (who && to && sc) {
+      db.prepare('UPDATE tokens SET x = ?, y = ?, updated_at = ? WHERE id = ?').run(Math.max(0, Math.min(sc.width, Number(to[1]))), Math.max(0, Math.min(sc.height, Number(to[2]))), now(), who.id)
+      emitToken(ws, who, tokenRow(who.id, ws)!)
+    }
+  } else if (b.do === 'damage') {
+    const [, expr, type] = /^\s*(\S+)\s*([A-Za-z]+)?/.exec(b.arg) ?? []
+    const roll = expr ? parseRoll(expr) : null
+    if (who && roll) {
+      postChat(ws, userId, t.name, who.hidden ? 'gmroll' : 'roll', [], [{ t: 'roll', roll: { ...roll, label: `${type ? type.toLowerCase() + ' ' : ''}damage to ${who.name || 'a token'}` } }])
+      if (roll.total > 0) applyStat(ws, userId, who, undefined, roll.total, type?.toLowerCase(), settings)
+    }
+  } else if (b.do === 'condition') {
+    const have = (who?.data.conditions as string[] | undefined) ?? []
+    if (who && b.arg.trim() && !have.includes(b.arg.trim())) applyStat(ws, userId, who, { conditions: [...have, b.arg.trim()] }, 0, undefined, settings, false)
+  } else if (b.do === 'handout') {
+    const h = db.prepare('SELECT id, title, text, image, revealed, updated_at FROM handouts WHERE id = ? AND workspace_id = ?').get(b.arg, W(ws)) as HandoutDb | undefined
     if (h) {
       db.prepare("UPDATE handouts SET revealed = '\"all\"', updated_at = ? WHERE id = ?").run(now(), h.id)
       sendHandouts(ws)
       showHandout(ws, { ...h, revealed: '"all"' }, (x) => !mayRead(h, x.user.id))
     }
-  } else if (t.action === 'travel') {
-    const dest = travelArg(t.arg)
+  } else if (b.do === 'travel') {
+    const dest = travelArg(b.arg)
     if (who && dest) travelToken(ws, who, dest)
-  } else if (t.action === 'play') {
-    if (db.prepare('SELECT 1 FROM tracks WHERE id = ? AND workspace_id = ?').get(t.arg, W(ws))) {
+  } else if (b.do === 'play') {
+    if (db.prepare('SELECT 1 FROM tracks WHERE id = ? AND workspace_id = ?').get(b.arg, W(ws))) {
       if (!playing.has(ws)) playing.set(ws, new Set())
-      playing.get(ws)!.add(t.arg)
+      playing.get(ws)!.add(b.arg)
       sendJukebox(ws)
     }
   }
   sendTriggers(ws)
 }
 
-/** Fires the triggers of an event (a round begins, a token goes down) that have not been used up. */
+/** Fires what regions do on an event (a round begins, a token goes down) that has not been used up. */
 function fireEvent(ws: string, userId: string, event: 'round' | 'down', who?: TokenRow) {
   for (const t of triggerRows(ws)) {
-    if (t.event !== event || (t.once && t.fired)) continue
     if (t.scene_id && who && t.scene_id !== who.sceneId) continue
-    fireTrigger(ws, userId, t, who)
+    behavioursOf(t).forEach((b, i) => { if (b.on === event && !(b.once && b.fired)) fireTrigger(ws, userId, t, i, who) })
   }
 }
 
-/** A player's token moved: the places it came into fire their triggers. */
+/** A player's token moved: the regions it came into or went out of do what they do then. */
 function fireEnter(ws: string, userId: string, before: TokenRow, after: TokenRow) {
   if (!after.owners.length) return
   const sc = sceneRow(after.sceneId, ws)
   if (!sc) return
   for (const t of triggerRows(ws)) {
-    if (t.event !== 'enter' || (t.once && t.fired) || (t.scene_id && t.scene_id !== after.sceneId)) continue
-    const inside = (p: { x: number; y: number }) => Math.hypot(p.x - t.x, p.y - t.y) <= t.radius * sc.grid_size
-    if (!inside(before) && inside(after)) fireTrigger(ws, userId, t, after)
+    if (t.scene_id && t.scene_id !== after.sceneId) continue
+    const was = inRegion(t, before, sc.grid_size), is = inRegion(t, after, sc.grid_size)
+    if (was === is) continue
+    behavioursOf(t).forEach((b, i) => {
+      if (b.on === (is ? 'enter' : 'leave') && !(b.once && b.fired)) fireTrigger(ws, userId, t, i, tokenRow(after.id, ws) ?? after)
+    })
+  }
+}
+
+/** A turn starts: the regions the token stands in do what they do at the start of a turn there (a burning floor, a healing spring). */
+function fireTurn(ws: string, userId: string, combat: Combat) {
+  const who = combat.list.find((x) => x.id === combat.turn)
+  const tok = who?.tokenId ? tokenRow(who.tokenId, ws) : undefined
+  const sc = tok ? sceneRow(tok.sceneId, ws) : undefined
+  if (!tok || !sc || !combat.active) return
+  for (const t of triggerRows(ws)) {
+    if ((t.scene_id && t.scene_id !== tok.sceneId) || !inRegion(t, tok, sc.grid_size)) continue
+    behavioursOf(t).forEach((b, i) => { if (b.on === 'turn' && !(b.once && b.fired)) fireTrigger(ws, userId, t, i, tokenRow(tok.id, ws) ?? tok) })
   }
 }
 
@@ -1470,16 +1544,25 @@ async function handle(c: Conn, m: ClientMessage) {
     case 'trigger.save': {
       if (!gm) return nack(c, m, 'only the GM can do that')
       if (m.scene && !sceneRow(m.scene, ws)) return nack(c, m, 'no such scene')
-      if (m.action === 'handout' && !db.prepare('SELECT 1 FROM handouts WHERE id = ? AND workspace_id = ?').get(m.arg, W(ws))) return nack(c, m, 'Choose a handout of this world.')
-      if (m.action === 'play' && !db.prepare('SELECT 1 FROM tracks WHERE id = ? AND workspace_id = ?').get(m.arg, W(ws))) return nack(c, m, 'Choose a track of this world.')
-      if (m.action === 'say' && !m.arg.trim()) return nack(c, m, 'Write what is said.')
-      if (m.action === 'travel') { const d = travelArg(m.arg); if (!d || !sceneRow(d.scene, ws)) return nack(c, m, 'Choose a scene of this world to go to.') }
+      const list: Behaviour[] = m.behaviours ?? (m.event && m.action ? [{ on: m.event, do: m.action, arg: m.arg ?? '', once: m.once ?? true }] : [])
+      for (const b of list) {
+        if (b.do === 'handout' && !db.prepare('SELECT 1 FROM handouts WHERE id = ? AND workspace_id = ?').get(b.arg, W(ws))) return nack(c, m, 'Choose a handout of this world.')
+        if ((b.do === 'play' || b.do === 'stop') && !db.prepare('SELECT 1 FROM tracks WHERE id = ? AND workspace_id = ?').get(b.arg, W(ws))) return nack(c, m, 'Choose a track of this world.')
+        if ((b.do === 'say' || b.do === 'condition') && !b.arg.trim()) return nack(c, m, b.do === 'say' ? 'Write what is said.' : 'Name the condition.')
+        if (b.do === 'travel') { const d = travelArg(b.arg); if (!d || !sceneRow(d.scene, ws)) return nack(c, m, 'Choose a scene of this world to go to.') }
+        if (b.do === 'teleport' && !/^-?\d{1,6}\|-?\d{1,6}$/.test(b.arg)) return nack(c, m, 'Choose where on the scene the token goes.')
+        if (b.do === 'damage' && !parseRoll(b.arg.trim().split(/\s+/)[0] ?? '')) return nack(c, m, 'Write the damage as dice, like 2d6 fire.')
+      }
+      const first = list[0]
+      const cols = { shape: m.shape ? JSON.stringify(m.shape) : '', behaviours: JSON.stringify(list.map(({ fired: _f, ...b }) => b)), terrain: m.terrain ? 1 : 0, no_weather: m.noWeather ? 1 : 0 }
       if (m.id) {
         if (!triggerHere(ws, m.id)) return nack(c, m, 'no such trigger')
-        db.prepare('UPDATE triggers SET name = ?, scene_id = ?, event = ?, x = ?, y = ?, radius = ?, action = ?, arg = ?, once = ?, fired = 0 WHERE id = ?').run(m.name, m.scene, m.event, m.x, m.y, m.radius, m.action, m.arg, m.once ? 1 : 0, m.id)
+        db.prepare('UPDATE triggers SET name = ?, scene_id = ?, event = ?, x = ?, y = ?, radius = ?, action = ?, arg = ?, once = ?, fired = 0, shape = ?, behaviours = ?, terrain = ?, no_weather = ? WHERE id = ?')
+          .run(m.name, m.scene, first?.on ?? '', m.x, m.y, m.radius, first?.do ?? '', first?.arg ?? '', first?.once ? 1 : 0, cols.shape, cols.behaviours, cols.terrain, cols.no_weather, m.id)
       } else {
-        if ((db.prepare('SELECT COUNT(*) AS n FROM triggers WHERE workspace_id = ?').get(W(ws)) as { n: number }).n >= 100) return nack(c, m, 'That is as many triggers as a world can keep.')
-        db.prepare('INSERT INTO triggers(id,workspace_id,scene_id,name,event,x,y,radius,action,arg,once,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(uid(), W(ws), m.scene, m.name, m.event, m.x, m.y, m.radius, m.action, m.arg, m.once ? 1 : 0, now())
+        if ((db.prepare('SELECT COUNT(*) AS n FROM triggers WHERE workspace_id = ?').get(W(ws)) as { n: number }).n >= 100) return nack(c, m, 'That is as many regions as a world can keep.')
+        db.prepare('INSERT INTO triggers(id,workspace_id,scene_id,name,event,x,y,radius,action,arg,once,created_at,shape,behaviours,terrain,no_weather) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+          .run(uid(), W(ws), m.scene, m.name, first?.on ?? '', m.x, m.y, m.radius, first?.do ?? '', first?.arg ?? '', first?.once ? 1 : 0, now(), cols.shape, cols.behaviours, cols.terrain, cols.no_weather)
       }
       return sendTriggers(ws)
     }
@@ -1492,7 +1575,8 @@ async function handle(c: Conn, m: ClientMessage) {
     case 'trigger.reset': {
       if (!gm) return nack(c, m, 'only the GM can do that')
       if (!triggerHere(ws, m.id)) return nack(c, m, 'no such trigger')
-      db.prepare('UPDATE triggers SET fired = 0 WHERE id = ?').run(m.id)
+      const t = triggerRows(ws).find((x) => x.id === m.id)!
+      db.prepare('UPDATE triggers SET fired = 0, behaviours = ? WHERE id = ?').run(t.behaviours ? JSON.stringify(behavioursOf(t).map(({ fired: _f, ...b }) => b)) : '', m.id)
       return sendTriggers(ws)
     }
     case 'deck.save': {
@@ -2052,13 +2136,14 @@ async function handle(c: Conn, m: ClientMessage) {
       const turnToken = combat.turn ? tokenRow(combat.list.find((x) => x.id === combat.turn)?.tokenId ?? '', ws) : undefined
       const ownsTurn = c.role === 'player' && !!turnToken && turnToken.owners.includes(c.user.id)
       if (!gm && !(m.action === 'next' && ownsTurn)) return nack(c, m, 'only the GM can do that')
-      if (m.action === 'start') { const started = startCombat(combat); saveCombat(ws, started); announceTurn(ws, c.user.id, started); return }
+      if (m.action === 'start') { const started = startCombat(combat); saveCombat(ws, started); announceTurn(ws, c.user.id, started); fireTurn(ws, c.user.id, started); return }
       if (m.action === 'next') {
         endTurnEffects(ws, c.user.id, combat)
         const next = advance(combat, 1)
         saveCombat(ws, next)
         if (combat.active && next.round > combat.round) { tickEffects(ws, c.user.id); fireEvent(ws, c.user.id, 'round') }
         announceTurn(ws, c.user.id, next)
+        fireTurn(ws, c.user.id, next)
         return
       }
       if (m.action === 'prev') return saveCombat(ws, advance(combat, -1))

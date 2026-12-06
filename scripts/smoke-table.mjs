@@ -868,6 +868,43 @@ check('a trigger must point at something that exists', !!(await gm.until((m) => 
 for (const t of trigs(gm)) gm.send({ t: 'trigger.delete', id: t.id })
 gm.send({ t: 'token.delete', ids: [scout.id, statue.id] })
 await sleep(250)
+
+// regions: an outline with several things happening in it, and what the place is like
+{
+  gm.send({ t: 'token.add', sceneId: crypt, token: { name: 'Wanderer', x: 50, y: 50, owners: [alice.id], data: { hp: { value: 30, max: 30 } } } })
+  const wand = (await gm.until((m) => m.t === 'token' && m.token.name === 'Wanderer')).token
+  const pit = [{ x: 1000, y: 1000 }, { x: 1300, y: 1000 }, { x: 1300, y: 1300 }, { x: 1000, y: 1300 }]
+  gm.send({ t: 'trigger.save', name: 'Fire pit', scene: crypt, x: 1000, y: 1000, radius: 1, shape: pit, terrain: true, behaviours: [
+    { on: 'enter', do: 'damage', arg: '2d4 fire', once: false },
+    { on: 'leave', do: 'say', arg: '{name} climbs out of the pit.', once: false },
+    { on: 'enter', do: 'condition', arg: 'Prone', once: true },
+  ] })
+  const terr = await pa.until((m) => m.t === 'regions' && m.terrain.length === 1)
+  check('players are sent the outline of difficult terrain', terr?.terrain[0].kind === 'polygon' && terr.terrain[0].points.length === 4 && !JSON.stringify(terr).includes('Fire pit'))
+  let n = gm.mark()
+  pa.send({ t: 'token.move', moves: [{ id: wand.id, x: 1150, y: 1150 }] })
+  const hurt = await gm.until((m, i) => i >= n && m.t === 'token' && m.token.id === wand.id && m.token.data.hp?.value < 30, 2000)
+  check('walking into a region hurts the token', !!hurt && gm.since(n, (m) => m.t === 'chat.msg' && m.msg.name === 'Fire pit' && m.msg.parts[0].t === 'roll').length === 1)
+  check('and knocks it down, once', !!(await gm.until((m, i) => i >= n && m.t === 'token' && m.token.id === wand.id && m.token.data.conditions?.includes('Prone'))))
+  n = gm.mark()
+  pa.send({ t: 'token.move', moves: [{ id: wand.id, x: 1150, y: 1500 }] })
+  check('walking out of it does what leaving does', !!(await gm.until((m, i) => i >= n && m.t === 'chat.msg' && m.msg.parts[0]?.text === 'Wanderer climbs out of the pit.')))
+  const reg = trigs(gm).find((t) => t.name === 'Fire pit')
+  check('the GM sees which step was used up', reg?.behaviours[2].fired === true && reg.behaviours[0].fired !== true && reg.terrain === true)
+  gm.send({ t: 'trigger.save', name: 'Bad pit', scene: crypt, x: 0, y: 0, radius: 1, behaviours: [{ on: 'enter', do: 'damage', arg: 'lots', once: false }], op: 'badpit' })
+  check('damage must be dice', !!(await gm.until((m) => m.t === 'nack' && m.op === 'badpit')))
+  gm.send({ t: 'trigger.save', name: 'Portal', scene: crypt, x: 0, y: 0, radius: 1, shape: pit, behaviours: [{ on: 'enter', do: 'teleport', arg: '70|70', once: false }] })
+  await sleep(200)
+  gm.send({ t: 'trigger.delete', id: reg.id })
+  await sleep(150)
+  n = gm.mark()
+  pa.send({ t: 'token.move', moves: [{ id: wand.id, x: 1150, y: 1150 }] })
+  check('a region can take the token to another place on the scene', !!(await gm.until((m, i) => i >= n && m.t === 'token' && m.token.id === wand.id && m.token.x === 70 && m.token.y === 70)))
+  for (const t of trigs(gm)) gm.send({ t: 'trigger.delete', id: t.id })
+  gm.send({ t: 'token.delete', ids: [wand.id] })
+  check('with the regions gone the terrain is gone', !!(await pa.until((m, i) => m.t === 'regions' && m.terrain.length === 0 && i > pa.msgs.indexOf(terr))))
+}
+await sleep(250)
 check('triggers can be deleted', trigs(gm).length === 0)
 
 // what the map editor made a scene from

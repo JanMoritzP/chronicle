@@ -220,6 +220,13 @@ export const revealShape = z.discriminatedUnion('kind', [
 ])
 /** `top`: how high the wall is in the scene's unit, 0 when it goes up to the ceiling */
 const wallTop = z.number().min(0).max(99999)
+/** One thing that happens in a region: when (a player's token comes in or goes out, a turn starts there, a round begins, a token goes down) and what. */
+export const behaviour = z.object({
+  on: z.enum(['enter', 'leave', 'turn', 'round', 'down']),
+  do: z.enum(['say', 'handout', 'play', 'stop', 'travel', 'teleport', 'damage', 'condition']),
+  arg: z.string().max(300),
+  once: z.boolean(),
+})
 const wall = z.object({ x1: coord, y1: coord, x2: coord, y2: coord, kind: z.enum(['wall', 'door', 'secret', 'window', 'oneway', 'terrain']).default('wall'), top: wallTop.optional() })
 const tileImage = imageUrl.refine((v) => v.length > 0, 'a tile needs an image')
 export const tilePatch = z.object({
@@ -335,11 +342,18 @@ export const clientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('jukebox.playlist'), name: z.string().min(1).max(60) }),
   z.object({ t: z.literal('jukebox.next'), id }),
   z.object({ t: z.literal('jukebox.stop'), id: z.union([id, z.literal('all')]) }),
+  /**
+   * A region (once called a trigger): a circle round x, y or an outline of any shape, the things that happen there (each one an
+   * event and what it does), and what the place is like. The single event and action of a trigger are still taken.
+   */
   z.object({
     t: z.literal('trigger.save'), id: id.optional(), name: z.string().trim().min(1).max(60), scene: id.nullable(),
-    event: z.enum(['enter', 'round', 'down']), x: coord, y: coord, radius: z.number().min(0.5).max(50),
-    action: z.enum(['say', 'handout', 'play', 'travel']), arg: z.string().max(300), once: z.boolean(),
-  }),
+    x: coord, y: coord, radius: z.number().min(0.5).max(50),
+    shape: z.array(point).min(3).max(200).nullable().optional(),
+    behaviours: z.array(behaviour).min(1).max(8).optional(),
+    terrain: z.boolean().optional(), noWeather: z.boolean().optional(),
+    event: behaviour.shape.on.optional(), action: behaviour.shape.do.optional(), arg: z.string().max(300).optional(), once: z.boolean().optional(),
+  }).refine((m) => m.behaviours || (m.event && m.action && m.arg !== undefined) || m.terrain || m.noWeather, 'a region needs something to happen or to be'),
   z.object({ t: z.literal('trigger.delete'), id }),
   /** lets a trigger that fires once fire again */
   z.object({ t: z.literal('trigger.reset'), id }),

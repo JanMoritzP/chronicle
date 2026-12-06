@@ -972,6 +972,9 @@ areas:
       - id: table.fog
         name: "Fog of war and darkness are switched on per scene and kept"
         files: [web/src/components/Tabletop.tsx]
+      - id: table.regions
+        name: "Regions: an outline or circle with several things that happen there (coming in, going out, a turn starting; hurting, a condition, moving the token, tracks, handouts), difficult terrain and no weather"
+        files: [web/src/components/TableTriggers.tsx, server/src/table.ts, web/src/tabletop/engine.ts]
       - id: table.area-carried
         name: "Spell areas that move with a token, several auras per token (some for the GM only), and height in distances, reach, areas, sight and walls"
         files: [web/src/components/TableEdits.tsx, web/src/components/TokenLook.tsx, web/src/tabletop/grid.ts, server/src/table.ts, server/src/sight.ts]

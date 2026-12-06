@@ -10,7 +10,7 @@ import { useStore } from '../store'
 import { useFeature } from '../lib/useFeature'
 import { TableEngine, type FogShape, type Tool } from '../tabletop/engine'
 import { snap } from '../tabletop/grid'
-import { useFullGm, isLightSource, joinTable, leaveTable, loadTables, onTableMessage, sendTable, toggleTargets, useTable, type DrawKind, type Scene, type Token } from '../tabletop/state'
+import { useFullGm, isLightSource, joinTable, leaveTable, loadTables, onTableMessage, sendTable, toggleTargets, useTable, type DrawKind, type Scene, type Token, type Trigger } from '../tabletop/state'
 import { pickBackground, pickImage, uploadImage, videoSize } from '../tabletop/upload'
 import { exportUvtt, importUvtt } from '../tabletop/uvttFiles'
 import { EncounterPanel } from './TableEncounters'
@@ -61,6 +61,10 @@ const WALL_HINTS = {
 
 // shapes that can be marked as difficult terrain: areas, not lines
 const TERRAIN_KINDS = new Set<DrawKind>(['rect', 'ellipse', 'polygon'])
+/** The regions drawn on a scene for the GM: those that have a place there (an outline, a circle someone walks into, terrain or quiet weather). */
+const regionsOn = (list: Trigger[], sceneId: string | null) => list
+  .filter((t) => (!t.scene || t.scene === sceneId) && (t.shape || t.terrain || t.noWeather || t.behaviours.some((b) => b.on === 'enter' || b.on === 'leave' || b.on === 'turn')))
+  .map((t) => ({ x: t.x, y: t.y, radius: t.radius, shape: t.shape, terrain: t.terrain, quiet: t.noWeather, fired: t.behaviours.length > 0 && t.behaviours.every((b) => b.once && b.fired) }))
 const PALETTE = ['#c0392b', '#2e86c1', '#27ae60', '#d68910', '#8e44ad', '#16a085', '#7f8c8d', '#d35400']
 const colorNum = (id: string) => new Color(colorFor(id)).toNumber()
 
@@ -190,6 +194,7 @@ export function TableView() {
         setTokenMenu({ id, x: at.x, y: at.y })
       },
       onHover: (id, at) => setHover(id ? { id, x: at.x, y: at.y } : null),
+      onRegionShape: (points) => { window.dispatchEvent(new CustomEvent('tt-region-shape', { detail: points })); setTool('select') },
       onExplored: (png) => { const id = useTable.getState().sceneId; if (id) sendTable({ t: 'fog.save', sceneId: id, mask: png }) },
       colorOf: colorNum,
     })
@@ -211,7 +216,8 @@ export function TableView() {
       e.setWalls(useTable.getState().walls)
       e.setReveals(useTable.getState().reveals)
       e.setPins(useTable.getState().pins)
-      e.setTriggers(useTable.getState().triggers.filter((t) => !t.scene || t.scene === useTable.getState().sceneId).filter((t) => t.event === 'enter'))
+      e.setTriggers(regionsOn(useTable.getState().triggers, useTable.getState().sceneId))
+      e.setRegions(useTable.getState().regions)
       e.setLights(useTable.getState().lights)
       e.setTokens(shownTokens(useTable.getState()))
       e.setSelected(useTable.getState().selected)
@@ -233,7 +239,8 @@ export function TableView() {
         if (s.walls !== prev.walls) e.setWalls(s.walls)
         if (s.reveals !== prev.reveals) e.setReveals(s.reveals)
         if (s.pins !== prev.pins) e.setPins(s.pins)
-        if (s.triggers !== prev.triggers || s.sceneId !== prev.sceneId) e.setTriggers(s.triggers.filter((t) => !t.scene || t.scene === s.sceneId).filter((t) => t.event === 'enter'))
+        if (s.triggers !== prev.triggers || s.sceneId !== prev.sceneId) e.setTriggers(regionsOn(s.triggers, s.sceneId))
+        if (s.regions !== prev.regions) e.setRegions(s.regions)
         if (s.lights !== prev.lights) e.setLights(s.lights)
         if (s.sceneId !== prev.sceneId || s.fog !== prev.fog) e.setExplored(s.fog, s.forgets)
         if (s.tokens !== prev.tokens || s.hiddenLayers !== prev.hiddenLayers) e.setTokens(shownTokens(s))
@@ -317,6 +324,8 @@ export function TableView() {
     return () => clearInterval(t)
   }, [perf.show])
   useEffect(() => { const on = () => setKeys(loadKeys()); window.addEventListener('tt-keys', on); return () => window.removeEventListener('tt-keys', on) }, [])
+  // a panel asks for a tool (the region panel, to click out an outline)
+  useEffect(() => { const on = (e: Event) => setTool((e as CustomEvent<Tool>).detail); window.addEventListener('tt-tool', on); return () => window.removeEventListener('tt-tool', on) }, [])
   // keys act on the selection
   const onKey = (e: React.KeyboardEvent) => {
     // a ticked option keeps the focus, but keys still belong to the table; only typing in a field is left alone
@@ -324,7 +333,7 @@ export function TableView() {
     const st = useTable.getState()
     const sel = st.tokens.filter((t) => st.selected.includes(t.id))
     if (e.key === 'Enter' && tool === 'wall') engine.current?.finishWalls()
-    else if (e.key === 'Enter' && (tool === 'reveal' || tool === 'forget')) engine.current?.finishFogPoly()
+    else if (e.key === 'Enter' && (tool === 'reveal' || tool === 'forget' || tool === 'region')) engine.current?.finishFogPoly()
     else if (e.key === 'Enter' && tool === 'draw') engine.current?.finishPolygon()
     else if (e.key === 'Escape') { engine.current?.finishWalls(); useTable.setState({ selected: [] }); setTool('select') }
     else if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z') && !e.shiftKey) {
@@ -564,6 +573,7 @@ export function TableView() {
                   <span className="tt-hint-inline">{(tool === 'reveal' ? 'Players see it as if their tokens had. ' : 'Players forget what they explored there. ') + (fogShape === 'rect' ? 'Drag a rectangle.' : fogShape === 'poly' ? 'Click the corners, then the first one again, double-click or press Enter.' : fogShape === 'brush' ? 'Paint over the map.' : 'Click inside a room: it ends at its walls and doors.')}</span>
                 </>
               )}
+              {gm && tool === 'region' && <span className="tt-hint-inline">Click the corners of the region, then the first one again, double-click or press Enter.</span>}
               {gm && tool === 'conceal' && <span className="tt-hint-inline">Click a shown area to hide it again.</span>}
               {gm && tool === 'align' && <span className="tt-hint-inline">Drag a box from corner to corner over some whole cells of the grid drawn in the map. Zoom in for a close fit.</span>}
               <button className="btn ghost sm square" title="Back to select (Esc)" aria-label="Close the tool" onClick={() => setTool('select')}><X size={14} /></button>
@@ -903,7 +913,7 @@ function ScenePanel({ scene, active, wsId, onPlaceLight, centre }: { scene: Scen
       <Fold id="scene-props" title="Props and layers">
         <TilesSection scene={scene} wsId={wsId} centre={centre} />
       </Fold>
-      <Fold id="scene-triggers" title="Triggers">
+      <Fold id="scene-triggers" title="Regions">
         <TriggersSection scene={scene} />
       </Fold>
       <Fold id="scene-players" title="Players">

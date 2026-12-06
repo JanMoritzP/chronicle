@@ -224,7 +224,7 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 - **Asset packs.** Folders of map pictures on the server (such as Forgotten Adventures) are read in place and used by the map editor and the dungeon generator.
 - **Universal VTT.** Import and export maps with their walls, doors and lights.
 - **Encounters.** The **Encounters** panel builds a fight from the world's creatures and the library, rates its difficulty for the party, generates one of the kind you want, and places it on the scene.
-- **Triggers.** What happens by itself when a token enters a place, a round begins or a token goes down. Stairs take a token to another scene.
+- **Regions.** Places on a scene, clicked out on the map or a circle, where things happen by themselves. They can fire when a player's token comes in or goes out, when a turn starts there, when a round begins or when a token goes down. Then the region says something, shows a handout, starts or stops a track, hurts the token, gives it a condition, or takes it elsewhere on the scene or to another scene (stairs). A region can also be difficult terrain or keep the rain and snow out.
 
 ### Handouts, games and sound
 

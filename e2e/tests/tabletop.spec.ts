@@ -1136,17 +1136,17 @@ test('triggers: something happens by itself when a token goes down', { tag: '@fe
   await expect(app.getByLabel('Hit points', { exact: true })).toHaveValue('5')
 
   await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
-  await app.getByRole('button', { name: 'New trigger' }).click()
-  await app.getByLabel('Trigger name').fill('Squeal')
+  await app.getByRole('button', { name: 'New region' }).click()
+  await app.getByLabel('Region name').fill('Squeal')
   await expect(async () => {
-    await app.getByTitle('When it happens').click()
+    await app.getByTitle('When 1').click()
     await app.getByRole('option', { name: 'A token goes down to 0 hit points' }).click({ timeout: 1500 })
     await expect(app.getByLabel('What is said')).toBeVisible({ timeout: 1500 })
   }).toPass()
   await app.getByLabel('What is said').fill('The boar squeals and falls.')
-  await app.getByRole('button', { name: 'Save trigger' }).click()
-  await expect(app.getByRole('list', { name: 'Trigger list' })).toContainText('Squeal')
-  await expect(app.getByRole('list', { name: 'Trigger list' })).toContainText('A token goes down')
+  await app.getByRole('button', { name: 'Save region' }).click()
+  await expect(app.getByRole('list', { name: 'Region list' })).toContainText('Squeal')
+  await expect(app.getByRole('list', { name: 'Region list' })).toContainText('a token goes down')
 
   await app.locator('.tt-tabs').getByRole('button', { name: 'Token', exact: true }).click()
   await app.getByLabel('Amount of damage or healing').fill('5')
@@ -1862,26 +1862,26 @@ test('a trigger can be stairs that take a token to another scene', { tag: '@feat
   await app.getByRole('button', { name: 'Create' }).click()
   await expect(app.getByRole('alert')).toHaveCount(0)
   await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
-  await app.getByRole('button', { name: 'New trigger' }).click()
-  await app.getByLabel('Trigger name').fill('Ladder')
+  await app.getByRole('button', { name: 'New region' }).click()
+  await app.getByLabel('Region name').fill('Ladder')
   await expect(async () => {
-    await app.getByTitle('When it happens').click()
+    await app.getByTitle('When 1').click()
     await app.getByRole('option', { name: 'A new round of combat begins' }).click({ timeout: 1500 })
-    await expect(app.getByTitle('What it does')).toBeVisible({ timeout: 1500 })
+    await expect(app.getByTitle('Then 1')).toBeVisible({ timeout: 1500 })
   }).toPass()
   await expect(async () => {
-    await app.getByTitle('What it does').click()
+    await app.getByTitle('Then 1').click()
     await app.getByRole('option', { name: /Take the token to another scene/ }).click({ timeout: 1500 })
     await expect(app.getByTitle('Scene to go to')).toBeVisible({ timeout: 1500 })
   }).toPass()
   await expect(async () => {
     await app.getByTitle('Scene to go to').click()
     await app.getByRole('option', { name: 'Loft' }).click({ timeout: 1500 })
-    await expect(app.getByRole('button', { name: 'Save trigger' })).toBeEnabled({ timeout: 1500 })
+    await expect(app.getByRole('button', { name: 'Save region' })).toBeEnabled({ timeout: 1500 })
   }).toPass()
   await app.getByLabel('Arrive in column').fill('4')
-  await app.getByRole('button', { name: 'Save trigger' }).click()
-  await expect(app.getByRole('list', { name: 'Trigger list' })).toContainText('goes to Loft')
+  await app.getByRole('button', { name: 'Save region' }).click()
+  await expect(app.getByRole('list', { name: 'Region list' })).toContainText('goes to Loft')
 })
 
 test('the time of day sets how dark a scene is', { tag: '@feature:table.daylight' }, async ({ app }) => {
@@ -3090,4 +3090,62 @@ test('a spell area is given to a token to move with it, centred on it when it is
   await app.getByRole('button', { name: 'Select' }).click()
   await app.mouse.click(at.x + 220, at.y)
   await expect(panel).toHaveCount(0)
+})
+
+test('a region is clicked out on the map, is difficult terrain, and does several things when a token comes in or goes out', { tag: '@feature:table.regions' }, async ({ app }) => {
+  const errors: string[] = []
+  app.on('pageerror', (e) => errors.push(e.message))
+  await openTable(app)
+  await makeScene(app, 'Marsh')
+  const box = (await app.locator('.tt-canvas canvas').boundingBox())!
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
+  await app.getByRole('button', { name: 'New region' }).click()
+  await app.getByLabel('Region name').fill('Bog')
+  await app.getByRole('button', { name: 'Draw the outline on the map' }).click()
+  for (const [dx, dy] of [[-80, -60], [80, -60], [60, 70], [-70, 60]]) await app.mouse.click(cx + dx, cy + dy)
+  await app.keyboard.press('Enter')
+  const regions = app.getByRole('region', { name: 'Regions' })
+  await expect(regions).toContainText('An outline with 4 corners')
+  await regions.getByLabel(/Difficult terrain/).check()
+  // a token that comes in is hurt; one that goes out is told about it
+  await expect(async () => {
+    await regions.getByTitle('Then 1').click()
+    await app.getByRole('option', { name: 'Hurt the token' }).click({ timeout: 1500 })
+    await expect(regions.getByLabel('Damage')).toBeVisible({ timeout: 1500 })
+  }).toPass()
+  await regions.getByLabel('Damage').fill('1d6 acid')
+  await regions.getByRole('button', { name: 'Something else that happens' }).click()
+  await expect(async () => {
+    await regions.getByTitle('When 2').click()
+    await app.getByRole('option', { name: 'A player token goes out' }).click({ timeout: 1500 })
+    await expect(regions.getByTitle('When 2')).toContainText('goes out', { timeout: 1500 })
+  }).toPass()
+  await regions.getByLabel('What is said').fill('{name} shakes off the mud.')
+  await regions.getByRole('button', { name: 'Save region' }).click()
+  const list = regions.getByRole('list', { name: 'Region list' })
+  await expect(list).toContainText('Bog')
+  await expect(list).toContainText('deals 1d6 acid')
+  await expect(list).toContainText('a player token goes out: says')
+  await expect(list).toContainText('difficult terrain')
+  // and it can be changed again: the outline is kept
+  await regions.getByRole('button', { name: 'Edit Bog' }).click()
+  await expect(regions).toContainText('An outline with 4 corners')
+  await regions.getByLabel(/No weather/).check()
+  await regions.getByRole('button', { name: 'Save region' }).click()
+  await expect(list).toContainText('no weather')
+  // with rain over the scene, none falls inside the bog, and it still falls beside it
+  await expect(async () => {
+    await app.getByTitle('Weather over the scene').click()
+    await app.getByRole('option', { name: 'Rain' }).click({ timeout: 1500 })
+    await expect(app.getByTitle('Weather over the scene')).toContainText('Rain', { timeout: 1500 })
+  }).toPass()
+  const inside = { x: cx - 45, y: cy - 35, width: 90, height: 70 }, beside = { x: cx + 120, y: cy - 120, width: 200, height: 240 }
+  await app.waitForTimeout(500)
+  const [a1, b1] = [await app.screenshot({ clip: inside }), await app.screenshot({ clip: beside })]
+  await app.waitForTimeout(300)
+  const [a2, b2] = [await app.screenshot({ clip: inside }), await app.screenshot({ clip: beside })]
+  expect(a1.equals(a2)).toBe(true)
+  expect(b1.equals(b2)).toBe(false)
+  expect(errors).toEqual([])
 })
