@@ -286,8 +286,11 @@ export class TableEngine {
     this.ready = true
     this.host.appendChild(this.app.canvas)
     this.app.canvas.style.touchAction = 'none'
+    // for a screen reader the map is one picture with words; what is on it is in the panels
+    this.app.canvas.setAttribute('role', 'img')
+    if (this.words) this.app.canvas.setAttribute('aria-label', this.words)
     this.fog = new FogLayer(this.app)
-    this.fog.setDetail(this.perf.light); this.fog.still = this.perf.light
+    this.fog.setDetail(this.perf.light); this.fog.still = this.still
     this.fog.onExplored = (png) => { if (!this.preview) this.hooks.onExplored(png) }
     this.fog.onDrawn = () => this.poke()
     // the outlines of places with no weather ride with the map; as masks they are never drawn themselves
@@ -655,7 +658,7 @@ export class TableEngine {
       pip.label = 'cond'
       v.box.addChild(pip)
     })
-    const label = new Text({ text: t.name, style: { fontSize: 13, fill: 0xffffff, fontFamily: 'sans-serif', stroke: { color: 0x000000, width: 4 } } })
+    const label = new Text({ text: t.name, style: { fontSize: this.perf.large ? 19 : 13, fill: 0xffffff, fontFamily: 'sans-serif', fontWeight: this.perf.large ? '600' : 'normal', stroke: { color: 0x000000, width: this.perf.large ? 5 : 4 } } })
     label.anchor.set(0.5, 0)
     label.y = r + (hasBar ? 11 : 2) + Math.min(3, bars.length) * 9
     label.visible = !!t.name && t.data.nameplate !== false
@@ -793,6 +796,8 @@ export class TableEngine {
 
   /** Slides are for people who did not ask for less motion and whose machine is not on lighter drawing. */
   private get motion() { return !this.perf.light && !lessMotion() }
+  /** Nothing moves by itself: lighter drawing, or a person who asked their system for less motion (weather, drifting fog, flickering lights, effects). */
+  private get still() { return this.perf.light || lessMotion() }
 
   private layout(v: TokenView, fresh = false) {
     const t = v.token
@@ -954,12 +959,12 @@ export class TableEngine {
     this.poke()
     if (kind !== this.weather) { this.drops = []; if (kind === 'snow') this.snowSince = performance.now(); this.nextBolt = 0 }
     this.weather = kind
-    const on = kind !== 'none' && !this.perf.light
+    const on = kind !== 'none' && !this.still
     this.weatherG.visible = on
     this.settled.visible = kind === 'snow'
     if (kind !== 'snow') this.settled.alpha = 0
-    else if (this.perf.light) this.settled.alpha = 0.2
-    for (const b of this.banks) b.visible = kind === 'fog' && !this.perf.light
+    else if (this.still) this.settled.alpha = 0.2
+    for (const b of this.banks) b.visible = kind === 'fog' && !this.still
     if (!on) { this.weatherG.clear(); this.glare.clear(); if (this.fog && this.fog.flash) { this.fog.flash = 0; this.fog.animate(performance.now(), true) } }
   }
 
@@ -2058,22 +2063,30 @@ export class TableEngine {
   private poke = () => { this.activeUntil = performance.now() + 600 }
 
   /** Settings for a slow machine, and the numbers that show how it is doing. */
-  private perf = { light: false }
+  private perf: { light: boolean; large?: boolean } = { light: false }
   /** the looping video behind the map, when the map is one */
   private videoEl: HTMLVideoElement | null = null
   private visionPending = false
   private frames = 0
   private frameFrom = performance.now()
   private fps = 0
-  setPerformance(p: { light: boolean }) {
+  setPerformance(p: { light: boolean; large?: boolean }) {
+    const bigger = !!p.large !== !!this.perf.large
     this.perf = p
     if (!this.fog) return
     this.fog.setDetail(p.light)
-    this.fog.still = p.light
+    this.fog.still = this.still
+    if (bigger) for (const v of this.views.values()) this.build(v)
     if (this.videoEl) { if (p.light) this.videoEl.pause(); else void this.videoEl.play().catch(() => undefined) }
     this.setWeather(this.weather)
-    if (p.light) { this.particles = []; this.fxG.clear() }
+    if (this.still) { this.particles = []; this.fxG.clear() }
     this.poke()
+  }
+  private words = ''
+  /** What a screen reader says the map is. */
+  describe(text: string) {
+    this.words = text
+    if (this.ready) this.app.canvas.setAttribute('aria-label', text)
   }
   /** Frames drawn per second over the last second, and how long the last redraw of the fog took. */
   getStats() { return { fps: this.fps, fogMs: this.fog.lastMs } }
@@ -2092,10 +2105,10 @@ export class TableEngine {
     // what moves on its own (weather, a map video, flickering light, effects) is painted at most 30 times a second,
     // so a table nobody is touching does not keep a slow machine at full load; dragging and pings still paint every frame
     let ambient = false
-    if (this.weather !== 'none' && !this.perf.light) { this.fall(now, dt); ambient = true }
+    if (this.weather !== 'none' && !this.still) { this.fall(now, dt); ambient = true }
     if (this.videoEl && !this.perf.light) ambient = true
     if (this.fog.animated) { this.fog.animate(now); ambient = true }
-    if (!this.perf.light && this.effects(now, dt)) ambient = true
+    if (!this.still && this.effects(now, dt)) ambient = true
     this.frameVignette()
     if (now > this.activeUntil && !(ambient && now - this.lastRender >= AMBIENT_FRAME_MS)) return
     this.lastRender = now

@@ -336,7 +336,20 @@ export function TableView() {
   const [perf, setPerf] = useState(loadPerf)
   const [stats, setStats] = useState('')
   useEffect(() => { const on = () => setPerf(loadPerf()); window.addEventListener('tt-perf', on); return () => window.removeEventListener('tt-perf', on) }, [])
-  useEffect(() => { engine.current?.setPerformance(perf) }, [perf])
+  useEffect(() => { engine.current?.setPerformance(perf); document.documentElement.classList.toggle('tt-large', perf.large) }, [perf])
+  useEffect(() => () => document.documentElement.classList.remove('tt-large'), [])
+  // a person who asks their system for less motion while the table is open gets a still map at once
+  useEffect(() => {
+    const q = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    if (!q) return
+    const on = () => engine.current?.setPerformance(loadPerf())
+    q.addEventListener('change', on)
+    return () => q.removeEventListener('change', on)
+  }, [])
+  const inView = useTable((s) => s.tokens.filter((t) => t.sceneId === s.sceneId && !isLightSource(t)).length)
+  useEffect(() => {
+    engine.current?.describe(scene ? `Map of ${scene.name}, ${inView === 1 ? 'one token' : `${inView} tokens`} on it. The tokens are listed under Token, where the selected one moves with the arrow keys.` : 'No scene is open.')
+  }, [scene?.name, inView, scene])
   useEffect(() => {
     if (!perf.show) { setStats(''); return }
     const t = window.setInterval(() => { const s = engine.current?.getStats(); if (s) setStats(statsText(s)) }, 1000)
@@ -535,6 +548,7 @@ export function TableView() {
       {gm && strip && <SceneStrip />}
       <PreloadNext />
       {error && <div className="tt-error" role="alert" onClick={() => useTable.setState({ error: '' })}>{error}</div>}
+      <Announcer />
       <div className="tt-main">
         <div className="tt-canvas" ref={host} onDragOver={(e) => { if (canDrop(e)) { e.preventDefault(); e.dataTransfer.dropEffect = dropTypes(e).includes('page') ? 'move' : 'copy' } }} onDrop={(e) => void dropOnMap(e)} onPointerMove={(e) => { pointer.current = { x: e.clientX, y: e.clientY } }}>
           {!scene && <div className="tt-empty">{gm ? <><b>No scene yet</b><span className="muted">A scene is a battle map: a picture, a grid, walls and light.</span><button className="btn primary" onClick={addScene}><Plus size={14} /> Make the first scene</button></> : <span className="muted">The GM has not opened a scene yet.</span>}</div>}
@@ -1173,6 +1187,7 @@ function TablePanel() {
           {(settings.banned ?? []).map((id) => <li key={id}><span className="grow">{members.find((m) => m.id === id)?.username ?? 'Someone'} <small className="muted">banned</small></span><button className="btn sm" aria-label={`Let ${members.find((m) => m.id === id)?.username ?? 'them'} back in`} onClick={() => sendTable({ t: 'user.ban', user: id, banned: false })}>Let back in</button></li>)}
         </ul>
       )}
+      <PerfBox k="large" label="Larger text: name plates on the map, chat and panels" />
       <label className="tt-check"><input type="checkbox" checked={lefty} onChange={(e) => { setLefty(e.target.checked); try { localStorage.setItem('tt-left', e.target.checked ? '1' : '') } catch { /* private window */ } }} />Panel on the left (for left-handed use)</label>
       <div className="tt-form" role="group" aria-label="Slower machine">
         <b>If the table is slow</b>
@@ -1241,6 +1256,25 @@ function KeyField({ action, label }: { action: KeyAction; label: string }) {
 }
 
 /** One option for a slow machine, kept in this browser. */
+/** Says out loud, for a screen reader, what changes on the map without a click: whose turn it is, a new round, and where a token went with the arrow keys. */
+function Announcer() {
+  const [said, setSaid] = useState('')
+  useEffect(() => useTable.subscribe((s, prev) => {
+    const c = s.combat, p = prev.combat
+    if (c.active && (c.turn !== p.turn || c.round !== p.round)) {
+      const who = c.list.find((x) => x.id === c.turn)
+      const mine = !!who?.tokenId && !!s.you && !!s.tokens.find((t) => t.id === who.tokenId)?.owners.includes(s.you.id)
+      setSaid(`${c.round !== p.round ? `Round ${c.round}. ` : ''}${who ? (mine ? `Your turn, ${who.name}.` : `${who.name}'s turn.`) : ''}`)
+    } else if (!c.active && p.active) setSaid('The fight is over.')
+    const sc = s.scenes.find((x) => x.id === s.sceneId)
+    if (sc && s.selected.length === 1 && s.selected[0] === prev.selected[0]) {
+      const t = s.tokens.find((x) => x.id === s.selected[0]), was = prev.tokens.find((x) => x.id === s.selected[0])
+      if (t && was && (t.x !== was.x || t.y !== was.y)) setSaid(`${t.name || 'The token'} is at column ${Math.floor(t.x / sc.gridSize) + 1}, row ${Math.floor(t.y / sc.gridSize) + 1}.`)
+    }
+  }), [])
+  return <div className="sr-only" role="status" aria-live="polite">{said}</div>
+}
+
 function PerfBox({ k, label }: { k: keyof Perf; label: string }) {
   const [perf, setPerf] = useState(loadPerf)
   useEffect(() => { const on = () => setPerf(loadPerf()); window.addEventListener('tt-perf', on); return () => window.removeEventListener('tt-perf', on) }, [])

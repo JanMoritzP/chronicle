@@ -2464,3 +2464,9 @@ table.perms.sees .perms-lock { margin-left: 6px; vertical-align: -1px; color: va
 
 /* one thing that happens in a region, in the region editor */
 .tt-region-step { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid var(--border); }
+
+/* Larger text at the table (a choice of each person, in the Table panel): chat, panels and the order of play */
+.tt-large .tt-messages, .tt-large .tt-msg.ooc { font-size: 16px; }
+.tt-large .tt-form, .tt-large .tt-order, .tt-large .tt-tokens { font-size: 15px; }
+.tt-large .tt-panel { width: 360px; }
+.tt-large .tt-panel-title { font-size: 18px; }

@@ -1017,6 +1017,9 @@ areas:
       - id: table.offline
         name: "Chat and token moves made while the connection is down wait and are sent when the table is back"
         files: [web/src/tabletop/outbox.ts, web/src/tabletop/state.ts]
+      - id: table.access
+        name: "The table for everyone: the map named for a screen reader, turns and moves said aloud, a still map for less motion, larger text"
+        files: [web/src/components/Tabletop.tsx, web/src/tabletop/engine.ts, web/src/lib/tableperf.ts]
       - id: table.summons
         name: "Players call summons and familiars beside their own tokens, which act right after them in a fight, and dismiss them"
         files: [web/src/components/TableSummon.tsx, server/src/table.ts, server/src/combat.ts]

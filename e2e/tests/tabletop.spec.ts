@@ -3615,3 +3615,53 @@ test('chat written while the connection is down waits and is sent when the table
   await expect(app.getByRole('list', { name: 'Chat' })).toContainText('Sent from the ferry', { timeout: 20_000 })
   await expect(app.locator('.tt-conn')).not.toContainText('waits')
 })
+
+test('the table for everyone: the map is named for a screen reader, a moved token and the turns are said, the map holds still for less motion, and the text can be larger', { tag: '@feature:table.access' }, async ({ app }) => {
+  await app.emulateMedia({ reducedMotion: 'reduce' })
+  await openTable(app)
+  await makeScene(app, 'Belfry')
+  const canvas = app.locator('.tt-canvas canvas')
+  await expect(canvas).toHaveAttribute('role', 'img')
+  await expect(canvas).toHaveAttribute('aria-label', /Map of Belfry/)
+  await makeToken(app, 'Bellringer')
+  await expect(canvas).toHaveAttribute('aria-label', /one token/)
+  // the selected token moved with the arrow keys is said where it is (the keys belong to the table while the focus is in it)
+  await app.getByRole('button', { name: 'Open Bellringer in its own window' }).focus()
+  await app.keyboard.press('ArrowRight')
+  await expect(app.getByRole('status').filter({ hasText: 'Bellringer is at column' })).toHaveCount(1)
+  // and whose turn it is
+  await app.locator('.tt-tabs').getByRole('button', { name: /Combat/ }).click()
+  await app.getByRole('button', { name: /Add all/ }).click()
+  await app.getByLabel('Initiative of Bellringer').fill('12')
+  await app.getByLabel('Initiative of Bellringer').press('Enter')
+  await app.getByRole('button', { name: 'Start combat' }).click()
+  await expect(app.getByRole('status').filter({ hasText: "Round 1. Bellringer's turn." })).toHaveCount(1)
+
+  // rain does not fall for someone who asked for less motion, and falls once they no longer do
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
+  await expect(async () => {
+    await app.getByTitle('Weather over the scene').click()
+    await app.getByRole('option', { name: 'Rain' }).click({ timeout: 1500 })
+    await expect(app.getByTitle('Weather over the scene')).toContainText('Rain', { timeout: 1500 })
+  }).toPass()
+  await app.waitForTimeout(500)
+  const a = await canvas.screenshot()
+  await app.waitForTimeout(400)
+  expect((await canvas.screenshot()).equals(a)).toBe(true)
+  await app.emulateMedia({ reducedMotion: 'no-preference' })
+  await expect(async () => {
+    const b = await canvas.screenshot()
+    await app.waitForTimeout(250)
+    expect((await canvas.screenshot()).equals(b)).toBe(false)
+  }).toPass()
+
+  // larger text, kept in this browser
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Table', exact: true }).click()
+  const narrow = (await app.locator('.tt-panel').boundingBox())!.width
+  await app.getByLabel(/^Larger text/).check()
+  await expect(app.locator('html')).toHaveClass(/tt-large/)
+  expect((await app.locator('.tt-panel').boundingBox())!.width).toBeGreaterThan(narrow)
+  await app.reload()
+  await openTable(app)
+  await expect(app.locator('html')).toHaveClass(/tt-large/)
+})

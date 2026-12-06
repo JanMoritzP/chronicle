@@ -210,6 +210,7 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 - **Hotbar.** Ten slots along the bottom of the map. Put a macro in one with **+**, or drag it there from the chat, and press **1** to **0** to run it.
 - **Going back in the chat.** **Load older messages** at the top brings back earlier ones, the search finds words anywhere in the chat, and the tabs show only rolls, talk in character or talk out of character. Write \`{{Page title}}\` to link a page.
 - **Into the notes.** Add a chat line to the session page.
+- **For everyone.** **Larger text** in the Table panel makes the name plates on the map, the chat and the panels bigger, on this device. When your system asks for less motion, the map holds still: no falling weather, drifting fog, flickering lights or effects. A screen reader is told what the map shows, whose turn it is, and where a token went when moved with the arrow keys; the tokens are listed under **Token**.
 - **A bad connection.** When the table loses its connection it says so at the top and tries again by itself. What you write in chat and where you move your tokens meanwhile waits and is sent when the table is back (for up to two minutes).
 - **Voice and video.** Talk and see each other at the table.
 
