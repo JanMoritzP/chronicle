@@ -1,4 +1,4 @@
-import { delay, marker, advance, rechargesOf, reorder, surprisedPassed, emptyCombat, end, groupKey, ordered, spoilsOf, start, visible, withList, type Combat, type Combatant } from '../server/src/combat'
+import { delay, marker, advance, placeAfter, rechargesOf, reorder, surprisedPassed, emptyCombat, end, groupKey, ordered, spoilsOf, start, visible, withList, type Combat, type Combatant } from '../server/src/combat'
 
 let failed = 0
 const check = (name: string, ok: boolean, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${extra}`); if (!ok) failed++ }
@@ -75,6 +75,15 @@ const waited = delay({ active: true, round: 1, turn: 'quick', list: [c('quick', 
 check('a quick one who waits goes after the next, not back in front', ordered(waited.list).map((x) => x.id).join() === 'slow,quick,last' && waited.turn === 'slow')
 check('tokens of one page roll together', groupKey('Goblin 1', 'p1') === groupKey('Boss', 'p1'))
 check('without a page, the name without its number groups them', groupKey('Goblin 1', null) === groupKey('goblin 12', null) && groupKey('Goblin 1', null) !== groupKey('Orc 1', null))
+
+// a summon right after its caller
+{
+  const fight = withList(emptyCombat(), [c('ogre', 18), c('wiz', 15), c('rogue', 15), c('rat', 3)])
+  const next = placeAfter(fight, c('wolf', null), 'wiz')
+  check('a summon goes right after its caller, before others on the same number', names(next) === 'ogre,wiz,wolf,rogue,rat' && next.list[2].init === 15)
+  check('and after the last one too', names(placeAfter(fight, c('owl', null), 'rat')) === 'ogre,wiz,rogue,rat,owl')
+  check('a caller not in the fight puts it at the end', names(placeAfter(fight, c('imp', null), 'nobody')).endsWith('imp'))
+}
 
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

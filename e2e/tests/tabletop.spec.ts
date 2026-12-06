@@ -1,5 +1,6 @@
 import { openPage, openTable } from '../lib/ui'
 import { makePng } from '../lib/png'
+import { ACCOUNTS } from '../lib/env'
 import { expect, grantAccess, test, unique } from '../fixtures'
 
 
@@ -3520,4 +3521,30 @@ test('an attack shows how far the target is and its cover from the walls, rolls 
   const chat = app.getByRole('list', { name: 'Chat' })
   await expect(chat).toContainText('Shortbow, attack on Straw man')
   await expect(chat).toContainText('with three-quarters cover')
+})
+
+test('a player calls a familiar beside their own token and dismisses it again', { tag: '@feature:table.summons' }, async ({ app, as, world }) => {
+  await grantAccess(world.id, 'editor')
+  await app.reload()
+  await openTable(app)
+  await makeScene(app, 'Tower')
+  await makeToken(app, 'Wizard')
+  if (!(await app.locator('.tt-owners').isVisible())) await app.getByText('Character and control').click()
+  await app.locator('.tt-owners').getByLabel(ACCOUNTS.editor.username).click()
+  await expect(app.locator('.tt-owners').getByLabel(ACCOUNTS.editor.username)).toBeChecked()
+
+  const { page: player } = await as('editor', world.id)
+  await player.goto('/')
+  await openTable(player)
+  await player.locator('.tt-tabs').getByRole('button', { name: 'Token', exact: true }).click()
+  await player.getByRole('list', { name: 'Tokens on this scene' }).getByRole('button', { name: 'Wizard' }).click()
+  await player.getByLabel('Name of the summon').fill('Owl familiar')
+  await player.getByRole('button', { name: 'Call it' }).click()
+  const called = player.getByRole('list', { name: 'Called by this token' })
+  await expect(called).toContainText('Owl familiar')
+  await player.locator('.tt-tabs').getByRole('button', { name: /Chat/ }).click()
+  await expect(player.getByRole('list', { name: 'Chat' })).toContainText('calls Owl familiar')
+  await player.locator('.tt-tabs').getByRole('button', { name: 'Token', exact: true }).click()
+  await player.getByRole('button', { name: 'Dismiss Owl familiar' }).click()
+  await expect(called).toHaveCount(0)
 })

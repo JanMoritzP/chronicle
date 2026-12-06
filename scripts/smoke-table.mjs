@@ -1994,6 +1994,50 @@ check('deleting the active scene moves the table to another', gone?.active === c
   gm.send({ t: 'wall.delete', ids: gm.msgs.filter((m) => m.t === 'walls').at(-1).walls.filter((w) => w.x1 >= 2000 && w.y1 >= 2000).map((w) => w.id) })
 }
 
+// summons and familiars: a player calls one beside their own token
+{
+  const sceneNow = [...gm.msgs].reverse().find((m) => (m.t === 'view' || m.t === 'snapshot') && m.sceneId)?.sceneId
+  gm.send({ t: 'settings.set', patch: { playersCreateTokens: false } })
+  gm.send({ t: 'token.add', sceneId: sceneNow, token: { name: 'Wizard S', x: 3500, y: 3500, owners: [alice.id], color: '#336699' } })
+  const wiz = (await gm.until((m) => m.t === 'token' && m.token.name === 'Wizard S')).token
+  await sleep(150)
+  let k = gm.mark()
+  pa.send({ t: 'token.summon', from: wiz.id, name: 'Owl familiar' })
+  const owl = (await gm.until((m, i) => i >= k && m.t === 'token' && m.token.name === 'Owl familiar'))?.token
+  check('a player calls a familiar without the right to add tokens', !!owl && owl.owners.includes(alice.id) && owl.data.summonedBy === wiz.id && owl.x > wiz.x && owl.color === '#336699')
+  check('the table hears of it', !!(await gm.until((m, i) => i >= k && m.t === 'chat.msg' && m.msg.parts[0]?.text === 'calls Owl familiar')))
+  pb.send({ t: 'token.summon', from: wiz.id, name: 'Stolen owl', op: 'psteal' })
+  check('but only from their own token', !!(await pb.until((m) => m.t === 'nack' && m.op === 'psteal')))
+  // in a fight it acts right after its caller
+  gm.send({ t: 'combat.control', action: 'clear' })
+  gm.send({ t: 'token.add', sceneId: sceneNow, token: { name: 'Ogre S', x: 3700, y: 3500 } })
+  const ogre = (await gm.until((m) => m.t === 'token' && m.token.name === 'Ogre S')).token
+  k = gm.mark()
+  gm.send({ t: 'combat.add', tokenIds: [wiz.id, ogre.id] })
+  const list = (await gm.until((m, i) => i >= k && m.t === 'combat' && m.combat.list.length === 2)).combat.list
+  gm.send({ t: 'combat.init', id: list.find((x) => x.tokenId === wiz.id).id, value: 15 })
+  gm.send({ t: 'combat.init', id: list.find((x) => x.tokenId === ogre.id).id, value: 12 })
+  await sleep(150)
+  k = gm.mark()
+  pa.send({ t: 'token.summon', from: wiz.id, name: 'Spirit wolf' })
+  const fight = (await gm.until((m, i) => i >= k && m.t === 'combat' && m.combat.list.length === 3))?.combat.list
+  const names = fight?.map((x) => x.name)
+  check('a summon joins the fight right after its caller, on their initiative', names?.join(',') === 'Wizard S,Spirit wolf,Ogre S' && fight[1].init === 15, names?.join(','))
+  const wolf = gm.msgs.filter((m) => m.t === 'token' && m.token?.name === 'Spirit wolf').at(-1).token
+  k = gm.mark()
+  pa.send({ t: 'token.dismiss', id: wolf.id })
+  check('the player dismisses it, and it leaves the fight', !!(await gm.until((m, i) => i >= k && m.t === 'combat' && m.combat.list.length === 2)))
+  pa.send({ t: 'token.dismiss', id: wiz.id, op: 'pdis' })
+  check('a token that is not a summon is not dismissed', !!(await pa.until((m) => m.t === 'nack' && m.op === 'pdis')))
+  gm.send({ t: 'settings.set', patch: { playersSummon: false } })
+  await pa.until((m) => m.t === 'settings' && m.settings.playersSummon === false)
+  pa.send({ t: 'token.summon', from: wiz.id, name: 'Imp', op: 'poff' })
+  check('the GM can switch summons off', !!(await pa.until((m) => m.t === 'nack' && m.op === 'poff')))
+  gm.send({ t: 'settings.set', patch: { playersSummon: true } })
+  gm.send({ t: 'combat.control', action: 'clear' })
+  gm.send({ t: 'token.delete', ids: [wiz.id, ogre.id, owl.id] })
+}
+
 for (const c of [gm, gm2, pa, pb, sp]) c.sock.close()
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await call('DELETE', `/api/workspaces/${ws2}`, null, gmCookie)

@@ -19,6 +19,8 @@ export const settingsSchema = z.object({
   playersDraw: z.boolean().default(true),
   playersPing: z.boolean().default(true),
   playersRuler: z.boolean().default(true),
+  /** Players bring in summons and familiars beside their own tokens, even when they may not add tokens of any kind. */
+  playersSummon: z.boolean().default(true),
   /** Walls, closed doors and windows stop the players' tokens. The GM can still pass by holding Ctrl. */
   wallsBlockMovement: z.boolean().default(true),
   /** Players see each other's cursors. */
@@ -48,7 +50,7 @@ export const settingsSchema = z.object({
 export const settingsPatch = z.object({
   gms: z.array(z.string().max(64)).max(20),
   assistants: z.array(z.string().max(64)).max(20),
-  playersMoveOwn: z.boolean(), playersCreateTokens: z.boolean(), playersEditOwnStats: z.boolean(), playersOpenDoors: z.boolean(), playersDraw: z.boolean(), playersPing: z.boolean(), playersRuler: z.boolean(), wallsBlockMovement: z.boolean(), showCursors: z.boolean(), sharedVision: z.boolean(), healthWords: z.boolean(), downFade: z.boolean(), downUnder: z.boolean(), downOut: z.boolean(), banned: z.array(z.string().max(64)).max(50), muted: z.array(z.string().max(64)).max(50),
+  playersMoveOwn: z.boolean(), playersCreateTokens: z.boolean(), playersEditOwnStats: z.boolean(), playersOpenDoors: z.boolean(), playersDraw: z.boolean(), playersPing: z.boolean(), playersRuler: z.boolean(), playersSummon: z.boolean(), wallsBlockMovement: z.boolean(), showCursors: z.boolean(), sharedVision: z.boolean(), healthWords: z.boolean(), downFade: z.boolean(), downUnder: z.boolean(), downOut: z.boolean(), banned: z.array(z.string().max(64)).max(50), muted: z.array(z.string().max(64)).max(50),
   automation: z.object({ damage: z.boolean(), concentration: z.boolean(), deathSaves: z.boolean(), attacks: z.boolean() }),
   hour: z.number().int().min(0).max(23),
   daylight: z.array(z.string().max(64)).max(200),
@@ -289,6 +291,9 @@ export const clientMessage = z.discriminatedUnion('t', [
     cover: z.record(id, z.enum(['half', 'three', 'full'])).refine((r) => Object.keys(r).length <= 20).optional(),
   }),
   z.object({ t: z.literal('token.delete'), ids: z.array(id).min(1).max(100) }),
+  /** a summon or familiar beside one of the person's own tokens, plain or from a creature page they can read */
+  z.object({ t: z.literal('token.summon'), from: id, name: z.string().trim().min(1).max(60), pageId: id.optional() }),
+  z.object({ t: z.literal('token.dismiss'), id }),
   z.object({ t: z.literal('settings.set'), patch: settingsPatch }),
   z.object({ t: z.literal('chat'), text: z.string().min(1).max(600), as: z.string().max(60).optional() }),
   /** takes a message back: the GM any, others their own */

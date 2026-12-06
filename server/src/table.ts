@@ -23,7 +23,7 @@ import { revalidateCollab } from './collab.js'
 
 /** Only a read-only member needs asking: everyone else is a player anyway. */
 const plays = (ws: string, userId: string, wr: WorldRole) => wr === 'viewer' && playsInWorld(W(ws), userId)
-import { advance, rechargesOf, surprisedPassed, reorder as reorderCombat, delay as delayTurn, marker as lairMarker, emptyCombat, end as endCombat, groupKey, spoilsOf, start as startCombat, visible as visibleCombat, withList, type Combat, type Spoils } from './combat.js'
+import { advance, placeAfter, rechargesOf, surprisedPassed, reorder as reorderCombat, delay as delayTurn, marker as lairMarker, emptyCombat, end as endCombat, groupKey, spoilsOf, start as startCombat, visible as visibleCombat, withList, type Combat, type Spoils } from './combat.js'
 import { cryptoRng, parseRoll } from './dice.js'
 import { DAMAGE_TYPES_PF2E, firstAttack, leftReach, adjustDamage, concentrationDc, deathSave, exhaustionAfterRest, exhaustionOf, exhaustionRoll, longRest, walkSpeedOf, modOf, saveBonusOf, shortRest, type Effect } from './rules5e.js'
 import { parseSheet, type Sheet } from './sheet.js'
@@ -31,6 +31,7 @@ import { cardsText, discardFromHand, drawCards, entriesText, freshDeck, handOf, 
 import { activePack } from './routes/packs.js'
 import { packDamageTypes } from './pack.js'
 import { addEffect, effectsOf, MAX_EFFECTS, modsOf, tick, withEffects } from './effects.js'
+import { levelOnPage } from './pageAccess.js'
 import { encounterRow } from './routes/encounters.js'
 import {
   canCreateToken, canEditStats, canMoveToken, canPing, canRuler, canSeeToken, clientMessage, FULL_GM_ONLY, isFullGm, makeLimiter, parseSettings, redact, roleAt, settingsSchema,
@@ -2367,6 +2368,54 @@ async function handle(c: Conn, m: ClientMessage) {
       if (m.action === 'prev') return saveCombat(ws, advance(combat, -1))
       if (m.action === 'end') { combatSummary(ws, c.user.id, combat); return saveCombat(ws, endCombat(combat)) }
       return saveCombat(ws, emptyCombat())
+    }
+    case 'token.summon': {
+      // a familiar, a summoned beast or a spiritual weapon: next to the token that calls it, played by the same people
+      if (c.role === 'spectator') return nack(c, m, 'not allowed')
+      if (!gm && settings.playersSummon === false) return nack(c, m, 'The GM has not allowed summons at this table.')
+      const from = tokenRow(m.from, ws)
+      if (!from) return nack(c, m, 'no such token')
+      if (!gm && !from.owners.includes(c.user.id)) return nack(c, m, 'Summon from one of your own tokens.')
+      const sc = sceneRow(from.sceneId, ws)
+      if (!sc) return nack(c, m, 'no such scene')
+      const many = (db.prepare("SELECT COUNT(*) AS n FROM tokens WHERE workspace_id = ? AND json_extract(data, '$.summonedBy') = ?").get(W(ws), from.id) as { n: number }).n
+      if (many >= 8) return nack(c, m, 'A token can have eight summons on the map at once. Dismiss one first.')
+      const owners = from.owners.length ? from.owners : [c.user.id]
+      const x = from.x + ((from.size + 1) / 2) * sc.grid_size, y = from.y
+      let made: string
+      if (m.pageId) {
+        if (!gm && levelOnPage(c.user, m.pageId, c.wr) === 'none') return nack(c, m, 'no such page')
+        const page = creaturePage(m.pageId, W(ws))
+        if (!page) return nack(c, m, 'Choose a creature page.')
+        made = creatureToken(ws, from.sceneId, page, m.name, x, y, page.size, false, from.color, { summonedBy: from.id, hpPrivate: false }, owners)
+      } else {
+        made = uid()
+        const t = now()
+        const z = ((db.prepare('SELECT MAX(z) AS z FROM tokens WHERE scene_id = ?').get(from.sceneId) as { z: number | null }).z ?? 0) + 1
+        db.prepare(
+          `INSERT INTO tokens(id,scene_id,workspace_id,name,x,y,size,rotation,image,color,page_id,hidden,locked,owners,z,data,created_at,updated_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        ).run(made, from.sceneId, W(ws), m.name, x, y, 1, 0, '', from.color, null, 0, 0, JSON.stringify(owners), z, JSON.stringify({ summonedBy: from.id }), t, t)
+        emitToken(ws, null, tokenRow(made, ws)!)
+      }
+      if (gm) remember(c, 'tokens', [made], [])
+      postChat(ws, c.user.id, from.name || 'Someone', 'emote', [], [{ t: 'text', text: `calls ${m.name}` }])
+      // in a fight it acts right after the one who called it
+      const combat = combatOf(ws)
+      const caller = combat.list.find((x) => x.tokenId === from.id)
+      const summon = tokenRow(made, ws)
+      if (caller && summon) saveCombat(ws, placeAfter(combat, { id: uid(), tokenId: made, name: m.name, init: caller.init, hidden: false, done: false, ...combatSheetFacts(ws, summon.pageId) }, caller.id))
+      return ownersChanged(ws, [], owners)
+    }
+    case 'token.dismiss': {
+      const tok = tokenRow(m.id, ws)
+      if (!tok || typeof tok.data.summonedBy !== 'string') return nack(c, m, 'Only a summon can be dismissed.')
+      if (!gm && !(c.role === 'player' && tok.owners.includes(c.user.id))) return nack(c, m, 'not allowed')
+      db.prepare('DELETE FROM tokens WHERE id = ?').run(tok.id)
+      emitToken(ws, tok, null)
+      const combat = combatOf(ws)
+      if (combat.list.some((x) => x.tokenId === tok.id)) saveCombat(ws, withList(combat, combat.list.filter((x) => x.tokenId !== tok.id)))
+      return
     }
     case 'token.delete': {
       if (!gm) return nack(c, m, 'only the GM can do that')

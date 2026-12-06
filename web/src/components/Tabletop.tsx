@@ -19,6 +19,7 @@ import { HandoutViewer, HandoutsPanel } from './TableHandouts'
 import { AudioPlayer } from './TableAudio'
 import { TriggersSection } from './TableTriggers'
 import { PreloadNext, SceneStrip } from './TableScenes'
+import { SummonFields } from './TableSummon'
 import { LibraryCreatures } from './TableLibrary'
 import { PopOut } from './PopOut'
 import { importToWorld } from './Library'
@@ -797,6 +798,8 @@ function TokenPanel({ token, count }: { token: Token | null; count: number }) {
   const patch = (p: Record<string, unknown>) => sendTable({ t: 'token.update', id: token.id, patch: p })
   const owned = new Set(token.owners)
   const canTurn = gm || (!!useTable.getState().you && token.owners.includes(useTable.getState().you!.id))
+  const mine = !!useTable.getState().you && token.owners.includes(useTable.getState().you!.id)
+  const summoning = useTable.getState().settings.playersSummon !== false
   return (
     <div className="tt-form">
       {gm
@@ -808,14 +811,17 @@ function TokenPanel({ token, count }: { token: Token | null; count: number }) {
         {canTurn && <button className="btn sm square" title="Turn 45 degrees (R)" aria-label="Turn" onClick={() => patch({ rotation: (token.rotation + 45) % 360 })}><RotateCw size={13} /></button>}
         {gm && <button className="btn sm square" title="In front of the other tokens" aria-label="Bring to front" onClick={() => patch({ z: Math.min(1000, Math.max(...tokens.map((t) => t.z)) + 1) })}><ArrowUpToLine size={13} /></button>}
         {gm && <button className="btn sm square" title="Behind the other tokens" aria-label="Send to back" onClick={() => patch({ z: Math.max(-1000, Math.min(...tokens.map((t) => t.z)) - 1) })}><ArrowDownToLine size={13} /></button>}
+        {typeof token.data.summonedBy === 'string' && (gm || mine) && <button className="btn sm" title="The summon leaves the map" onClick={() => sendTable({ t: 'token.dismiss', id: token.id })}>Dismiss</button>}
         {gm && <button className="btn sm square danger" title="Delete token" aria-label="Delete token" onClick={async () => { if (await confirmDialog(`“${token.name || 'This token'}” is removed from the scene for everyone.`, { title: 'Delete token', okLabel: 'Delete', danger: true })) sendTable({ t: 'token.delete', ids: [token.id] }) }}><Trash2 size={13} /></button>}
       </div>
       <TokenStats token={token} />
       {!gm && <TokenBars token={token} can={false} />}
       {!gm && <TokenActions token={token} gm={false} />}
       <TokenSheet token={token} />
+      {!gm && mine && summoning && typeof token.data.summonedBy !== 'string' && <><b>Summons and familiars</b><SummonFields token={token} /></>}
       {gm && (
         <>
+          {typeof token.data.summonedBy !== 'string' && <Fold id="token-summons" title="Summons and familiars"><SummonFields token={token} /></Fold>}
           <Fold id="token-control" title="Character and control">
             <LinkPage token={token} />
             {token.pageId && <DefaultTokenButtons token={token} />}
@@ -1127,6 +1133,7 @@ function TablePanel() {
   const flags = useMemo(() => [
     ['playersMoveOwn', 'Players move their own tokens'],
     ['playersCreateTokens', 'Players add tokens'],
+    ['playersSummon', 'Players call summons and familiars beside their own tokens'],
     ['playersEditOwnStats', 'Players change their own hit points and conditions'],
     ['playersOpenDoors', 'Players open and close doors'],
     ['playersDraw', 'Players draw on the map'],

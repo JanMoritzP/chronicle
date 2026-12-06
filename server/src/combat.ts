@@ -112,6 +112,18 @@ export function reorder(c: Combat, id: string, before: string | null): Combat {
   return withList(c, rest.map((x) => (tie.has(x.id) ? { ...x, tie: tie.get(x.id) } : x)))
 }
 
+/** Puts a newcomer straight after someone, on their initiative: a summon or familiar acts right after the one who called it. */
+export function placeAfter(c: Combat, item: Combatant, afterId: string): Combat {
+  const order = ordered(c.list)
+  const at = order.findIndex((x) => x.id === afterId)
+  if (at < 0) return withList(c, [...c.list, item])
+  const init = order[at].init
+  order.splice(at + 1, 0, { ...item, init })
+  const same = init === null ? [] : order.filter((x) => x.init === init)
+  const tie = new Map(same.map((x, i) => [x.id, same.length - i]))
+  return withList(c, order.map((x) => (tie.has(x.id) ? { ...x, tie: tie.get(x.id) } : x)))
+}
+
 /** The abilities of a stat block that recharge on a die, as their names say: "Fire Breath (Recharge 5-6)", "(Recharge 6)". */
 export function rechargesOf(features: { name?: string }[]): { name: string; min: number; spent: boolean }[] {
   const out: { name: string; min: number; spent: boolean }[] = []

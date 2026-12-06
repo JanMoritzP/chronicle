@@ -1011,6 +1011,9 @@ areas:
       - id: table.cover-range
         name: "An attack shows the distance and the cover from the walls; long range rolls with disadvantage, out of range asks first"
         files: [web/src/tabletop/cover.ts, web/src/components/TableSheet.tsx, server/src/table.ts]
+      - id: table.summons
+        name: "Players call summons and familiars beside their own tokens, which act right after them in a fight, and dismiss them"
+        files: [web/src/components/TableSummon.tsx, server/src/table.ts, server/src/combat.ts]
       - id: table.walls-draw
         name: "Drawing walls, doors and windows on the canvas, and the fog a player sees"
         status: planned
