@@ -19,13 +19,15 @@ const GM_DARKNESS = 0.6
 /** How dark the scene is: nothing while its lighting is off. */
 export const darknessOf = (s: Pick<Scene, 'darkness' | 'lighting'>) => (s.lighting === false ? 0 : s.darkness)
 
-export interface Wall { id: string; x1: number; y1: number; x2: number; y2: number; kind: 'wall' | 'door' | 'secret' | 'window' | 'oneway' | 'terrain'; open: boolean; locked?: boolean }
+export interface Wall { id: string; x1: number; y1: number; x2: number; y2: number; kind: 'wall' | 'door' | 'secret' | 'window' | 'oneway' | 'terrain'; open: boolean; locked?: boolean; /** how high, in the scene's unit; none: up to the ceiling */ top?: number }
+/** Is a token at this height above the wall (and so sees and flies over it)? */
+export const overWall = (w: Pick<Wall, 'top'>, height: number) => !!w.top && height >= w.top
 /** An area the GM showed the players (or put the fog back over): a box, with its shape when it is not that box. */
 export type Rect = Reveal
 export interface Light { id: string; x: number; y: number; bright?: number; dim?: number; color?: string; animation?: 'flicker' | 'pulse'; /** degrees across, 360 or none is a full circle */ angle?: number; /** where a cone points, degrees clockwise from the top */ dir?: number; /** not a light but a cloud of fog or magical darkness, radius in the scene's unit */ obscure?: ObscureArea }
 export interface ObscureArea { kind: 'darkness' | 'fog'; radius: number; off?: boolean }
 /** `dark` is the farthest the token sees in the dark by any sense; blindsight and truesight also see into fog and magical darkness. */
-export interface Viewer { id: string; x: number; y: number; sight: number | null; dark: number; blind?: number; truesight?: number }
+export interface Viewer { id: string; x: number; y: number; sight: number | null; dark: number; blind?: number; truesight?: number; /** how high the token is, in the scene's unit */ z?: number }
 
 /** The fog and darkness areas among the lights, in pixels (the server has the same rule in server/src/sight.ts). */
 export function obscuresOf(lights: Light[], px: (units: number) => number): Obscure[] {
@@ -413,7 +415,7 @@ export class FogLayer {
     const open: Pt[][] = []
     const sensed: Pt[][] = []
     this.seen = this.viewers.flatMap((vw) => {
-      const own = this.walls.filter((w) => blocksSight(w) && !seesThrough(w, vw)).map(asSeg)
+      const own = this.walls.filter((w) => blocksSight(w) && !seesThrough(w, vw) && !overWall(w, vw.z ?? 0)).map(asSeg)
       const sight = vw.sight == null ? Infinity : this.px(vw.sight)
       const polys = sightWithAreas(vw, own, bounds, { sight, blind: this.px(vw.blind ?? 0), truesight: this.px(vw.truesight ?? 0) }, areas, s.gridSize)
       if (areas.length) { open.push(visibility(vw, own, bounds, sight)); sensed.push(...polys.slice(1)) }

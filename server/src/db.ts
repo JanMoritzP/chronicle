@@ -748,6 +748,11 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
   );
   CREATE INDEX fog_forget_scene ON scene_fog_forget(scene_id);
   `,
+  // how high a wall is (0: to the ceiling; a token higher up sees and flies over it), and spell areas that move with a token
+  `
+  ALTER TABLE scene_walls ADD COLUMN top REAL NOT NULL DEFAULT 0;
+  ALTER TABLE drawings ADD COLUMN token_id TEXT;
+  `,
 ]
 
 export const SCHEMA_VERSION = migrations.length

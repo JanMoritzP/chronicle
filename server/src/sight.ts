@@ -7,10 +7,10 @@ import { inReveal, type RevealShape } from '../../web/src/tabletop/reveal.js'
 
 export interface SightScene { width: number; height: number; gridSize: number; dist: number; fog: boolean; darkness: number }
 /** A wall for sight: a one-way wall blocks the view of whoever is on its far side only. */
-export type SightWall = Seg & { oneway?: boolean }
+export type SightWall = Seg & { oneway?: boolean; /** how high, in the scene's unit: a token higher up sees over it (0 or none: to the ceiling) */ top?: number }
 export interface SightToken {
   id: string; x: number; y: number; owners: string[]
-  data: { /** the whole party sees through this token */ sharedSight?: boolean; vision?: { sight?: number | null; dark?: number; blind?: number; true?: number }; light?: { bright?: number; dim?: number; angle?: number; dir?: number }; /** a placed area of fog or magical darkness */ obscure?: ObscureData }
+  data: { /** the whole party sees through this token */ sharedSight?: boolean; elevation?: number; vision?: { sight?: number | null; dark?: number; blind?: number; true?: number }; light?: { bright?: number; dim?: number; angle?: number; dir?: number }; /** a placed area of fog or magical darkness */ obscure?: ObscureData }
 }
 
 /** A cloud of fog or a sphere of magical darkness placed with the light tool, its radius in the scene's unit. */
@@ -40,7 +40,8 @@ export function buildSight(scene: SightScene, walls: SightWall[], tokens: SightT
   const mine = tokens.filter((t) => t.data.sharedSight === true || (shared ? t.owners.length > 0 : t.owners.includes(userId)))
   // a one-way wall can be seen through from one side: the side its direction points away from
   const seeThrough = (w: SightWall, p: Pt) => w.oneway === true && (w.x2 - w.x1) * (p.y - w.y1) - (w.y2 - w.y1) * (p.x - w.x1) < 0
-  const sightFor = (p: Pt) => walls.filter((w) => !seeThrough(w, p))
+  const over = (w: SightWall, t: SightToken) => !!w.top && (typeof t.data.elevation === 'number' ? t.data.elevation : 0) >= w.top
+  const sightFor = (t: SightToken) => walls.filter((w) => !seeThrough(w, t) && !over(w, t))
   const areas = obscuresOf(tokens, px)
   const seen = mine.flatMap((t) => {
     const v = t.data.vision

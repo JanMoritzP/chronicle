@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { formatDistance, measure } from '../tabletop/grid'
+import { formatDistance, tokenDistance } from '../tabletop/grid'
 import { isLightSource, useTable } from '../tabletop/state'
 
 /** How long the mouse rests on a token before its card shows, in milliseconds. */
@@ -34,7 +34,7 @@ export function TokenHover({ hover }: { hover: { id: string; x: number; y: numbe
   const conditions = (d.conditions ?? []) as string[]
   const effects = (d.effects ?? []) as { id: string; name: string; rounds?: number | null }[]
   const init = combat.list.find((x) => x.tokenId === token.id)?.init
-  const distance = from && scene ? formatDistance(measure([{ x: from.x, y: from.y }, { x: token.x, y: token.y }], scene).distance, scene.unit) : null
+  const distance = from && scene ? formatDistance(tokenDistance(from, token, scene), scene.unit) : null
   const rows: [string, string][] = []
   if (hp && (hp.max ?? 0) > 0) rows.push(['Hit points', `${hp.value ?? 0} of ${hp.max}${hp.temp ? `, ${hp.temp} temporary` : ''}`])
   else if (typeof d.health === 'string') rows.push(['Looks', d.health.toLowerCase()])

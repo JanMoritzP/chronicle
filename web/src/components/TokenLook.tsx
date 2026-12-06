@@ -43,9 +43,36 @@ export function TokenLook({ token }: { token: Token }) {
       <label className="tt-check"><input type="checkbox" checked={d.nameplate !== false} onChange={(e) => patchData(token, { nameplate: e.target.checked ? undefined : false })} />Show the label under the token</label>
       <div className="tt-row">
         <label>Height ({unit})<input className="input tt-num" type="number" aria-label="Elevation" defaultValue={d.elevation ?? 0} key={`el${d.elevation}`} onBlur={(e) => { const n = Math.round(Number(e.target.value) || 0); if (n !== (d.elevation ?? 0)) patchData(token, { elevation: n || undefined }) }} /></label>
-        <label>Aura ({unit})<input className="input tt-num" type="number" min={0} aria-label="Aura radius" defaultValue={d.aura?.radius ?? 0} key={`au${d.aura?.radius}`} onBlur={(e) => { const n = Math.max(0, Number(e.target.value) || 0); if (n !== (d.aura?.radius ?? 0)) patchData(token, { aura: n ? { radius: n, color: d.aura?.color ?? '#ff5555' } : undefined }) }} /></label>
-        {d.aura && <input className="tt-color" type="color" aria-label="Aura colour" value={d.aura.color} onChange={(e) => patchData(token, { aura: { ...d.aura!, color: e.target.value } })} />}
       </div>
+      <TokenAuras token={token} unit={unit} />
+    </div>
+  )
+}
+
+interface Aura { id: string; name?: string; radius: number; color: string; gm?: boolean }
+const AURA_COLOURS = ['#ff5555', '#f1c40f', '#4aa3ff', '#66bb6a', '#ab47bc', '#ffffff']
+
+/** Rings round a token that move with it (a paladin's aura, a stench, a zone of threat), each with a name; the GM may keep some to themselves. */
+function TokenAuras({ token, unit }: { token: Token; unit: string }) {
+  const gm = useTable((s) => s.role === 'gm')
+  const d = token.data as { aura?: { radius: number; color: string }; auras?: Aura[] }
+  // an aura made before there could be several comes along as the first
+  const list: Aura[] = d.auras ?? (d.aura ? [{ id: 'aura', radius: d.aura.radius, color: d.aura.color }] : [])
+  const set = (next: Aura[]) => patchData(token, { auras: next.length ? next : undefined, aura: undefined })
+  const change = (i: number, p: Partial<Aura>) => set(list.map((a, j) => (j === i ? { ...a, ...p } : a)))
+  return (
+    <div className="tt-form" role="group" aria-label="Auras">
+      {list.map((a, i) => (
+        <div key={a.id} className="tt-row">
+          <input className="input" aria-label={`Aura ${i + 1} name`} placeholder="Aura" maxLength={40} defaultValue={a.name ?? ''} key={`n${a.id}${a.name}`} onBlur={(e) => { const n = e.target.value.trim(); if (n !== (a.name ?? '')) change(i, { name: n || undefined }) }} />
+          <input className="input tt-num" type="number" min={1} aria-label={`${a.name || 'Aura'} radius`} defaultValue={a.radius} key={`r${a.id}${a.radius}`} onBlur={(e) => { const n = Math.max(1, Number(e.target.value) || 0); if (n !== a.radius) change(i, { radius: n }) }} />
+          <span>{unit}</span>
+          <input className="tt-color" type="color" aria-label={`${a.name || 'Aura'} colour`} value={a.color} onChange={(e) => change(i, { color: e.target.value })} />
+          {gm && <label className="tt-inline" title="Only you see this aura"><input type="checkbox" checked={!!a.gm} onChange={(e) => change(i, { gm: e.target.checked || undefined })} />GM only</label>}
+          <button className="btn ghost sm" aria-label={`Remove ${a.name || 'aura'}`} onClick={() => set(list.filter((_, j) => j !== i))}><Trash2 size={12} /></button>
+        </div>
+      ))}
+      {list.length < 6 && <button className="btn sm" onClick={() => set([...list, { id: Math.random().toString(36).slice(2, 10), radius: 10, color: AURA_COLOURS[list.length % AURA_COLOURS.length] }])}><Plus size={12} /> New aura</button>}
     </div>
   )
 }

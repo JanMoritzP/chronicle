@@ -128,6 +128,25 @@ export function measure(points: Pt[], g: GridSpec): { cells: number; distance: n
   return { cells, distance: cells * g.dist }
 }
 
+/**
+ * A distance on the ground with a difference in height added, in game units: height counts as one more direction to step in,
+ * by the scene's diagonal rule (5-5-5: the longer of the two; 5-10-5: every second step up or across costs double; straight lines: Pythagoras).
+ */
+export function withHeight(distance: number, up: number, g: GridSpec): number {
+  up = Math.abs(up)
+  if (!up) return distance
+  if (g.grid === 'none' || (g.grid === 'square' && g.diagonal === 'euclid')) return Math.hypot(distance, up)
+  if (g.grid === 'square' && g.diagonal === 'manhattan') return distance + up
+  const long = Math.max(distance, up), short = Math.min(distance, up)
+  if (g.grid === 'square' && g.diagonal === '5-10-5') return long + Math.floor(short / g.dist / 2) * g.dist
+  return long
+}
+/** How high a token is, in the scene's unit (flying, or below ground when less than 0). */
+export const heightOf = (t: { data?: Record<string, unknown> }) => (typeof t.data?.elevation === 'number' ? (t.data.elevation as number) : 0)
+/** How far apart two tokens are, height included. */
+export const tokenDistance = (a: Pt & { data?: Record<string, unknown> }, b: Pt & { data?: Record<string, unknown> }, g: GridSpec) =>
+  withHeight(measure([{ x: a.x, y: a.y }, { x: b.x, y: b.y }], g).distance, heightOf(a) - heightOf(b), g)
+
 export const formatDistance = (d: number, unit: string) => `${Number.isInteger(d) ? d : d.toFixed(1)} ${unit}`
 
 // ---------- drawing helpers ----------
@@ -158,14 +177,17 @@ export function hexCentres(w: number, h: number, g: GridSpec): Pt[] {
  * Is a point inside a spell area drawn from `a` to `b`? The shapes are the ones the 5e rules describe: a burst is a circle around the origin,
  * a cone is as wide at its end as it is long, a ray is one cell wide, a cube is as wide as it is long with the origin in the middle of one face.
  */
-export function inTemplate(kind: 'cone' | 'beam' | 'blast' | 'cube', a: Pt, b: Pt, p: Pt, gridSize: number): boolean {
+export function inTemplate(kind: 'cone' | 'beam' | 'blast' | 'cube', a: Pt, b: Pt, p: Pt, gridSize: number, dz = 0): boolean {
+  // dz: how much higher the point is than the area's origin, in pixels. A burst is a sphere, a cone widens upward as
+  // it does sideways, a ray is a cell high, and a cube stands on its origin.
   const len = Math.hypot(b.x - a.x, b.y - a.y)
   if (len === 0) return false
-  if (kind === 'blast') return Math.hypot(p.x - a.x, p.y - a.y) <= len
+  if (kind === 'blast') return Math.hypot(p.x - a.x, p.y - a.y, dz) <= len
   const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len
   const along = (p.x - a.x) * ux + (p.y - a.y) * uy
   const across = Math.abs(-(p.x - a.x) * uy + (p.y - a.y) * ux)
   if (along < 0 || along > len) return false
-  if (kind === 'cone') return across <= along / 2
-  return across <= (kind === 'beam' ? gridSize : len) / 2
+  if (kind === 'cone') return Math.hypot(across, dz) <= along / 2
+  if (kind === 'cube') return across <= len / 2 && dz >= -gridSize / 2 && dz <= len
+  return across <= gridSize / 2 && Math.abs(dz) <= gridSize / 2
 }

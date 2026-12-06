@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { useStore } from '../store'
-import { sendTable, useTable, type Drawing, type Pin } from '../tabletop/state'
+import { isLightSource, sendTable, useTable, type Drawing, type Pin } from '../tabletop/state'
+import { Select } from './Select'
 import { confirmDialog } from '../lib/dialog'
 import type { PageMeta } from '../types'
 import { PagePicker } from './PagePicker'
@@ -59,11 +60,37 @@ export function DrawingPanel({ drawing }: { drawing: Drawing }) {
         <button className="btn sm" title="Turn it 45 degrees to the left" onClick={() => scene && patch({ points: aimedPoints(drawing, (aim.dir + 315) % 360, aim.len, scene.gridSize, scene.dist) })}>↺ 45°</button>
         <button className="btn sm" title="Turn it 45 degrees to the right" onClick={() => scene && patch({ points: aimedPoints(drawing, (aim.dir + 45) % 360, aim.len, scene.gridSize, scene.dist) })}>↻ 45°</button>
       </div>}
+      {AREAS.has(drawing.kind) && <AreaCarrier drawing={drawing} />}
       {gm && <label className="tt-check"><input type="checkbox" checked={drawing.gmOnly} onChange={(e) => patch({ gmOnly: e.target.checked })} />GM only</label>}
       {gm && FILLABLE.has(drawing.kind) && <label className="tt-check"><input type="checkbox" checked={!!drawing.terrain} onChange={(e) => patch({ terrain: e.target.checked })} />Difficult terrain</label>}
       <p className="muted tt-hint">Drag it on the map to move it.</p>
       <button className="btn sm danger" onClick={() => { sendTable({ t: 'draw.delete', ids: [drawing.id] }); useTable.setState({ selectedDrawing: null }) }}><Trash2 size={13} /> Remove</button>
     </div>
+  )
+}
+
+/** Which token a spell area moves with: a burst is centred on the token when it is picked, a cone keeps its place beside it. */
+function AreaCarrier({ drawing }: { drawing: Drawing }) {
+  const gm = useTable((s) => s.role === 'gm')
+  const me = useTable((s) => s.you?.id)
+  const all = useTable((s) => s.tokens)
+  const tokens = all.filter((t) => !isLightSource(t) && (gm || (!!me && t.owners.includes(me))))
+  const pick = (id: string) => {
+    if (!id) return sendTable({ t: 'draw.update', id: drawing.id, patch: { tokenId: null } })
+    const t = all.find((x) => x.id === id)
+    if (!t) return
+    const a = drawing.points[0]
+    const points = drawing.kind === 'blast' ? drawing.points.map((p) => ({ x: p.x - a.x + t.x, y: p.y - a.y + t.y })) : undefined
+    sendTable({ t: 'draw.update', id: drawing.id, patch: { tokenId: id, ...(points ? { points } : {}) } })
+  }
+  if (!tokens.length && !drawing.tokenId) return null
+  return (
+    <label>Moves with
+      <Select className="input" value={drawing.tokenId ?? ''} title="The token this area moves with" onChange={pick}>
+        <option value="">Stays where it is</option>
+        {tokens.map((t) => <option key={t.id} value={t.id}>{t.name || 'Unnamed token'}</option>)}
+      </Select>
+    </label>
   )
 }
 

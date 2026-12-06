@@ -1,9 +1,9 @@
 import { Application, Color, ColorMatrixFilter, Container, Graphics, Sprite, Text, Texture, TilingSprite } from 'pixi.js'
-import { darknessOf, FogLayer, type Light, type Rect, type Wall } from './fog'
+import { darknessOf, FogLayer, overWall, type Light, type Rect, type Wall } from './fog'
 import { bankTexture, blobTexture, cloudTexture, conditionFx, elementOf, mix, patternTexture, snowTexture, vignetteTexture, type ConditionFx, type Element } from './fx'
 import type { Pin } from './state'
 import type { DrawKind, Drawing, Tile } from './state'
-import { formatDistance, gridOrigin, hexCentres, hexCorners, inTemplate, measure, snap, snapHalf, tokenPixels, type Pt } from './grid'
+import { formatDistance, gridOrigin, hexCentres, hexCorners, inTemplate, measure, snap, snapHalf, tokenDistance, tokenPixels, heightOf, type Pt } from './grid'
 import { blockedPath, reach } from './movement'
 import { terrainExtra } from './terrain'
 import { fitInside, needsPieces, pieceLimit, pieces, type Piece } from './picture'
@@ -438,7 +438,7 @@ export class TableEngine {
   upsert(t: Token, prev: Token | undefined = this.tokens.get(t.id)) { this.poke();
     this.tokens.set(t.id, t)
     if (!this.ready) return
-    const key = [t.image, t.color, t.name, t.size, t.hidden, t.locked, JSON.stringify(t.data.hp ?? t.data.health ?? null), (t.data.conditions ?? []).join(','), JSON.stringify([t.data.shape, t.data.border, t.data.tint, t.data.flip, t.data.nameplate, t.data.elevation, t.data.aura, t.data.bars, isLightSource(t), isLightSource(t) ? [t.data.light, t.data.obscure] : null])].join('|')
+    const key = [t.image, t.color, t.name, t.size, t.hidden, t.locked, JSON.stringify(t.data.hp ?? t.data.health ?? null), (t.data.conditions ?? []).join(','), JSON.stringify([t.data.shape, t.data.border, t.data.tint, t.data.flip, t.data.nameplate, t.data.elevation, t.data.aura, t.data.auras, t.data.bars, isLightSource(t), isLightSource(t) ? [t.data.light, t.data.obscure] : null])].join('|')
     let v = this.views.get(t.id)
     const fresh = !v
     if (!v || v.key !== key) {
@@ -565,10 +565,13 @@ export class TableEngine {
     shadow.tint = 0x000000
     shadow.label = 'shadow'
     v.box.addChild(shadow)
-    const aura = t.data.aura as { radius?: number; color?: string } | undefined
-    if (aura?.radius && aura.color && this.scene) {
+    // auras, measured from the token's edge; one the GM keeps to themselves is only an outline
+    const old = t.data.aura as { radius?: number; color?: string } | undefined
+    const auras: { radius: number; color: string; gm?: boolean }[] = [...(old?.radius && old.color ? [{ radius: old.radius, color: old.color }] : []), ...((t.data.auras as { radius: number; color: string; gm?: boolean }[] | undefined) ?? [])]
+    if (this.scene) for (const aura of [...auras].sort((a, b) => b.radius - a.radius)) {
       const ar = (aura.radius / this.scene.dist) * this.scene.gridSize + r
-      const a = new Graphics().circle(0, 0, ar).fill({ color: new Color(aura.color).toNumber(), alpha: 0.16 }).stroke({ width: 2, color: new Color(aura.color).toNumber(), alpha: 0.55 })
+      const col = new Color(aura.color).toNumber()
+      const a = new Graphics().circle(0, 0, ar).fill({ color: col, alpha: aura.gm ? 0.05 : 0.14 }).stroke({ width: 2, color: col, alpha: aura.gm ? 0.4 : 0.55 })
       a.label = 'aura'
       v.box.addChild(a)
     }
@@ -847,7 +850,7 @@ export class TableEngine {
         this.targetLayer.addChild(g)
         if (entry.user !== this.me.id || !fromId || fromId === id || !this.scene) continue
         const from = at(fromId)!
-        const label = new Text({ text: formatDistance(measure([{ x: from.x, y: from.y }, { x: p.x, y: p.y }], this.scene).distance, this.scene.unit), style: { fontSize: Math.max(13, half * 0.36), fill: 0xffffff, fontFamily: 'sans-serif', fontWeight: '700', stroke: { color, width: Math.max(4, half * 0.1) } } })
+        const label = new Text({ text: formatDistance(tokenDistance({ x: from.x, y: from.y, data: from.t.data }, { x: p.x, y: p.y, data: p.t.data }, this.scene), this.scene.unit), style: { fontSize: Math.max(13, half * 0.36), fill: 0xffffff, fontFamily: 'sans-serif', fontWeight: '700', stroke: { color, width: Math.max(4, half * 0.1) } } })
         label.anchor.set(0.5, 1)
         label.position.set(p.x, p.y - r - tick)
         this.targetLayer.addChild(label)
@@ -1307,7 +1310,7 @@ export class TableEngine {
     const mine = [...this.tokens.values()].filter((t) => this.isViewer(t))
     this.fog.setViewers(mine.map((t) => {
       const vis = (t.data.vision ?? {}) as { sight?: number | null; dark?: number; blind?: number; true?: number }
-      return { id: t.id, x: t.x, y: t.y, sight: vis.sight ?? null, dark: Math.max(vis.dark ?? 0, vis.blind ?? 0, vis.true ?? 0), blind: vis.blind ?? 0, truesight: vis.true ?? 0 }
+      return { id: t.id, x: t.x, y: t.y, sight: vis.sight ?? null, dark: Math.max(vis.dark ?? 0, vis.blind ?? 0, vis.true ?? 0), blind: vis.blind ?? 0, truesight: vis.true ?? 0, z: heightOf(t) }
     }))
     window.setTimeout(() => this.applyTokenVisibility(), 40)
   }
@@ -1437,8 +1440,10 @@ export class TableEngine {
       // players see doors (so they can use them) and nothing else
       if (!this.gmView && !door) continue
       const color = w.kind === 'wall' ? 0xf5f0e6 : w.kind === 'door' ? (w.locked ? 0xc0392b : 0xe08a2e) : w.kind === 'secret' ? 0xb36bff : w.kind === 'oneway' ? 0x5dd39e : w.kind === 'terrain' ? 0xc9a66b : 0x6cc7ff
-      g.moveTo(w.x1, w.y1).lineTo(w.x2, w.y2).stroke({ width: (door ? 5 : 3) * k, color, alpha: w.open ? 0.35 : 0.95 })
+      g.moveTo(w.x1, w.y1).lineTo(w.x2, w.y2).stroke({ width: (door ? 5 : w.top ? 2 : 3) * k, color, alpha: w.open ? 0.35 : w.top ? 0.7 : 0.95 })
       const mx = (w.x1 + w.x2) / 2, my = (w.y1 + w.y2) / 2
+      // a low wall shows small bars across it, like a fence
+      if (w.top) { const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1) || 1, nx = -(w.y2 - w.y1) / len, ny = (w.x2 - w.x1) / len, s = 5 * k; for (let d = 0; d <= len; d += 14 * k) { const px = w.x1 + ((w.x2 - w.x1) * d) / len, py = w.y1 + ((w.y2 - w.y1) * d) / len; g.moveTo(px - nx * s, py - ny * s).lineTo(px + nx * s, py + ny * s) } g.stroke({ width: 1.5 * k, color, alpha: 0.7 }) }
       if (w.kind === 'oneway') {
         // an arrow to the side that can see through
         const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1) || 1, nx = (w.y2 - w.y1) / len, ny = -(w.x2 - w.x1) / len, s = 9 * k
@@ -1850,11 +1855,13 @@ export class TableEngine {
   private walkTo(d: NonNullable<TableEngine['drag']>, target: Pt, size: number, now: number): Pt {
     const o = d.origins!.get(d.lead!)!, off = d.off ?? { x: 0, y: 0 }, sentOff = d.sentOff ?? { x: 0, y: 0 }
     const at = { x: o.x + off.x, y: o.y + off.y }
-    const to = reach(at, target, size, this.walls, this.scene!)
+    // a token higher up than a wall flies over it
+    const wallsFor = (id: string) => { const h = heightOf(this.views.get(id)?.token ?? { data: {} }); return h ? this.walls.filter((w) => !overWall(w, h)) : this.walls }
+    const to = reach(at, target, size, wallsFor(d.lead!), this.scene!)
     let nx = to.x - o.x, ny = to.y - o.y
-    const moves = (from: Pt, a: Pt, b: Pt) => blockedPath({ x: from.x + a.x, y: from.y + a.y }, { x: from.x + b.x, y: from.y + b.y }, this.walls)
-    if ([...d.origins!].some(([id, p]) => id !== d.lead && moves(p, off, { x: nx, y: ny }))) { nx = off.x; ny = off.y }
-    if ([...d.origins!.values()].some((p) => moves(p, sentOff, { x: nx, y: ny }))) { d.sent = now; d.sentOff = off; this.flushMove(d, false) }
+    const moves = (id: string, from: Pt, a: Pt, b: Pt) => blockedPath({ x: from.x + a.x, y: from.y + a.y }, { x: from.x + b.x, y: from.y + b.y }, wallsFor(id))
+    if ([...d.origins!].some(([id, p]) => id !== d.lead && moves(id, p, off, { x: nx, y: ny }))) { nx = off.x; ny = off.y }
+    if ([...d.origins!].some(([id, p]) => moves(id, p, sentOff, { x: nx, y: ny }))) { d.sent = now; d.sentOff = off; this.flushMove(d, false) }
     return { x: o.x + nx, y: o.y + ny }
   }
 

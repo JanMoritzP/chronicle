@@ -1742,6 +1742,36 @@ check('deleting the active scene moves the table to another', gone?.active === c
   check('and is a player again when taken off', !!(await pb.until((m, i) => i >= k && m.t === 'settings' && m.you?.role === 'player' && !m.you.assistant)))
 }
 
+// auras the GM keeps to themselves, a spell area carried by its token, walls with a height, shown areas of any shape
+{
+  const here = [...pa.msgs].reverse().find((m) => (m.t === 'view' || m.t === 'state') && m.sceneId)?.sceneId
+  gm.send({ t: 'view', sceneId: here })
+  await gm.until((m) => m.t === 'view' && m.sceneId === here)
+  gm.send({ t: 'token.add', sceneId: here, token: { name: 'Warden', x: 490, y: 490, owners: [alice.id], data: { auras: [{ id: 'a1', name: 'Protection', radius: 10, color: '#4aa3ff' }, { id: 'a2', name: 'Trap sense', radius: 30, color: '#ff5555', gm: true }] } } })
+  const warden = (await gm.until((m) => m.t === 'token' && m.token.name === 'Warden'))?.token
+  const seen = (await pa.until((m) => m.t === 'token' && m.token.name === 'Warden'))?.token
+  check('the GM sees every aura on a token', warden?.data.auras?.length === 2)
+  check('players see the auras but the GM’s own', seen?.data.auras?.length === 1 && seen.data.auras[0].name === 'Protection')
+  gm.send({ t: 'draw.add', sceneId: here, kind: 'blast', points: [{ x: 490, y: 490 }, { x: 640, y: 490 }], color: '#ffd23f', width: 2 })
+  const burst = (await gm.until((m) => m.t === 'draw' && m.drawing.kind === 'blast' && m.drawing.points[0].x === 490))?.drawing
+  gm.send({ t: 'draw.update', id: burst.id, patch: { tokenId: warden.id } })
+  check('a spell area is given to a token', !!(await gm.until((m) => m.t === 'draw' && m.drawing.id === burst.id && m.drawing.tokenId === warden.id)))
+  let k = pa.mark()
+  pa.send({ t: 'token.move', moves: [{ id: warden.id, x: 560, y: 490 }] })
+  check('it moves with the token', !!(await pa.until((m, i) => i >= k && m.t === 'draw' && m.drawing.id === burst.id && m.drawing.points[0].x === 560 && m.drawing.points[1].x === 710)))
+  gm.send({ t: 'wall.add', sceneId: here, walls: [{ x1: 0, y1: 0, x2: 0, y2: 300, top: 10 }] })
+  const walls = await pa.until((m) => m.t === 'walls' && m.walls.some((w) => w.top === 10))
+  check('a wall keeps its height', !!walls)
+  gm.send({ t: 'fog.reveal', sceneId: here, x: 0, y: 0, w: 10, h: 10, shape: { kind: 'poly', points: [{ x: 100, y: 100 }, { x: 300, y: 100 }, { x: 100, y: 300 }] } })
+  const shown = await pa.until((m) => m.t === 'reveals' && m.reveals.some((r) => r.shape?.kind === 'poly'))
+  const tri = shown?.reveals.find((r) => r.shape?.kind === 'poly')
+  check('a shown shape keeps its outline, its box worked out by the server', tri?.x === 100 && tri.y === 100 && tri.w === 200 && tri.h === 200)
+  gm.send({ t: 'fog.forget', sceneId: here, x: 0, y: 0, w: 50, h: 50 })
+  check('putting the fog back reaches the players, not the GM', !!(await pa.until((m) => m.t === 'fog.forget' && m.area.w === 50)) && !gm.has((m) => m.t === 'fog.forget'))
+  gm.send({ t: 'fog.reveal', sceneId: here, x: 0, y: 0, w: 10, h: 10, shape: { kind: 'brush', r: 1, points: [] }, op: 'badshape' })
+  check('a shape with no points is refused', !!(await gm.until((m) => m.t === 'nack' && m.op === 'badshape')))
+}
+
 for (const c of [gm, gm2, pa, pb, sp]) c.sock.close()
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await call('DELETE', `/api/workspaces/${ws2}`, null, gmCookie)

@@ -107,7 +107,10 @@ export function healthWord(hp: { value?: number; max?: number } | undefined): st
 }
 
 export function redact(role: TableRole, userId: string, t: TokenRow, words = false): TokenRow {
-  if (role === 'gm' || !t.data.hpPrivate || ownsToken(userId, t)) return t
+  if (role === 'gm') return t
+  // auras the GM keeps to themselves are not sent
+  if (Array.isArray(t.data.auras) && t.data.auras.some((a: { gm?: boolean }) => a.gm)) t = { ...t, data: { ...t.data, auras: t.data.auras.filter((a: { gm?: boolean }) => !a.gm) } }
+  if (!t.data.hpPrivate || ownsToken(userId, t)) return t
   const { hp: _hp, ac: _ac, ...data } = t.data
   const word = words ? healthWord(t.data.hp as { value?: number; max?: number } | undefined) : null
   if (word) data.health = word
@@ -148,6 +151,10 @@ function validTokenLook(d: Record<string, unknown>) {
   if (d.elevation !== undefined && !(typeof d.elevation === 'number' && Number.isFinite(d.elevation) && Math.abs(d.elevation) <= 99999)) return false
   const a = d.aura as Record<string, unknown> | undefined
   if (a !== undefined && !(a && typeof a === 'object' && num(a.radius, 2000) && hex6(a.color))) return false
+  // several auras, each with a name, and some seen by the GM only
+  const auras = d.auras
+  if (auras !== undefined && !(Array.isArray(auras) && auras.length <= 6 && auras.every((x) => x && typeof x === 'object' && typeof x.id === 'string' && /^[A-Za-z0-9-]{1,40}$/.test(x.id)
+    && num(x.radius, 2000) && x.radius > 0 && hex6(x.color) && (x.name === undefined || (typeof x.name === 'string' && x.name.length <= 40)) && (x.gm === undefined || typeof x.gm === 'boolean')))) return false
   const bars = d.bars
   if (bars !== undefined && !(Array.isArray(bars) && bars.length <= 3 && bars.every((b) => b && typeof b.name === 'string' && b.name.length <= 20 && Number.isInteger(b.value) && Number.isInteger(b.max) && b.max >= 0 && b.max <= 99999 && Math.abs(b.value) <= 99999 && hex6(b.color)))) return false
   const vars = d.variants
@@ -211,13 +218,15 @@ export const revealShape = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('brush'), r: z.number().min(2).max(2000), points: z.array(point).min(1).max(600) }),
   z.object({ kind: z.literal('cells'), rects: z.array(z.tuple([coord, coord, z.number().min(1).max(40000), z.number().min(1).max(40000)])).min(1).max(3000) }),
 ])
-const wall = z.object({ x1: coord, y1: coord, x2: coord, y2: coord, kind: z.enum(['wall', 'door', 'secret', 'window', 'oneway', 'terrain']).default('wall') })
+/** `top`: how high the wall is in the scene's unit, 0 when it goes up to the ceiling */
+const wallTop = z.number().min(0).max(99999)
+const wall = z.object({ x1: coord, y1: coord, x2: coord, y2: coord, kind: z.enum(['wall', 'door', 'secret', 'window', 'oneway', 'terrain']).default('wall'), top: wallTop.optional() })
 const tileImage = imageUrl.refine((v) => v.length > 0, 'a tile needs an image')
 export const tilePatch = z.object({
   x: coord, y: coord, w: z.number().min(8).max(20000), h: z.number().min(8).max(20000), rotation: z.number().finite().min(-3600).max(3600),
   layer: z.enum(['bg', 'overhead', 'gm']), layerId: z.string().regex(/^[A-Za-z0-9-]{1,40}$/).nullable(), locked: z.boolean(), hidden: z.boolean(), flip: z.boolean(), z: z.number().int().min(-1000).max(1000),
 }).partial().strict()
-export const wallPatch = z.object({ x1: coord, y1: coord, x2: coord, y2: coord, kind: z.enum(['wall', 'door', 'secret', 'window', 'oneway', 'terrain']), open: z.boolean() }).partial().strict()
+export const wallPatch = z.object({ x1: coord, y1: coord, x2: coord, y2: coord, kind: z.enum(['wall', 'door', 'secret', 'window', 'oneway', 'terrain']), open: z.boolean(), top: wallTop }).partial().strict()
 const hpValue = z.number().int().min(-9999).max(99999)
 export const statPatch = z.object({
   hp: z.object({ value: hpValue, max: z.number().int().min(0).max(99999), temp: z.number().int().min(0).max(99999) }).partial().strict(),
@@ -365,6 +374,8 @@ export const clientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('draw.update'), id, patch: z.object({
     color: z.string().regex(/^#[0-9a-fA-F]{3,8}$/), width: z.number().min(1).max(40), fill: z.string().regex(/^(#[0-9a-fA-F]{3,8}|)$/),
     text: z.string().max(200), gmOnly: z.boolean(), terrain: z.boolean(), points: z.array(point).min(1).max(600),
+    /** the token a spell area moves with (Spirit Guardians, a paladin's aura), or none */
+    tokenId: id.nullable(),
   }).partial().strict() }),
   /** moves a pin or changes what it says, where it leads and who sees it */
   z.object({ t: z.literal('pin.update'), id, patch: z.object({ x: coord, y: coord, label: z.string().trim().min(1).max(60), pageId: id.nullable(), gmOnly: z.boolean() }).partial().strict() }),

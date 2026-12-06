@@ -972,6 +972,9 @@ areas:
       - id: table.fog
         name: "Fog of war and darkness are switched on per scene and kept"
         files: [web/src/components/Tabletop.tsx]
+      - id: table.area-carried
+        name: "Spell areas that move with a token, several auras per token (some for the GM only), and height in distances, reach, areas, sight and walls"
+        files: [web/src/components/TableEdits.tsx, web/src/components/TokenLook.tsx, web/src/tabletop/grid.ts, server/src/table.ts, server/src/sight.ts]
       - id: table.fog-shapes
         name: "Showing a room in one click, a shape or a brush stroke through the fog; putting the fog back over an area; forgetting one player's map"
         files: [web/src/tabletop/reveal.ts, web/src/tabletop/fog.ts, web/src/tabletop/engine.ts, server/src/table.ts]

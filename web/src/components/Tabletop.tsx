@@ -147,7 +147,7 @@ export function TableView() {
       onPing: (p) => { sendTable({ t: 'ping', x: p.x, y: p.y }) },
       onCursor: (p) => { sendTable({ t: 'cursor', x: p.x, y: p.y }) },
       onRuler: (points) => { sendTable({ t: 'ruler', points }) },
-      onWallAdd: (walls) => { const id = useTable.getState().sceneId; if (id) sendTable({ t: 'wall.add', sceneId: id, walls }) },
+      onWallAdd: (walls) => { const id = useTable.getState().sceneId; const top = wallTop.current; if (id) sendTable({ t: 'wall.add', sceneId: id, walls: top > 0 ? walls.map((w) => ({ ...w, top })) : walls }) },
       onWallErase: (id) => { sendTable({ t: 'wall.delete', ids: [id] }) },
       onDoorLock: (id, locked) => { sendTable({ t: 'door.lock', id, locked }) },
       onReveal: (r) => { const id = useTable.getState().sceneId; if (id) sendTable({ t: 'fog.reveal', sceneId: id, x: r.x, y: r.y, w: Math.max(5, r.w), h: Math.max(5, r.h), ...(r.shape ? { shape: r.shape } : {}) }) },
@@ -261,6 +261,10 @@ export function TableView() {
   const [wallKind, setWallKind] = useState<'wall' | 'door' | 'secret' | 'window' | 'oneway' | 'terrain'>('wall')
   const [wallShape, setWallShape] = useState<'line' | 'rect'>('line')
   const [fogShape, setFogShape] = useState<FogShape>('rect')
+  // how high new walls are (0: up to the ceiling), read when a wall is made
+  const [wallHeight, setWallHeight] = useState(0)
+  const wallTop = useRef(0)
+  wallTop.current = wallHeight
   const [brushCells, setBrushCells] = useState(2)
   // what a light placed with the light tool is like, and whether the GM sees the scene's light (both kept in this browser)
   const [lightPreset, setLightPresetState] = useState(() => { try { return localStorage.getItem('tt-light-preset') || 'torch' } catch { return 'torch' } })
@@ -529,6 +533,7 @@ export function TableView() {
                     <button className={wallShape === 'line' ? 'on' : ''} onClick={() => setWallShape('line')}>Lines</button>
                     <button className={wallShape === 'rect' ? 'on' : ''} onClick={() => setWallShape('rect')}>Rectangle</button>
                   </span>
+                  <label className="tt-inline" title="A token flying higher than a low wall sees and moves over it. 0: the wall goes up to the ceiling.">Height<input className="input tt-num" type="number" min={0} aria-label="Height of new walls" value={wallHeight || ''} placeholder="full" onChange={(e) => setWallHeight(Math.max(0, Number(e.target.value) || 0))} />{wallHeight > 0 ? scene.unit : ''}</label>
                   <span className="tt-hint-inline">{wallShape === 'line' ? 'Click to place points, double-click or Enter to finish. Drag an end to move it.' : 'Drag a rectangle: four walls at once.'}</span>
                 </>
               )}

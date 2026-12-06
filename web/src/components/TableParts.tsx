@@ -1,7 +1,7 @@
 import { Heart, Link2, Shield, Swords, Unlink } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
-import { inTemplate } from '../tabletop/grid'
+import { heightOf, inTemplate } from '../tabletop/grid'
 import { useStore } from '../store'
 import { sendTable, useTable, type ChatMsg, type RollJson, type Token } from '../tabletop/state'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
@@ -267,7 +267,14 @@ export function TokenSheet({ token }: { token: Token }) {
     targets: tokens.filter((t) => t.id !== token.id).map((t) => ({ id: t.id, name: t.name })),
     selected: selected.filter((id) => id !== token.id),
     templates: areas.map((d, i) => ({ id: d.id, label: `${AREA_NAMES[d.kind]} ${i + 1}` })),
-    inside: (id) => { const d = areas.find((x) => x.id === id); return d && d.points.length > 1 ? tokens.filter((t) => inTemplate(d.kind as 'cone', d.points[0], d.points[d.points.length - 1], t, scene?.gridSize ?? 70)).map((t) => t.id) : [] },
+    inside: (id) => {
+      const d = areas.find((x) => x.id === id)
+      if (!d || d.points.length < 2) return []
+      // height counts: the area starts at the height of the token that carries it, else on the ground
+      const g = scene?.gridSize ?? 70, px = (units: number) => (units / (scene?.dist ?? 5)) * g
+      const base = heightOf(tokens.find((t) => t.id === d.tokenId) ?? { data: {} })
+      return tokens.filter((t) => inTemplate(d.kind as 'cone', d.points[0], d.points[d.points.length - 1], t, g, px(heightOf(t) - base))).map((t) => t.id)
+    },
     send: (targets, a) => sendTable({ t: 'attack', from: token.id, targets, ...a }),
   } : undefined
   const lit = (token.data.litItem as string | undefined) ?? ''

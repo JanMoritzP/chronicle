@@ -168,11 +168,12 @@ export const exhaustionAfterRest = (level: number) => (level <= 1 ? null : `Exha
 
 // ---------- opportunity attacks ----------
 
-export interface Placed { id: string; x: number; y: number }
+export interface Placed { id: string; x: number; y: number; /** height, in pixels like x and y */ z?: number }
 
 /** The ones among `others` that stood next to a creature before it moved and no longer do after (next to: within a cell, corners count). */
 export function leftReach(before: Placed, after: Placed, others: Placed[], gridSize: number): string[] {
-  const near = (a: Placed, b: Placed) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) / gridSize <= 1.05
+  // height is one more direction: a creature flying two cells up is out of reach of one on the ground
+  const near = (a: Placed, b: Placed) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs((a.z ?? 0) - (b.z ?? 0))) / gridSize <= 1.05
   return others.filter((o) => o.id !== before.id && near(before, o) && !near(after, o)).map((o) => o.id)
 }
 

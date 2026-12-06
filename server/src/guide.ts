@@ -162,7 +162,7 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 ### Tokens
 
 - **Add tokens.** The token button adds one in the middle of the view. Drag a page from the sidebar onto the map to make its token, and keep a token as the page's default.
-- **The token panel.** Click a token to set its hit points, damage, healing, conditions, size, picture, shape, border, tint, elevation, aura, bars, markers of your own and action buttons.
+- **The token panel.** Click a token to set its hit points, damage, healing, conditions, size, picture, shape, border, tint, height, auras, bars, markers of your own and action buttons.
 - **The token menu.** Right-click a token, or press and hold on a phone: damage, heal, target, fight, turn, hide, lock, order, duplicate, delete.
 - **Targets.** **T** puts a ring in your colour round a token for everyone, with its distance.
 - **Keys.** **F** fits the view, **R** turns, **H** hides, **L** locks, **T** targets. Change them in the Table panel.
@@ -170,6 +170,8 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 - **Hidden hit points.** Hide a creature's hit points and players see how hurt it looks, in words and as a bar.
 - **At a glance.** Rest the mouse on a token for its card: hit points, armor class, speed, conditions and how far away it is. Damage and healing rise off a token as numbers, and tokens moved by others slide to where they went.
 - **At 0 hit points.** A fallen token fades and lies under the others; the Table panel can also take fallen creatures out of the fight.
+- **Height.** A token's height counts in every distance, in reach and opportunity attacks, and in who is inside a spell area. Walls can be given a height in the wall tool: a token flying higher sees and moves over them.
+- **Auras and spell areas that follow.** A token can have up to six named auras, and the GM can keep some to themselves. Click a spell area and choose **Moves with** to have it follow a token, such as Spirit Guardians or a paladin's aura.
 - **Shared sight.** A token can share what it sees with the whole party.
 
 ### Walls, fog and light

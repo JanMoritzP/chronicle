@@ -264,9 +264,9 @@ function sightFor(c: Conn, sceneId: string | null): Sight | null {
   if (c.role !== 'player' || !sceneId) return null
   const sc = sceneRow(sceneId, c.ws)
   if (!sc || !(sc.fog || (sc.lighting && sc.darkness > 0))) return null
-  const walls = (db.prepare('SELECT x1, y1, x2, y2, kind, open FROM scene_walls WHERE scene_id = ?').all(sceneId) as WallDb[])
+  const walls = (db.prepare('SELECT x1, y1, x2, y2, kind, open, top FROM scene_walls WHERE scene_id = ?').all(sceneId) as WallDb[])
     .filter((w) => w.kind === 'wall' || w.kind === 'oneway' || w.kind === 'terrain' || ((w.kind === 'door' || w.kind === 'secret') && !w.open))
-    .map((w) => ({ x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, ...(w.kind === 'oneway' ? { oneway: true } : {}), ...(w.kind === 'terrain' ? { limited: true } : {}) }))
+    .map((w) => ({ x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, ...(w.kind === 'oneway' ? { oneway: true } : {}), ...(w.kind === 'terrain' ? { limited: true } : {}), ...(w.top ? { top: w.top } : {}) }))
   const reveals = revealsOf(c.ws, sceneId)
   const tokens = (db.prepare('SELECT id, x, y, owners, data FROM tokens WHERE scene_id = ?').all(sceneId) as { id: string; x: number; y: number; owners: string; data: string }[])
     .map((t): SightToken => ({ id: t.id, x: t.x, y: t.y, owners: parse<string[]>(t.owners, []), data: parse<SightToken['data']>(t.data, {}) }))
@@ -284,8 +284,11 @@ function tokensFor(c: Conn, scene: string | null) {
   return list.map((t) => shownToken(c, t))
 }
 
-interface WallDb { id: string; x1: number; y1: number; x2: number; y2: number; kind: string; open: number; locked?: number }
-const movementWalls = (sceneId: string) => db.prepare('SELECT x1, y1, x2, y2, kind, open FROM scene_walls WHERE scene_id = ?').all(sceneId) as MoveWall[]
+interface WallDb { id: string; x1: number; y1: number; x2: number; y2: number; kind: string; open: number; locked?: number; top?: number }
+/** How high a token is, in the scene's unit (flying or below ground). */
+const heightOf = (t: { data: Record<string, unknown> }) => (typeof t.data.elevation === 'number' ? t.data.elevation : 0)
+/** The walls a token walks into: a wall lower than the token is flown over. */
+const movementWalls = (sceneId: string, height = 0) => (db.prepare('SELECT x1, y1, x2, y2, kind, open, top FROM scene_walls WHERE scene_id = ?').all(sceneId) as (MoveWall & { top: number })[]).filter((w) => !(w.top > 0 && height >= w.top))
 /** Areas of a scene the GM has shown to the players. */
 const revealsOf = (ws: string, scene: string | null) => (scene
   ? (db.prepare('SELECT id, x, y, w, h, shape FROM scene_reveals WHERE scene_id = ? AND workspace_id = ?').all(scene, W(ws)) as { id: string; x: number; y: number; w: number; h: number; shape: string }[])
@@ -308,8 +311,8 @@ const sendReveals = (ws: string, sceneId: string) => { const reveals = revealsOf
 /** Everyone gets the walls (their screen needs them to work out what is hidden); a secret door looks like any other wall until the GM changes it. */
 function wallsFor(c: Conn, scene: string | null) {
   if (!scene) return []
-  return (db.prepare('SELECT id, x1, y1, x2, y2, kind, open, locked FROM scene_walls WHERE scene_id = ? AND workspace_id = ?').all(scene, W(c.ws)) as WallDb[])
-    .map((w) => ({ id: w.id, locked: !!w.locked, x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, kind: w.kind === 'secret' && c.role !== 'gm' ? (w.open ? 'door' : 'wall') : w.kind, open: !!w.open }))
+  return (db.prepare('SELECT id, x1, y1, x2, y2, kind, open, locked, top FROM scene_walls WHERE scene_id = ? AND workspace_id = ?').all(scene, W(c.ws)) as WallDb[])
+    .map((w) => ({ id: w.id, locked: !!w.locked, ...(w.top ? { top: w.top } : {}), x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, kind: w.kind === 'secret' && c.role !== 'gm' ? (w.open ? 'door' : 'wall') : w.kind, open: !!w.open }))
 }
 /** Light given off by tokens, hidden ones too: a torch in the dark is seen whoever carries it. Placed fog and magical darkness ride along as `obscure`. */
 function lightsOf(ws: string, scene: string | null) {
@@ -362,7 +365,8 @@ function trackMove(ws: string, before: TokenRow, after: TokenRow) {
   const mine = after.owners.length > 0
   const foes = combat.list.filter((x) => x.tokenId && x.tokenId !== after.id && !x.done && !x.reaction && x.id !== who.id)
     .map((x) => ({ x, t: tokenRow(x.tokenId!, ws) })).filter((p): p is { x: typeof p.x; t: TokenRow } => !!p.t && p.t.sceneId === after.sceneId && !p.t.hidden && (p.t.owners.length > 0) !== mine)
-  for (const id of leftReach({ id: after.id, x: before.x, y: before.y }, after, foes.map((p) => ({ id: p.t.id, x: p.t.x, y: p.t.y })), sc.grid_size)) {
+  const z = (t: TokenRow) => (heightOf(t) / sc.dist) * sc.grid_size
+  for (const id of leftReach({ id: after.id, x: before.x, y: before.y, z: z(before) }, { ...after, z: z(after) }, foes.map((p) => ({ id: p.t.id, x: p.t.x, y: p.t.y, z: z(p.t) })), sc.grid_size)) {
     const foe = foes.find((p) => p.t.id === id)!.t
     postChat(ws, '', foe.name, 'emote', [], [{ t: 'text', text: `can make an opportunity attack against ${after.name}` }])
     for (const c of inWorld(ws)) if (c.role === 'gm' || foe.owners.includes(c.user.id)) send(c, { t: 'threat', from: foe.id, fromName: foe.name, target: after.id, targetName: after.name })
@@ -436,9 +440,9 @@ function postChat(ws: string, userId: string, name: string, kind: Kind, to: stri
   for (const x of inWorld(ws)) if (readable(msg, x.user.id, x.role === 'gm')) send(x, { t: 'chat.msg', msg: { ...msg } })
 }
 
-interface DrawingDb { id: string; scene_id: string; user_id: string; kind: string; points: string; color: string; width: number; fill: string; text: string; gm_only: number; terrain: number }
+interface DrawingDb { id: string; scene_id: string; user_id: string; kind: string; points: string; color: string; width: number; fill: string; text: string; gm_only: number; terrain: number; token_id?: string | null }
 const drawingJson = (r: DrawingDb) => ({
-  id: r.id, sceneId: r.scene_id, userId: r.user_id, kind: r.kind, points: parse<{ x: number; y: number }[]>(r.points, []), color: r.color, width: r.width, fill: r.fill, text: r.text, gmOnly: !!r.gm_only, terrain: !!r.terrain,
+  id: r.id, sceneId: r.scene_id, userId: r.user_id, kind: r.kind, points: parse<{ x: number; y: number }[]>(r.points, []), color: r.color, width: r.width, fill: r.fill, text: r.text, gmOnly: !!r.gm_only, terrain: !!r.terrain, ...(r.token_id ? { tokenId: r.token_id } : {}),
 })
 interface PinDb { id: string; x: number; y: number; label: string; page_id: string | null; gm_only: number }
 /** Pins on a scene; the GM's own are left out for everyone else. */
@@ -691,6 +695,9 @@ function emitToken(ws: string, before: TokenRow | null, after: TokenRow | null) 
     const hp = (t: TokenRow) => (t.data.hp as { value?: number; max?: number } | undefined)
     if (hp(before)?.value !== hp(after)?.value) logEvent(ws, 'hp', sceneId, { id: after.id, name: after.name, value: hp(after)?.value ?? null, max: hp(after)?.max ?? null })
   }
+  // spell areas that move with the token go where it went; one whose token is gone stays where it was
+  if (before && after && (before.x !== after.x || before.y !== after.y)) carryAreas(ws, after.id, sceneId, after.x - before.x, after.y - before.y)
+  else if (before && !after) db.prepare('UPDATE drawings SET token_id = NULL WHERE token_id = ?').run(before.id)
   const glows = (t: TokenRow | null) => { const l = t?.data.light as { bright?: number; dim?: number } | undefined; return !!t?.data.obscure || (!!l && ((l.bright ?? 0) > 0 || (l.dim ?? 0) > 0)) }
   if (glows(before) || glows(after)) sendLights(ws, sceneId)
   for (const c of inWorld(ws)) {
@@ -701,6 +708,16 @@ function emitToken(ws: string, before: TokenRow | null, after: TokenRow | null) 
   }
   // whatever this changed about who can see what is worked out a moment later, once, however many changes came together
   scheduleSight(ws, sceneId)
+}
+
+function carryAreas(ws: string, tokenId: string, sceneId: string, dx: number, dy: number) {
+  const rows = db.prepare('SELECT * FROM drawings WHERE token_id = ? AND scene_id = ?').all(tokenId, sceneId) as DrawingDb[]
+  for (const r of rows) {
+    const points = parse<{ x: number; y: number }[]>(r.points, []).map((p) => ({ x: p.x + dx, y: p.y + dy }))
+    db.prepare('UPDATE drawings SET points = ? WHERE id = ?').run(JSON.stringify(points), r.id)
+    const moved = drawingRow(r.id)!
+    for (const x of inWorld(ws)) if (x.scene === sceneId && (x.role === 'gm' || !moved.gmOnly)) send(x, { t: 'draw', drawing: moved })
+  }
 }
 
 const sightTimers = new Map<string, NodeJS.Timeout>()
@@ -1110,7 +1127,7 @@ async function handle(c: Conn, m: ClientMessage) {
         if (!before) continue
         if (!canMoveToken(c.role, c.user.id, before, settings)) { if (c.shown.has(before.id)) send(c, { t: 'token', token: shownToken(c, before) }); continue }
         // a player's token stops at walls: the step is refused and the token goes back to where the server has it
-        if (!gm && settings.wallsBlockMovement && blockedPath(before, mv, movementWalls(before.sceneId))) { send(c, { t: 'token', token: shownToken(c, before) }); continue }
+        if (!gm && settings.wallsBlockMovement && blockedPath(before, mv, movementWalls(before.sceneId, heightOf(before)))) { send(c, { t: 'token', token: shownToken(c, before) }); continue }
         upd.run(mv.x, mv.y, mv.rotation ?? before.rotation, now(), mv.id)
         const after = tokenRow(mv.id, ws)!
         emitToken(ws, before, after)
@@ -1573,9 +1590,9 @@ async function handle(c: Conn, m: ClientMessage) {
     case 'wall.add': {
       if (!gm) return nack(c, m, 'only the GM can do that')
       if (!sceneRow(m.sceneId, ws)) return nack(c, m, 'no such scene')
-      const ins = db.prepare('INSERT INTO scene_walls(id,scene_id,workspace_id,x1,y1,x2,y2,kind) VALUES(?,?,?,?,?,?,?,?)')
+      const ins = db.prepare('INSERT INTO scene_walls(id,scene_id,workspace_id,x1,y1,x2,y2,kind,top) VALUES(?,?,?,?,?,?,?,?,?)')
       const made: string[] = []
-      db.transaction(() => { for (const w of m.walls) if (w.x1 !== w.x2 || w.y1 !== w.y2) { const wid = uid(); made.push(wid); ins.run(wid, m.sceneId, ws, w.x1, w.y1, w.x2, w.y2, w.kind) } })()
+      db.transaction(() => { for (const w of m.walls) if (w.x1 !== w.x2 || w.y1 !== w.y2) { const wid = uid(); made.push(wid); ins.run(wid, m.sceneId, W(ws), w.x1, w.y1, w.x2, w.y2, w.kind, w.top ?? 0) } })()
       remember(c, 'scene_walls', made, [])
       return sendWalls(ws, m.sceneId)
     }
@@ -1784,6 +1801,11 @@ async function handle(c: Conn, m: ClientMessage) {
       if (p.text !== undefined) { sets.push('text = ?'); vals.push(p.text) }
       if (p.points !== undefined) { sets.push('points = ?'); vals.push(JSON.stringify(p.points)) }
       if (p.gmOnly !== undefined) { sets.push('gm_only = ?'); vals.push(p.gmOnly ? 1 : 0) }
+      if (p.tokenId !== undefined) {
+        const t = p.tokenId ? tokenRow(p.tokenId, ws) : null
+        if (p.tokenId && (!t || t.sceneId !== d.sceneId || !(gm || canMoveToken(c.role, c.user.id, t, settings)))) return nack(c, m, 'That token cannot carry it.')
+        sets.push('token_id = ?'); vals.push(p.tokenId)
+      }
       if (p.terrain !== undefined) { sets.push('terrain = ?'); vals.push(p.terrain && (d.kind === 'rect' || d.kind === 'ellipse' || (d.kind === 'polygon' && (p.points ?? d.points).length > 2)) ? 1 : 0) }
       if (!sets.length) return
       db.prepare(`UPDATE drawings SET ${sets.join(', ')} WHERE id = ?`).run(...vals, m.id)
