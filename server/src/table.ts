@@ -14,6 +14,7 @@ import { ALLOWED, AUDIO, VIDEO } from './routes/uploads.js'
 import { darknessAt } from './daylight.js'
 import { forReader, mayDelete, parseChat, readable, withInline, type Kind, type Part } from './chat.js'
 import { buildSight, canSee, type ObscureData, type Sight, type SightToken } from './sight.js'
+import { boundsOf, type RevealShape } from '../../web/src/tabletop/reveal.js'
 import { blockedPath, type MoveWall } from './movement.js'
 import { terrainExtra } from './terrain.js'
 import { playersOf, playsInWorld } from './players.js'
@@ -286,7 +287,23 @@ function tokensFor(c: Conn, scene: string | null) {
 interface WallDb { id: string; x1: number; y1: number; x2: number; y2: number; kind: string; open: number; locked?: number }
 const movementWalls = (sceneId: string) => db.prepare('SELECT x1, y1, x2, y2, kind, open FROM scene_walls WHERE scene_id = ?').all(sceneId) as MoveWall[]
 /** Areas of a scene the GM has shown to the players. */
-const revealsOf = (ws: string, scene: string | null) => (scene ? (db.prepare('SELECT id, x, y, w, h FROM scene_reveals WHERE scene_id = ? AND workspace_id = ?').all(scene, W(ws)) as { id: string; x: number; y: number; w: number; h: number }[]) : [])
+const revealsOf = (ws: string, scene: string | null) => (scene
+  ? (db.prepare('SELECT id, x, y, w, h, shape FROM scene_reveals WHERE scene_id = ? AND workspace_id = ?').all(scene, W(ws)) as { id: string; x: number; y: number; w: number; h: number; shape: string }[])
+    .map(({ shape, ...r }) => (shape ? { ...r, shape: parse<RevealShape | null>(shape, null) } : r))
+  : [])
+/** An area from a message: the box round its shape when it has one, so the box is always right. */
+const areaOf = (m: { x: number; y: number; w: number; h: number; shape?: RevealShape }) => {
+  const box = m.shape ? boundsOf(m.shape) : { x: m.x, y: m.y, w: m.w, h: m.h }
+  return { ...box, shape: m.shape ? JSON.stringify(m.shape) : '' }
+}
+/** Areas whose explored fog the GM put back since this person's screen last saved what they explored there. */
+function forgetsFor(c: Conn, scene: string | null) {
+  if (!scene || c.role === 'gm') return []
+  const saved = db.prepare('SELECT updated_at FROM scene_fog WHERE scene_id = ? AND user_id = ?').get(scene, c.user.id) as { updated_at: number } | undefined
+  if (!saved) return []
+  return (db.prepare('SELECT x, y, w, h, shape FROM scene_fog_forget WHERE scene_id = ? AND ts > ? ORDER BY ts').all(scene, saved.updated_at) as { x: number; y: number; w: number; h: number; shape: string }[])
+    .map(({ shape, ...r }) => (shape ? { ...r, shape: parse<RevealShape | null>(shape, null) } : r))
+}
 const sendReveals = (ws: string, sceneId: string) => { const reveals = revealsOf(ws, sceneId); for (const c of inWorld(ws)) if (c.scene === sceneId) send(c, { t: 'reveals', sceneId, reveals }); scheduleSight(ws, sceneId) }
 /** Everyone gets the walls (their screen needs them to work out what is hidden); a secret door looks like any other wall until the GM changes it. */
 function wallsFor(c: Conn, scene: string | null) {
@@ -442,7 +459,7 @@ function tilesFor(c: Conn, scene: string | null) {
 }
 const sendTiles = (ws: string, sceneId: string) => { for (const c of inWorld(ws)) if (c.scene === sceneId) send(c, { t: 'tiles', sceneId, tiles: tilesFor(c, sceneId) }) }
 
-const sceneState = (c: Conn) => ({ pins: pinsFor(c, c.scene), walls: wallsFor(c, c.scene), reveals: revealsOf(c.ws, c.scene), lights: lightsOf(c.ws, c.scene), fog: fogOf(c, c.scene), drawings: drawingsFor(c, c.scene), tiles: tilesFor(c, c.scene) })
+const sceneState = (c: Conn) => ({ pins: pinsFor(c, c.scene), walls: wallsFor(c, c.scene), reveals: revealsOf(c.ws, c.scene), lights: lightsOf(c.ws, c.scene), fog: fogOf(c, c.scene), forgets: forgetsFor(c, c.scene), drawings: drawingsFor(c, c.scene), tiles: tilesFor(c, c.scene) })
 
 function sendView(c: Conn) {
   send(c, { t: 'view', sceneId: c.scene, tokens: tokensFor(c, c.scene), ...sceneState(c) })
@@ -1606,7 +1623,8 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!gm) return nack(c, m, 'only the GM can do that')
       if (!sceneRow(m.sceneId, ws)) return nack(c, m, 'no such scene')
       if (revealsOf(ws, m.sceneId).length >= 200) return nack(c, m, 'That is as many shown areas as a scene can keep.')
-      db.prepare('INSERT INTO scene_reveals(id,scene_id,workspace_id,x,y,w,h) VALUES(?,?,?,?,?,?,?)').run(uid(), m.sceneId, W(ws), m.x, m.y, m.w, m.h)
+      const a = areaOf(m)
+      db.prepare('INSERT INTO scene_reveals(id,scene_id,workspace_id,x,y,w,h,shape) VALUES(?,?,?,?,?,?,?,?)').run(uid(), m.sceneId, W(ws), a.x, a.y, a.w, a.h, a.shape)
       return sendReveals(ws, m.sceneId)
     }
     case 'fog.unreveal': {
@@ -1615,6 +1633,17 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!r) return nack(c, m, 'no such area')
       db.prepare('DELETE FROM scene_reveals WHERE id = ?').run(m.id)
       return sendReveals(ws, r.s)
+    }
+    case 'fog.forget': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      if (!sceneRow(m.sceneId, ws)) return nack(c, m, 'no such scene')
+      const a = areaOf(m)
+      db.prepare('INSERT INTO scene_fog_forget(id,scene_id,workspace_id,ts,x,y,w,h,shape) VALUES(?,?,?,?,?,?,?,?,?)').run(uid(), m.sceneId, W(ws), now(), a.x, a.y, a.w, a.h, a.shape)
+      // a scene keeps the last hundred; a screen that has not saved since the oldest of them forgets what it explored altogether
+      db.prepare('DELETE FROM scene_fog_forget WHERE scene_id = ? AND id NOT IN (SELECT id FROM scene_fog_forget WHERE scene_id = ? ORDER BY ts DESC LIMIT 100)').run(m.sceneId, m.sceneId)
+      const area = { x: a.x, y: a.y, w: a.w, h: a.h, ...(m.shape ? { shape: m.shape } : {}) }
+      for (const x of inWorld(ws)) if (x.scene === m.sceneId && x.role !== 'gm') send(x, { t: 'fog.forget', sceneId: m.sceneId, area })
+      return
     }
     case 'fog.save': {
       if (c.role === 'spectator' || c.scene !== m.sceneId) return
@@ -1626,8 +1655,9 @@ async function handle(c: Conn, m: ClientMessage) {
     case 'fog.reset': {
       if (!gm) return nack(c, m, 'only the GM can do that')
       if (!sceneRow(m.sceneId, ws)) return nack(c, m, 'no such scene')
-      db.prepare('DELETE FROM scene_fog WHERE scene_id = ?').run(m.sceneId)
-      for (const x of inWorld(ws)) if (x.scene === m.sceneId) send(x, { t: 'fog.reset', sceneId: m.sceneId })
+      if (m.user) db.prepare('DELETE FROM scene_fog WHERE scene_id = ? AND user_id = ?').run(m.sceneId, m.user)
+      else db.prepare('DELETE FROM scene_fog WHERE scene_id = ?').run(m.sceneId)
+      for (const x of inWorld(ws)) if (x.scene === m.sceneId && (!m.user || x.user.id === m.user)) send(x, { t: 'fog.reset', sceneId: m.sceneId })
       return
     }
     case 'encounter.stage': {

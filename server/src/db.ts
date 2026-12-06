@@ -735,6 +735,19 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
   (d) => {
     for (const w of d.prepare('SELECT id FROM workspaces WHERE deleted_at IS NULL').all() as { id: string }[]) addGuide(d, w.id)
   },
+  // areas shown through the fog that are not rectangles (a shape, a brush stroke, a room), and areas whose explored fog the GM put back
+  `
+  ALTER TABLE scene_reveals ADD COLUMN shape TEXT NOT NULL DEFAULT '';
+  CREATE TABLE scene_fog_forget (
+    id TEXT PRIMARY KEY,
+    scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    ts INTEGER NOT NULL,
+    x REAL NOT NULL, y REAL NOT NULL, w REAL NOT NULL, h REAL NOT NULL,
+    shape TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX fog_forget_scene ON scene_fog_forget(scene_id);
+  `,
 ]
 
 export const SCHEMA_VERSION = migrations.length

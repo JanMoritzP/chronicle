@@ -8,6 +8,7 @@ import { blockedPath, reach } from './movement'
 import { terrainExtra } from './terrain'
 import { fitInside, needsPieces, pieceLimit, pieces, type Piece } from './picture'
 import { isLightSource, type Cursor, type Ruler, type Scene, type Token, type Weather } from './state'
+import { inReveal, revealPolys, roomAt, simplify, type Reveal } from './reveal'
 
 // The picture of a scene: background, grid, tokens, rulers, pings and other people's cursors, drawn with WebGL.
 // The engine knows nothing about the network. It reports what the person did through hooks and shows what it is told.
@@ -28,8 +29,12 @@ export interface Hooks {
   onDoor(id: string): void
   onDoorLock(id: string, locked: boolean): void
   /** the GM showed an area to the players, or took one back */
-  onReveal(r: { x: number; y: number; w: number; h: number }): void
+  onReveal(r: Reveal): void
   onUnreveal(id: string): void
+  /** the GM put the fog back over an area the players explored */
+  onForget(r: Reveal): void
+  /** something the person should be told in a line (a room that the walls do not close in) */
+  onNotice?(text: string): void
   /** the GM held Alt and Shift: ping here and bring everyone to look at it */
   onPull(p: Pt): void
   onPinPlace(p: Pt): void
@@ -56,7 +61,9 @@ export interface Hooks {
   onHover?(id: string | null, at: Pt): void
   colorOf(userId: string): number
 }
-export type Tool = 'select' | 'ruler' | 'wall' | 'erase' | 'draw' | 'reveal' | 'conceal' | 'pin' | 'light' | 'align'
+export type Tool = 'select' | 'ruler' | 'wall' | 'erase' | 'draw' | 'reveal' | 'conceal' | 'forget' | 'pin' | 'light' | 'align'
+/** How the GM marks an area to show or to put the fog back over: a box, corners clicked one by one, a brush, or the room clicked. */
+export type FogShape = 'rect' | 'poly' | 'brush' | 'room'
 
 const textures = new Map<string, Promise<Texture | null>>()
 /** Images come from our own server behind the login cookie, so they are fetched rather than handed to the loader by address. */
@@ -221,6 +228,11 @@ export class TableEngine {
   private revealG = new Graphics()
   private wallPoly: Pt[] = []
   private lastClick = { t: 0, x: 0, y: 0 }
+  private fogShape: FogShape = 'rect'
+  /** across the brush, in cells */
+  private brushCells = 2
+  private fogPoly: Pt[] = []
+  private brushPts: Pt[] = []
   private fog!: FogLayer
   private turnId: string | null = null
   private me = { id: '', gm: true, canDoors: false }
@@ -237,7 +249,7 @@ export class TableEngine {
   setGmLight(on: boolean) { this.gmLight = on; if (this.ready) this.fog.configure(this.scene, this.fogMode) }
   private shared = false
   private isViewer(t: Token) { const p = this.preview; return t.data?.sharedSight === true || (p ? p.tokens.includes(t.id) || t.owners.some((o) => p.users.includes(o)) : this.shared ? t.owners.length > 0 : t.owners.includes(this.me.id)) }
-  private drag: null | { kind: 'pan' | 'tokens' | 'ruler' | 'marquee' | 'draw' | 'tile' | 'wallend' | 'wallrect' | 'revealrect' | 'alignrect' | 'drawmove' | 'pinmove'; /** the drawing being moved */ drawing?: Drawing; /** the pin being moved */ pin?: Pin; start: Pt; screen: Pt; origins?: Map<string, Pt>; lead?: string; /** how far dragged tokens are from where they started, and how far they were when last sent */ off?: Pt; sentOff?: Pt; moved: boolean; sent: number; /** wall ends that move together, and where they went */ ends?: { id: string; end: 1 | 2 }[]; to?: Pt; /** the mouse button that began it */ button?: number } = null
+  private drag: null | { kind: 'pan' | 'tokens' | 'ruler' | 'marquee' | 'draw' | 'tile' | 'wallend' | 'wallrect' | 'revealrect' | 'alignrect' | 'drawmove' | 'pinmove' | 'brush'; /** the drawing being moved */ drawing?: Drawing; /** the pin being moved */ pin?: Pin; start: Pt; screen: Pt; origins?: Map<string, Pt>; lead?: string; /** how far dragged tokens are from where they started, and how far they were when last sent */ off?: Pt; sentOff?: Pt; moved: boolean; sent: number; /** wall ends that move together, and where they went */ ends?: { id: string; end: 1 | 2 }[]; to?: Pt; /** the mouse button that began it */ button?: number } = null
   private pointers = new Map<number, Pt>()
   private pinch: null | { dist: number; scale: number } = null
   private longPress: number | undefined
@@ -861,7 +873,7 @@ export class TableEngine {
     if (!this.ready) return
     this.fog.configure(this.scene, this.fogMode)
     if (this.preview) void this.fog.loadExplored(null)
-    else if (was) void this.fog.loadExplored(this.explored)
+    else if (was) void this.fog.loadExplored(this.explored, this.forgets)
     this.drawWalls()
     this.refreshVision()
   }
@@ -954,7 +966,10 @@ export class TableEngine {
     this.fog.setLights(lights)
     for (const v of this.views.values()) this.placeShadow(v)
   }
-  setExplored(png: string | null) { this.poke(); this.explored = png; if (this.ready && !this.preview) void this.fog.loadExplored(png) }
+  private forgets: Rect[] = []
+  setExplored(png: string | null, forgets: Rect[] = []) { this.poke(); this.explored = png; this.forgets = forgets; if (this.ready && !this.preview) void this.fog.loadExplored(png, forgets) }
+  /** The GM put the fog back over an area: what was explored there is forgotten. */
+  forgetExplored(areas: Rect[]) { this.poke(); this.forgets = [...this.forgets, ...areas]; if (this.ready && !this.preview) this.fog.forget(areas) }
   setWallKind(kind: Wall['kind']) { this.wallKind = kind }
   /** Walls drawn as lines one after another, or as a rectangle in one drag. */
   setWallShape(shape: 'line' | 'rect') { this.wallShape = shape }
@@ -1014,7 +1029,28 @@ export class TableEngine {
     g.clear()
     if (!this.ready || !this.me.gm || this.preview) return
     const k = 1 / this.world.scale.x
-    for (const r of this.reveals) g.rect(r.x, r.y, r.w, r.h).fill({ color: 0x4caf50, alpha: 0.08 }).stroke({ width: 2 * k, color: 0x4caf50, alpha: 0.7 })
+    for (const r of this.reveals) {
+      if (r.shape?.kind === 'brush') {
+        // a brush stroke shows as one band, not the many pieces it is filled with
+        const p = r.shape.points
+        g.moveTo(p[0].x, p[0].y)
+        for (const q of p.slice(1)) g.lineTo(q.x, q.y)
+        if (p.length === 1) g.lineTo(p[0].x + 0.01, p[0].y)
+        g.stroke({ width: r.shape.r * 2, color: 0x4caf50, alpha: 0.1, cap: 'round', join: 'round' })
+        continue
+      }
+      for (const poly of revealPolys(r)) g.poly(poly.flatMap((q) => [q.x, q.y])).fill({ color: 0x4caf50, alpha: 0.08 }).stroke({ width: 2 * k, color: 0x4caf50, alpha: r.shape?.kind === 'cells' ? 0.35 : 0.7 })
+    }
+  }
+  /** The stroke of the brush while it is being dragged. */
+  private drawBrush() {
+    const p = this.brushPts
+    if (!p.length) return
+    const g = this.wallPreview.clear()
+    g.moveTo(p[0].x, p[0].y)
+    for (const q of p.slice(1)) g.lineTo(q.x, q.y)
+    if (p.length === 1) g.lineTo(p[0].x + 0.01, p[0].y)
+    g.stroke({ width: this.brushRadius() * 2, color: this.fogColour(), alpha: 0.3, cap: 'round', join: 'round' })
   }
   setTiles(list: Tile[]) {
     this.poke()
@@ -1296,6 +1332,60 @@ export class TableEngine {
     if (pts.length >= 3) this.hooks.onDraw({ ...this.drawStyle, points: pts })
   }
 
+  /** How areas are marked with the show and forget tools, and how wide the brush is in cells. */
+  setFogShape(shape: FogShape, cells: number) { this.fogShape = shape; this.brushCells = cells; this.fogPoly = []; this.wallPreview.clear() }
+  private brushRadius() { return ((this.scene?.gridSize ?? 100) * this.brushCells) / 2 }
+  private fogArea(area: Reveal) { if (this.tool === 'forget') this.hooks.onForget(area); else this.hooks.onReveal(area) }
+  private fogColour() { return this.tool === 'forget' ? 0x8e7cc3 : 0x4caf50 }
+  /** Ends the shape being clicked out for the fog and sends it. */
+  finishFogPoly() { this.poke()
+    const p = this.fogPoly.slice(0, 600)
+    this.fogPoly = []
+    this.wallPreview.clear()
+    if (p.length < 3) return
+    const xs = p.map((q) => q.x), ys = p.map((q) => q.y)
+    const x = Math.min(...xs), y = Math.min(...ys), w = Math.max(...xs) - x, h = Math.max(...ys) - y
+    if (w > 4 && h > 4) this.fogArea({ x, y, w, h, shape: { kind: 'poly', points: p } })
+  }
+  private drawFogPoly(to: Pt | null) {
+    const p = to ? [...this.fogPoly, to] : this.fogPoly
+    const k = 1 / this.world.scale.x
+    const g = this.wallPreview.clear()
+    if (!p.length) return
+    g.moveTo(p[0].x, p[0].y)
+    for (const q of p.slice(1)) g.lineTo(q.x, q.y)
+    if (p.length > 2) g.closePath().fill({ color: this.fogColour(), alpha: 0.12 })
+    g.stroke({ width: 2 * k, color: this.fogColour(), alpha: 0.9 })
+    for (const q of this.fogPoly) g.circle(q.x, q.y, 4 * k).fill({ color: this.fogColour() })
+  }
+  /** The room round a point, from the walls: shown or forgotten in one click. */
+  private fogRoom(at: Pt) {
+    const s = this.scene
+    if (!s) return
+    const rects = roomAt(at, this.walls, { size: s.gridSize, x: s.gridX ?? 0, y: s.gridY ?? 0, width: s.width, height: s.height })
+    if (!rects || !rects.length) { this.hooks.onNotice?.('The walls do not close this room in. Close the gaps with walls or doors, or mark the area with a shape.'); return }
+    for (let i = 0; i < rects.length; i += 3000) {
+      const part = rects.slice(i, i + 3000)
+      const x = Math.min(...part.map((r) => r[0])), y = Math.min(...part.map((r) => r[1]))
+      const w = Math.max(...part.map((r) => r[0] + r[2])) - x, h = Math.max(...part.map((r) => r[1] + r[3])) - y
+      this.fogArea({ x, y, w, h, shape: { kind: 'cells', rects: part } })
+    }
+  }
+  private finishBrush() {
+    const r = this.brushRadius()
+    const pts = simplify(this.brushPts, r / 5)
+    this.brushPts = []
+    this.wallPreview.clear()
+    // a long stroke goes as several areas that overlap by a point
+    for (let i = 0; i < pts.length; i += 599) {
+      const part = pts.slice(i, i + 600)
+      if (!part.length || (i && part.length < 2)) break
+      const xs = part.map((q) => q.x), ys = part.map((q) => q.y)
+      const x = Math.min(...xs) - r, y = Math.min(...ys) - r
+      this.fogArea({ x, y, w: Math.max(...xs) + r - x, h: Math.max(...ys) + r - y, shape: { kind: 'brush', r, points: part } })
+    }
+  }
+
   /** Ends the wall being drawn and sends it. */
   finishWalls() { this.poke();
     const p = this.wallPoly
@@ -1360,7 +1450,7 @@ export class TableEngine {
     }
   }
 
-  setTool(tool: Tool) { this.poke(); this.tool = tool; this.rulerBase = []; this.polyPts = []; this.strokeG.removeChildren().forEach((c) => c.destroy({ children: true })); this.wallPoly = []; this.wallPreview.clear(); this.drawWalls(); if (this.ready) this.app.canvas.style.cursor = tool === 'ruler' ? 'crosshair' : '' }
+  setTool(tool: Tool) { this.poke(); this.tool = tool; this.rulerBase = []; this.polyPts = []; this.fogPoly = []; this.brushPts = []; this.strokeG.removeChildren().forEach((c) => c.destroy({ children: true })); this.wallPoly = []; this.wallPreview.clear(); this.drawWalls(); if (this.ready) this.app.canvas.style.cursor = tool === 'ruler' ? 'crosshair' : '' }
 
   setOthers(cursors: Record<string, Cursor>, rulers: Record<string, Ruler>) { this.poke();
     if (!this.ready) return
@@ -1497,10 +1587,24 @@ export class TableEngine {
       this.drag = { kind: 'wallrect', start, screen, moved: false, sent: 0 }
       return
     }
-    if (!pan && this.me.gm && this.tool === 'reveal') { this.drag = { kind: 'revealrect', start: world, screen, moved: false, sent: 0 }; return }
+    if (!pan && this.me.gm && (this.tool === 'reveal' || this.tool === 'forget')) {
+      if (this.fogShape === 'rect') this.drag = { kind: 'revealrect', start: world, screen, moved: false, sent: 0 }
+      else if (this.fogShape === 'brush') { this.brushPts = [world]; this.drag = { kind: 'brush', start: world, screen, moved: false, sent: 0 }; this.drawBrush() }
+      else if (this.fogShape === 'room') this.fogRoom(world)
+      else {
+        const now = performance.now()
+        const again = now - this.lastClick.t < 350 && Math.hypot(world.x - this.lastClick.x, world.y - this.lastClick.y) < 4 / this.world.scale.x
+        this.lastClick = { t: now, x: world.x, y: world.y }
+        const first = this.fogPoly[0]
+        if (again || (first && this.fogPoly.length > 2 && Math.hypot(world.x - first.x, world.y - first.y) < 10 / this.world.scale.x)) { this.finishFogPoly(); return }
+        this.fogPoly.push(world)
+        this.drawFogPoly(null)
+      }
+      return
+    }
     if (!pan && this.me.gm && this.tool === 'align') { this.drag = { kind: 'alignrect', start: world, screen, moved: false, sent: 0 }; return }
     if (!pan && this.me.gm && this.tool === 'conceal') {
-      const r = [...this.reveals].reverse().find((x) => world.x >= x.x && world.x <= x.x + x.w && world.y >= x.y && world.y <= x.y + x.h)
+      const r = [...this.reveals].reverse().find((x) => inReveal(x, world))
       if (r?.id) this.hooks.onUnreveal(r.id)
       return
     }
@@ -1630,6 +1734,7 @@ export class TableEngine {
     }
     const world = this.toWorld(screen)
     const now = performance.now()
+    if ((this.tool === 'reveal' || this.tool === 'forget') && this.fogPoly.length) this.drawFogPoly(world)
     if (this.tool === 'wall' && this.wallPoly.length) {
       const last = this.wallPoly[this.wallPoly.length - 1], to = this.snapWall(world)
       this.wallPreview.clear().moveTo(last.x, last.y).lineTo(to.x, to.y).stroke({ width: 3 / this.world.scale.x, color: 0xffd23f, alpha: 0.9 })
@@ -1686,7 +1791,12 @@ export class TableEngine {
       case 'revealrect': {
         const to = d.kind === 'wallrect' ? this.snapWall(world) : world
         const k = 1 / this.world.scale.x
-        this.wallPreview.clear().rect(Math.min(d.start.x, to.x), Math.min(d.start.y, to.y), Math.abs(to.x - d.start.x), Math.abs(to.y - d.start.y)).stroke({ width: 3 * k, color: d.kind === 'wallrect' ? 0xffd23f : d.kind === 'alignrect' ? 0x29b6f6 : 0x4caf50, alpha: 0.9 })
+        this.wallPreview.clear().rect(Math.min(d.start.x, to.x), Math.min(d.start.y, to.y), Math.abs(to.x - d.start.x), Math.abs(to.y - d.start.y)).stroke({ width: 3 * k, color: d.kind === 'wallrect' ? 0xffd23f : d.kind === 'alignrect' ? 0x29b6f6 : this.fogColour(), alpha: 0.9 })
+        break
+      }
+      case 'brush': {
+        const last = this.brushPts[this.brushPts.length - 1]
+        if (Math.hypot(world.x - last.x, world.y - last.y) > this.brushRadius() / 4) { this.brushPts.push(world); this.drawBrush() }
         break
       }
       case 'pinmove': {
@@ -1817,9 +1927,10 @@ export class TableEngine {
       const [x0, x1, y0, y1] = [Math.min(d.start.x, to.x), Math.max(d.start.x, to.x), Math.min(d.start.y, to.y), Math.max(d.start.y, to.y)]
       if (d.moved && x1 - x0 > 4 && y1 - y0 > 4) {
         if (d.kind === 'wallrect') this.hooks.onWallAdd([{ x1: x0, y1: y0, x2: x1, y2: y0, kind: this.wallKind }, { x1: x1, y1: y0, x2: x1, y2: y1, kind: this.wallKind }, { x1: x1, y1: y1, x2: x0, y2: y1, kind: this.wallKind }, { x1: x0, y1: y1, x2: x0, y2: y0, kind: this.wallKind }])
-        else this.hooks.onReveal({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
+        else this.fogArea({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
       }
     }
+    if (d.kind === 'brush') this.finishBrush()
     // a click on the end of a wall, without dragging, starts a new wall from that point as before
     if (d.kind === 'wallend' && !d.moved) this.wallPoly.push(d.start)
     if (d.kind === 'wallend' && d.moved && d.to) {

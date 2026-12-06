@@ -3,6 +3,7 @@ import type { Pt } from './grid'
 import type { Scene } from './state'
 import { coneOf, pointInPolygon, sightWithAreas, visibility, type Obscure, type Seg } from './visibility'
 import { cloudTexture, colorNum, fan, flatTexture, glowTexture, lightTexture, mix, phaseOf, quad, shaftTexture, skyLight, stretchFan, wave } from './fx'
+import { revealPolys, type Reveal } from './reveal'
 
 // Fog of war and light. A player sees what their own tokens can see (walls block sight) and that is also lit (by the sky, a light source,
 // or the token's darkvision). What they have seen stays on the map, dimmed.
@@ -19,7 +20,8 @@ const GM_DARKNESS = 0.6
 export const darknessOf = (s: Pick<Scene, 'darkness' | 'lighting'>) => (s.lighting === false ? 0 : s.darkness)
 
 export interface Wall { id: string; x1: number; y1: number; x2: number; y2: number; kind: 'wall' | 'door' | 'secret' | 'window' | 'oneway' | 'terrain'; open: boolean; locked?: boolean }
-export interface Rect { id?: string; x: number; y: number; w: number; h: number }
+/** An area the GM showed the players (or put the fog back over): a box, with its shape when it is not that box. */
+export type Rect = Reveal
 export interface Light { id: string; x: number; y: number; bright?: number; dim?: number; color?: string; animation?: 'flicker' | 'pulse'; /** degrees across, 360 or none is a full circle */ angle?: number; /** where a cone points, degrees clockwise from the top */ dir?: number; /** not a light but a cloud of fog or magical darkness, radius in the scene's unit */ obscure?: ObscureArea }
 export interface ObscureArea { kind: 'darkness' | 'fog'; radius: number; off?: boolean }
 /** `dark` is the farthest the token sees in the dark by any sense; blindsight and truesight also see into fog and magical darkness. */
@@ -201,8 +203,8 @@ export class FogLayer {
     if (this.mode === 'player' && this.areas.length) this.paintClouds(now)
   }
 
-  /** Brings back the explored area that was stored on the server. */
-  async loadExplored(png: string | null) {
+  /** Brings back the explored area that was stored on the server, less the areas the GM put the fog back over since. */
+  async loadExplored(png: string | null, forgets: Rect[] = []) {
     if (!this.e) return
     this.app.renderer.render({ container: new Container(), target: this.e, clear: true })
     if (png) {
@@ -217,6 +219,23 @@ export class FogLayer {
       } catch { /* a damaged picture just means nothing was explored */ }
     }
     this.dirtyExplored = false
+    if (png && forgets.length) this.forget(forgets)
+    else this.update()
+  }
+
+  /** Puts the fog back over areas: what was explored there is forgotten (what the tokens see now is explored again at once). */
+  forget(areas: Rect[]) {
+    if (!this.e || !areas.length) return
+    const k = this.k
+    const g = new Graphics()
+    for (const poly of areas.flatMap(revealPolys)) if (poly.length > 2) g.poly(poly.flatMap((p) => [p.x * k, p.y * k])).fill({ color: 0xffffff })
+    g.blendMode = 'erase'
+    const c = new Container()
+    c.addChild(g)
+    this.app.renderer.render({ container: c, target: this.e, clear: false })
+    c.destroy({ children: true })
+    this.dirtyExplored = true
+    this.scheduleSave()
     this.update()
   }
 
@@ -312,7 +331,11 @@ export class FogLayer {
         this.lightC.addChild(m)
       }
     }
-    for (const r of this.reveals) this.lightC.addChild(new Graphics().rect(r.x * k, r.y * k, r.w * k, r.h * k).fill({ color: day ? 0xffffff : mix(skyLight(darkness, null), 0xffffff, 0.6) }))
+    if (this.reveals.length) {
+      const g = new Graphics()
+      for (const poly of this.reveals.flatMap(revealPolys)) g.poly(poly.flatMap((p) => [p.x * k, p.y * k])).fill({ color: day ? 0xffffff : mix(skyLight(darkness, null), 0xffffff, 0.6) })
+      this.lightC.addChild(g)
+    }
     // magical darkness swallows every light inside it
     for (const a of this.areas) {
       if (a.kind !== 'darkness') continue
@@ -397,8 +420,8 @@ export class FogLayer {
       return polys
     })
     this.sensed = sensed
-    const rectPoly = (r: Rect): Pt[] => [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x + r.w, y: r.y + r.h }, { x: r.x, y: r.y + r.h }]
-    for (const r of this.reveals) this.seen.push(rectPoly(r))
+    const shown = this.reveals.flatMap(revealPolys)
+    this.seen.push(...shown)
     const seenG = new Graphics()
     for (const poly of this.seen) if (poly.length > 2) seenG.poly(flat(poly)).fill({ color: 0xffffff, alpha: 1 })
     this.app.renderer.render({ container: seenG, target: this.v, clear: true, clearColor: clear })
@@ -443,7 +466,7 @@ export class FogLayer {
         const poly = carve(vw, this.px(vw.dark), 0.85)
         if (poly) dvC.addChildAt(fan(vw, poly, this.px(vw.dark), k, flatTexture()), 0)
       }
-      for (const r of this.reveals) { this.lit.push(rectPoly(r)); const g = new Graphics().poly(flat(rectPoly(r))).fill({ color: 0xffffff, alpha: 0.9 }); g.blendMode = 'erase'; darkC.addChild(g) }
+      for (const poly of shown) { this.lit.push(poly); const g = new Graphics().poly(flat(poly)).fill({ color: 0xffffff, alpha: 0.9 }); g.blendMode = 'erase'; darkC.addChild(g) }
     }
     if (!gm) {
       this.app.renderer.render({ container: darkC, target: this.d, clear: true, clearColor: clear })
@@ -499,7 +522,7 @@ export class FogLayer {
     this.areaMask.clear()
     if (areas.length && this.areaOut) {
       this.paintClouds(performance.now())
-      for (const poly of [...open, ...this.reveals.map(rectPoly)]) if (poly.length > 2) this.areaMask.poly(poly.flatMap((p) => [p.x, p.y])).fill({ color: 0xffffff })
+      for (const poly of [...open, ...shown]) if (poly.length > 2) this.areaMask.poly(poly.flatMap((p) => [p.x, p.y])).fill({ color: 0xffffff })
     }
     if (this.areaOut) this.areaOut.visible = areas.length > 0
     this.lastMs = performance.now() - t0

@@ -2972,3 +2972,85 @@ test('damage rises off a token as a number that fades away', { tag: '@feature:ta
   // and it is gone again a moment later
   await expect(async () => { expect((await app.screenshot({ clip: above })).equals(before)).toBe(true) }).toPass({ timeout: 4000 })
 })
+
+test('the GM shows a room in one click, a shape or a brush stroke through the fog, and takes each back', { tag: '@feature:table.fog-shapes' }, async ({ app, as, world }) => {
+  await grantAccess(world.id, 'editor')
+  await app.reload()
+  const errors: string[] = []
+  app.on('pageerror', (e) => errors.push(e.message))
+  await openTable(app)
+  await makeScene(app, 'Cellars')
+  await makeToken(app, 'Rat')
+  const rat = await firstTokenAt(app)
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene' }).click()
+  await app.getByLabel(/Fog of war/).click()
+  await expect(app.getByLabel(/Fog of war/)).toBeChecked()
+  // a closed room round the rat
+  await app.getByRole('button', { name: 'Draw walls' }).click()
+  for (const [dx, dy] of [[-90, -90], [90, -90], [90, 90], [-90, 90], [-90, -90]]) await app.mouse.click(rat.x + dx, rat.y + dy)
+  await app.mouse.dblclick(rat.x - 90, rat.y - 90)
+  await app.keyboard.press('Escape')
+
+  const { page: player } = await as('editor', world.id)
+  await player.goto('/')
+  await openTable(player)
+  // a player with no token there is told of no token at all until the rat is in a shown area
+  const seen = player.getByRole('list', { name: 'Tokens on this scene' }).getByRole('button', { name: /Rat/ })
+  await player.waitForTimeout(800)
+  await expect(seen).toHaveCount(0)
+
+  const opts = app.getByRole('group', { name: 'How to mark the area' })
+  const show = async () => { await app.getByRole('button', { name: 'Show an area' }).click() }
+  const hide = async () => {
+    await app.getByRole('button', { name: 'Hide a shown area' }).click()
+    await app.mouse.click(rat.x, rat.y)
+    await expect(seen).toHaveCount(0)
+  }
+
+  // the room: one click inside it
+  await show()
+  await opts.getByRole('button', { name: 'Room' }).click()
+  await app.mouse.click(rat.x + 40, rat.y + 30)
+  await expect(seen).toHaveCount(1)
+  await hide()
+
+  // outside the walls nothing closes the room in: the GM is told so
+  await show()
+  await opts.getByRole('button', { name: 'Room' }).click()
+  await app.mouse.click(rat.x + 160, rat.y + 160)
+  await expect(app.getByRole('dialog')).toContainText('The walls do not close this room in')
+  await app.getByRole('dialog').getByRole('button', { name: 'OK' }).click()
+
+  // a shape clicked out corner by corner, closed with Enter
+  await opts.getByRole('button', { name: 'Shape' }).click()
+  for (const [dx, dy] of [[-40, -40], [50, -30], [0, 50]]) await app.mouse.click(rat.x + dx, rat.y + dy)
+  await app.keyboard.press('Enter')
+  await expect(seen).toHaveCount(1)
+  await hide()
+
+  // a stroke of the brush over the rat
+  await show()
+  await opts.getByRole('button', { name: 'Brush' }).click()
+  await app.mouse.move(rat.x - 60, rat.y)
+  await app.mouse.down()
+  await app.mouse.move(rat.x, rat.y + 2, { steps: 6 })
+  await app.mouse.move(rat.x + 60, rat.y, { steps: 6 })
+  await app.mouse.up()
+  await expect(seen).toHaveCount(1)
+  await hide()
+
+  // putting the fog back, and forgetting one player's map, go through without a fuss
+  await app.getByRole('button', { name: 'Put the fog back' }).click()
+  await app.getByRole('group', { name: 'How to mark the area' }).getByRole('button', { name: 'Rectangle' }).click()
+  await app.mouse.move(rat.x - 50, rat.y - 50)
+  await app.mouse.down()
+  await app.mouse.move(rat.x + 50, rat.y + 50, { steps: 5 })
+  await app.mouse.up()
+  await app.keyboard.press('Escape')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene' }).click()
+  await app.getByTitle('Whose explored map to forget').click()
+  await app.getByRole('option', { name: 'e2e-editor' }).click()
+  await app.getByRole('button', { name: 'Forget what they explored' }).click()
+  await expect(app.getByRole('alert')).toHaveCount(0)
+  expect(errors).toEqual([])
+})

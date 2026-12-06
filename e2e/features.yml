@@ -972,6 +972,9 @@ areas:
       - id: table.fog
         name: "Fog of war and darkness are switched on per scene and kept"
         files: [web/src/components/Tabletop.tsx]
+      - id: table.fog-shapes
+        name: "Showing a room in one click, a shape or a brush stroke through the fog; putting the fog back over an area; forgetting one player's map"
+        files: [web/src/tabletop/reveal.ts, web/src/tabletop/fog.ts, web/src/tabletop/engine.ts, server/src/table.ts]
       - id: table.walls-draw
         name: "Drawing walls, doors and windows on the canvas, and the fog a player sees"
         status: planned

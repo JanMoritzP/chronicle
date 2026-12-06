@@ -99,6 +99,8 @@ interface TableState {
   lights: Light[]
   /** The explored area of this scene for this person, as a PNG in base64 */
   fog: string | null
+  /** areas whose explored fog the GM put back since this person's screen last saved what they explored */
+  forgets: Rect[]
   handouts: Handout[]
   rolltables: RollTable[]
   decks: Deck[]
@@ -116,7 +118,7 @@ interface TableState {
 
 export const useTable = create<TableState>(() => ({
   conn: 'closed', you: null, role: 'spectator', settings: DEFAULT_SETTINGS, scenes: [], active: null, sceneId: null, tokens: [], online: [], members: [],
-  selected: [], cursors: {}, rulers: {}, targets: {}, undo: { undo: 0, redo: 0, at: 0 }, chat: [], unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, selectedDrawing: null, selectedPin: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '', tableId: null, tables: [],
+  selected: [], cursors: {}, rulers: {}, targets: {}, undo: { undo: 0, redo: 0, at: 0 }, chat: [], unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, selectedDrawing: null, selectedPin: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '', tableId: null, tables: [],
 }))
 
 type Listener = (m: any) => void
@@ -134,11 +136,11 @@ export function applyMessage(m: any) {
       // after a reconnect the same scene comes back: what the person had selected stays selected
       set((s) => ({
         you: m.you, role: m.you.role, settings: { ...DEFAULT_SETTINGS, ...m.settings }, scenes: m.scenes, active: m.active, sceneId: m.sceneId,
-        handouts: m.handouts ?? [], rolltables: m.rolltables ?? [], decks: m.decks ?? [], jukebox: m.jukebox ?? { tracks: [], playing: [] }, ready: m.ready ?? null, triggers: m.triggers ?? [], tokens: m.tokens, online: m.online, members: m.members ?? [], chat: m.chat ?? [], unread: 0, combat: m.combat ?? NO_COMBAT, drawings: m.drawings ?? [], tiles: m.tiles ?? [], selectedTile: m.sceneId === s.sceneId && (m.tiles ?? []).some((t: Tile) => t.id === s.selectedTile) ? s.selectedTile : null, walls: m.walls ?? [], lights: m.lights ?? [], fog: m.fog ?? null,
+        handouts: m.handouts ?? [], rolltables: m.rolltables ?? [], decks: m.decks ?? [], jukebox: m.jukebox ?? { tracks: [], playing: [] }, ready: m.ready ?? null, triggers: m.triggers ?? [], tokens: m.tokens, online: m.online, members: m.members ?? [], chat: m.chat ?? [], unread: 0, combat: m.combat ?? NO_COMBAT, drawings: m.drawings ?? [], tiles: m.tiles ?? [], selectedTile: m.sceneId === s.sceneId && (m.tiles ?? []).some((t: Tile) => t.id === s.selectedTile) ? s.selectedTile : null, walls: m.walls ?? [], lights: m.lights ?? [], fog: m.fog ?? null, forgets: m.forgets ?? [],
         selected: m.sceneId === s.sceneId ? s.selected.filter((id) => m.tokens.some((t: Token) => t.id === id)) : [], cursors: {}, rulers: {}, targets: {},
       }))
       break
-    case 'view': set({ sceneId: m.sceneId, tokens: m.tokens, walls: m.walls ?? [], reveals: m.reveals ?? [], pins: m.pins ?? [], lights: m.lights ?? [], drawings: m.drawings ?? [], tiles: m.tiles ?? [], selectedTile: null, selectedDrawing: null, selectedPin: null, fog: m.fog ?? null, selected: [], cursors: {}, rulers: {}, targets: {} }); break
+    case 'view': set({ sceneId: m.sceneId, tokens: m.tokens, walls: m.walls ?? [], reveals: m.reveals ?? [], pins: m.pins ?? [], lights: m.lights ?? [], drawings: m.drawings ?? [], tiles: m.tiles ?? [], selectedTile: null, selectedDrawing: null, selectedPin: null, fog: m.fog ?? null, forgets: m.forgets ?? [], selected: [], cursors: {}, rulers: {}, targets: {} }); break
     case 'tiles': set((s) => (m.sceneId === s.sceneId ? { tiles: m.tiles, selectedTile: m.tiles.some((t: Tile) => t.id === s.selectedTile) ? s.selectedTile : null } : {})); break
     case 'draw': set((s) => (m.drawing.sceneId === s.sceneId ? { drawings: upsert(s.drawings, m.drawing) } : {})); break
     case 'draw.remove': set((s) => ({ drawings: s.drawings.filter((d) => !m.ids.includes(d.id)) })); break
@@ -152,7 +154,7 @@ export function applyMessage(m: any) {
     case 'reveals': set((s) => (m.sceneId === s.sceneId ? { reveals: m.reveals } : {})); break
     case 'walls': set((s) => (m.sceneId === s.sceneId ? { walls: m.walls } : {})); break
     case 'lights': set((s) => (m.sceneId === s.sceneId ? { lights: m.lights } : {})); break
-    case 'fog.reset': set((s) => (m.sceneId === s.sceneId ? { fog: null } : {})); break
+    case 'fog.reset': set((s) => (m.sceneId === s.sceneId ? { fog: null, forgets: [] } : {})); break
     case 'scene': set((s) => ({ scenes: upsert(s.scenes, m.scene).sort((a, b) => a.sort - b.sort), ...(m.active ? { active: m.active } : {}) })); break
     case 'scene.remove': set((s) => ({ scenes: s.scenes.filter((x) => x.id !== m.id), active: m.active })); break
     case 'active': set({ active: m.id }); break
@@ -269,7 +271,7 @@ export function leaveTable() {
   const s = socket
   socket = null
   s?.close()
-  set({ conn: 'closed', you: null, role: 'spectator', scenes: [], tokens: [], sceneId: null, active: null, selected: [], cursors: {}, rulers: {}, targets: {}, online: [], members: [], chat: [], unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], lights: [], fog: null, handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '', tables: [] })
+  set({ conn: 'closed', you: null, role: 'spectator', scenes: [], tokens: [], sceneId: null, active: null, selected: [], cursors: {}, rulers: {}, targets: {}, online: [], members: [], chat: [], unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '', tables: [] })
 }
 
 /** Sends a message; an operation id comes back with a refusal so the cause can be shown. */

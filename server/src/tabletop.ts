@@ -205,6 +205,12 @@ export const scenePatch = z.object({
 }).partial().strict()
 
 const point = z.object({ x: coord, y: coord })
+/** An area shown through the fog (or whose explored fog is put back) that is not a plain rectangle: a shape, a brush stroke or a room. */
+export const revealShape = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('poly'), points: z.array(point).min(3).max(600) }),
+  z.object({ kind: z.literal('brush'), r: z.number().min(2).max(2000), points: z.array(point).min(1).max(600) }),
+  z.object({ kind: z.literal('cells'), rects: z.array(z.tuple([coord, coord, z.number().min(1).max(40000), z.number().min(1).max(40000)])).min(1).max(3000) }),
+])
 const wall = z.object({ x1: coord, y1: coord, x2: coord, y2: coord, kind: z.enum(['wall', 'door', 'secret', 'window', 'oneway', 'terrain']).default('wall') })
 const tileImage = imageUrl.refine((v) => v.length > 0, 'a tile needs an image')
 export const tilePatch = z.object({
@@ -270,10 +276,13 @@ export const clientMessage = z.discriminatedUnion('t', [
   /** a locked door stays shut for the players until the GM unlocks it */
   z.object({ t: z.literal('door.lock'), id, locked: z.boolean() }),
   /** the GM shows the players an area, as if their tokens had seen it */
-  z.object({ t: z.literal('fog.reveal'), sceneId: id, x: coord, y: coord, w: z.number().min(5).max(40000), h: z.number().min(5).max(40000) }),
+  z.object({ t: z.literal('fog.reveal'), sceneId: id, x: coord, y: coord, w: z.number().min(5).max(40000), h: z.number().min(5).max(40000), shape: revealShape.optional() }),
   z.object({ t: z.literal('fog.unreveal'), id }),
+  /** the GM puts the fog back over an area the players explored: they forget what they saw there */
+  z.object({ t: z.literal('fog.forget'), sceneId: id, x: coord, y: coord, w: z.number().min(5).max(40000), h: z.number().min(5).max(40000), shape: revealShape.optional() }),
   z.object({ t: z.literal('fog.save'), sceneId: id, mask: z.string().max(400_000) }),
-  z.object({ t: z.literal('fog.reset'), sceneId: id }),
+  /** forgets what everyone explored on the scene, or one person only */
+  z.object({ t: z.literal('fog.reset'), sceneId: id, user: id.optional() }),
   z.object({ t: z.literal('combat.add'), tokenIds: z.array(id).min(1).max(100) }),
   z.object({ t: z.literal('combat.remove'), ids: z.array(id).min(1).max(100) }),
   z.object({ t: z.literal('combat.init'), id, value: z.number().int().min(-99).max(999).nullable() }),

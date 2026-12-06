@@ -176,6 +176,7 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 
 - **Walls, doors and windows.** The wall tool draws walls that stop sight, light and tokens. Doors open and lock, windows let light through, and walls can be one-way. Drag the end of a wall to move it.
 - **Fog of war and darkness.** Switch them on per scene in the Scene panel. Players see only what their tokens see.
+- **Show part of the map.** The GM's **Show an area** tool marks an area with a rectangle, a shape clicked corner by corner, a brush, or **Room**: one click inside a room shows all of it, up to its walls and doors. **Put the fog back** makes players forget what they explored in an area. The Scene panel forgets the whole map for everyone, or for one player.
 - **Lights.** The light tool places torches, lanterns and coloured lights, fog clouds and magical darkness. A torch in a token's inventory lights the token.
 - **Darkvision, blindsight and truesight.** Tokens see by their senses; darkvision is grey.
 - **Show areas to players.** The reveal tool shows a part of the map, and takes it back with a click.

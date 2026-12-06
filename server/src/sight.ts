@@ -1,4 +1,5 @@
 import { coneOf, pointInPolygon, sightWithAreas, visibility, type Obscure, type Pt, type Seg } from './visibility.js'
+import { inReveal, type RevealShape } from '../../web/src/tabletop/reveal.js'
 
 // Who may be told where a token is. On a scene with fog or darkness a player is only sent the tokens their own tokens can see:
 // in the line of sight (walls block it) and lit (by the sky, a light, or darkvision). It mirrors what their screen draws
@@ -24,7 +25,7 @@ export function obscuresOf(tokens: { x: number; y: number; data: { obscure?: Obs
 }
 
 /** What one player's tokens see right now: the outlines of the areas in view and in light. Cheap to ask about any point. */
-export interface Rect { x: number; y: number; w: number; h: number }
+export interface Rect { x: number; y: number; w: number; h: number; shape?: RevealShape | null }
 export interface Sight { mine: Set<string>; seen: Pt[][]; lit: Pt[][]; dark: boolean; /** areas the GM showed the players */ reveals: Rect[] }
 
 /** Is the scene one where players only see part of the map? */
@@ -65,7 +66,7 @@ export function buildSight(scene: SightScene, walls: SightWall[], tokens: SightT
 /** May this player be told about the token? Their own always; others only when in view and, in the dark, in light. */
 export function canSee(sight: Sight | null, t: Pick<SightToken, 'id' | 'x' | 'y'>): boolean {
   if (!sight || sight.mine.has(t.id)) return true
-  if (sight.reveals.some((r) => t.x >= r.x && t.x <= r.x + r.w && t.y >= r.y && t.y <= r.y + r.h)) return true
+  if (sight.reveals.some((r) => inReveal(r, t))) return true
   if (!sight.seen.some((poly) => pointInPolygon(t, poly))) return false
   return !sight.dark || sight.lit.some((poly) => pointInPolygon(t, poly))
 }

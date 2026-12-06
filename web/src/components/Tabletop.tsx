@@ -1,14 +1,14 @@
 import { Color } from 'pixi.js'
-import { BrickWall, ChevronRight, Dices, Eraser, Eye, EyeOff, Focus, Lightbulb, Lock, LockOpen, Map as MapIcon, MapPin, Maximize, MessageSquare, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Plus, Ruler, RotateCw, ScanEye, ScrollText, Settings2, Skull, SquareDashed, Sun, SunDim, Swords, Trash2, UserPlus, ArrowUpToLine, ArrowDownToLine, Grid3x3, UserRound, Users, Ellipsis, Crosshair, X, Undo2, Redo2 } from 'lucide-react'
+import { BrickWall, ChevronRight, CloudFog, Dices, Eraser, Eye, EyeOff, Focus, Lightbulb, Lock, LockOpen, Map as MapIcon, MapPin, Maximize, MessageSquare, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Plus, Ruler, RotateCw, ScanEye, ScrollText, Settings2, Skull, SquareDashed, Sun, SunDim, Swords, Trash2, UserPlus, ArrowUpToLine, ArrowDownToLine, Grid3x3, UserRound, Users, Ellipsis, Crosshair, X, Undo2, Redo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useNarrow } from '../lib/useNarrow'
 import { speedNow } from '../lib/systems'
-import { askText, confirmDialog } from '../lib/dialog'
+import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { colorFor } from '../lib/collab'
 import { useStore } from '../store'
 import { useFeature } from '../lib/useFeature'
-import { TableEngine, type Tool } from '../tabletop/engine'
+import { TableEngine, type FogShape, type Tool } from '../tabletop/engine'
 import { snap } from '../tabletop/grid'
 import { useFullGm, isLightSource, joinTable, leaveTable, loadTables, onTableMessage, sendTable, toggleTargets, useTable, type DrawKind, type Scene, type Token } from '../tabletop/state'
 import { pickBackground, pickImage, uploadImage, videoSize } from '../tabletop/upload'
@@ -150,7 +150,9 @@ export function TableView() {
       onWallAdd: (walls) => { const id = useTable.getState().sceneId; if (id) sendTable({ t: 'wall.add', sceneId: id, walls }) },
       onWallErase: (id) => { sendTable({ t: 'wall.delete', ids: [id] }) },
       onDoorLock: (id, locked) => { sendTable({ t: 'door.lock', id, locked }) },
-      onReveal: (r) => { const id = useTable.getState().sceneId; if (id) sendTable({ t: 'fog.reveal', sceneId: id, x: r.x, y: r.y, w: r.w, h: r.h }) },
+      onReveal: (r) => { const id = useTable.getState().sceneId; if (id) sendTable({ t: 'fog.reveal', sceneId: id, x: r.x, y: r.y, w: Math.max(5, r.w), h: Math.max(5, r.h), ...(r.shape ? { shape: r.shape } : {}) }) },
+      onForget: (r) => { const id = useTable.getState().sceneId; if (id) sendTable({ t: 'fog.forget', sceneId: id, x: r.x, y: r.y, w: Math.max(5, r.w), h: Math.max(5, r.h), ...(r.shape ? { shape: r.shape } : {}) }) },
+      onNotice: (text) => { void alertDialog(text) },
       onUnreveal: (id) => { sendTable({ t: 'fog.unreveal', id }) },
       onWallMove: (updates) => { for (const u of updates) sendTable({ t: 'wall.update', id: u.id, patch: u.patch }) },
       onDoor: (id) => { sendTable({ t: 'door.toggle', id }) },
@@ -214,7 +216,7 @@ export function TableView() {
       e.setTokens(shownTokens(useTable.getState()))
       e.setSelected(useTable.getState().selected)
       e.setTargets(Object.entries(useTable.getState().targets).map(([user, ids]) => ({ user, ids })))
-      e.setExplored(useTable.getState().fog)
+      e.setExplored(useTable.getState().fog, useTable.getState().forgets)
       e.setDrawings(useTable.getState().drawings)
       e.setTiles(shownTiles(useTable.getState()))
       e.setSelectedTile(useTable.getState().selectedTile)
@@ -233,14 +235,14 @@ export function TableView() {
         if (s.pins !== prev.pins) e.setPins(s.pins)
         if (s.triggers !== prev.triggers || s.sceneId !== prev.sceneId) e.setTriggers(s.triggers.filter((t) => !t.scene || t.scene === s.sceneId).filter((t) => t.event === 'enter'))
         if (s.lights !== prev.lights) e.setLights(s.lights)
-        if (s.sceneId !== prev.sceneId || s.fog !== prev.fog) e.setExplored(s.fog)
+        if (s.sceneId !== prev.sceneId || s.fog !== prev.fog) e.setExplored(s.fog, s.forgets)
         if (s.tokens !== prev.tokens || s.hiddenLayers !== prev.hiddenLayers) e.setTokens(shownTokens(s))
         if (s.selected !== prev.selected) e.setSelected(s.selected)
         if (s.targets !== prev.targets) e.setTargets(Object.entries(s.targets).map(([user, ids]) => ({ user, ids })))
         if (s.selectedDrawing !== prev.selectedDrawing || s.selectedPin !== prev.selectedPin) e.setPicked(s.selectedDrawing ? { kind: 'draw', id: s.selectedDrawing } : s.selectedPin ? { kind: 'pin', id: s.selectedPin } : null)
         if (s.cursors !== prev.cursors || s.rulers !== prev.rulers) e.setOthers(s.cursors, s.rulers)
       })
-      const unmsg = onTableMessage((m) => { if (m.t === 'ping') e.ping({ x: m.x, y: m.y }, m.user); if (m.t === 'camera') e.setView({ x: m.x, y: m.y, w: m.w, h: m.h }); if (m.t === 'fog.reset') e.setExplored(null) })
+      const unmsg = onTableMessage((m) => { if (m.t === 'ping') e.ping({ x: m.x, y: m.y }, m.user); if (m.t === 'camera') e.setView({ x: m.x, y: m.y, w: m.w, h: m.h }); if (m.t === 'fog.reset') e.setExplored(null); if (m.t === 'fog.forget' && m.sceneId === useTable.getState().sceneId) e.forgetExplored([m.area]) })
       off = () => { unsub(); unmsg() }
     })
     return () => { off(); e.destroy(); engine.current = null }
@@ -258,6 +260,8 @@ export function TableView() {
   }, [draw, gmOnly])
   const [wallKind, setWallKind] = useState<'wall' | 'door' | 'secret' | 'window' | 'oneway' | 'terrain'>('wall')
   const [wallShape, setWallShape] = useState<'line' | 'rect'>('line')
+  const [fogShape, setFogShape] = useState<FogShape>('rect')
+  const [brushCells, setBrushCells] = useState(2)
   // what a light placed with the light tool is like, and whether the GM sees the scene's light (both kept in this browser)
   const [lightPreset, setLightPresetState] = useState(() => { try { return localStorage.getItem('tt-light-preset') || 'torch' } catch { return 'torch' } })
   const lightPresetRef = useRef(lightPreset)
@@ -287,6 +291,7 @@ export function TableView() {
   useEffect(() => { engine.current?.setTool(tool) }, [tool])
   useEffect(() => { engine.current?.setWallKind(wallKind) }, [wallKind])
   useEffect(() => { engine.current?.setWallShape(wallShape) }, [wallShape])
+  useEffect(() => { engine.current?.setFogShape(fogShape, brushCells) }, [fogShape, brushCells])
 
   const tokens = useTable((s) => s.tokens)
   const selected = useTable((s) => s.selected)
@@ -315,6 +320,7 @@ export function TableView() {
     const st = useTable.getState()
     const sel = st.tokens.filter((t) => st.selected.includes(t.id))
     if (e.key === 'Enter' && tool === 'wall') engine.current?.finishWalls()
+    else if (e.key === 'Enter' && (tool === 'reveal' || tool === 'forget')) engine.current?.finishFogPoly()
     else if (e.key === 'Enter' && tool === 'draw') engine.current?.finishPolygon()
     else if (e.key === 'Escape') { engine.current?.finishWalls(); useTable.setState({ selected: [] }); setTool('select') }
     else if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z') && !e.shiftKey) {
@@ -472,8 +478,9 @@ export function TableView() {
               {gm && toolButton('wall', 'Draw walls', 'Walls, doors and windows: they stop sight, light and tokens', <BrickWall size={16} />)}
               {gm && toolButton('light', 'Place a light', 'Click the map to place a light', <Lightbulb size={16} />)}
               {gm && toolButton('pin', 'Pin a note', 'Click the map to pin a note, with a page if you like', <MapPin size={16} />)}
-              {gm && toolButton('reveal', 'Show an area', 'Drag a rectangle to show that part of the map to the players', <ScanEye size={16} />)}
+              {gm && toolButton('reveal', 'Show an area', 'Show part of the map to the players: a rectangle, a shape, a brush or a whole room', <ScanEye size={16} />)}
               {gm && toolButton('conceal', 'Hide a shown area', 'Click an area you showed to take it back', <SquareDashed size={16} />)}
+              {gm && scene?.fog && toolButton('forget', 'Put the fog back', 'Players forget what they explored in an area, as if they had never been there', <CloudFog size={16} />)}
               {gm && toolButton('align', 'Line up the grid', 'Drag a box over cells of the map’s own grid to line the scene’s grid up with it', <Grid3x3 size={16} />)}
               {canAdd && <span className="tt-rail-sep" />}
               {canAdd && <button className="tt-tool" title="Add a token in the middle of the view" aria-label="New token" onClick={addToken}><UserPlus size={16} /></button>}
@@ -539,7 +546,19 @@ export function TableView() {
                 </>
               )}
               {gm && tool === 'pin' && <span className="tt-hint-inline">Click the map to pin a note.</span>}
-              {gm && tool === 'reveal' && <span className="tt-hint-inline">Drag a rectangle: players see it as if their tokens had.</span>}
+              {gm && (tool === 'reveal' || tool === 'forget') && (
+                <>
+                  <span className="seg tt-kinds" role="group" aria-label="How to mark the area">
+                    {(['rect', 'poly', 'brush', 'room'] as const).map((k) => <button key={k} className={fogShape === k ? 'on' : ''} onClick={() => setFogShape(k)}>{k === 'rect' ? 'Rectangle' : k === 'poly' ? 'Shape' : k === 'brush' ? 'Brush' : 'Room'}</button>)}
+                  </span>
+                  {fogShape === 'brush' && (
+                    <span className="seg tt-kinds" role="group" aria-label="Brush size">
+                      {[1, 2, 4, 8].map((n) => <button key={n} className={brushCells === n ? 'on' : ''} title={`${n} ${n === 1 ? 'cell' : 'cells'} across`} onClick={() => setBrushCells(n)}>{n}</button>)}
+                    </span>
+                  )}
+                  <span className="tt-hint-inline">{(tool === 'reveal' ? 'Players see it as if their tokens had. ' : 'Players forget what they explored there. ') + (fogShape === 'rect' ? 'Drag a rectangle.' : fogShape === 'poly' ? 'Click the corners, then the first one again, double-click or press Enter.' : fogShape === 'brush' ? 'Paint over the map.' : 'Click inside a room: it ends at its walls and doors.')}</span>
+                </>
+              )}
               {gm && tool === 'conceal' && <span className="tt-hint-inline">Click a shown area to hide it again.</span>}
               {gm && tool === 'align' && <span className="tt-hint-inline">Drag a box from corner to corner over some whole cells of the grid drawn in the map. Zoom in for a close fit.</span>}
               <button className="btn ghost sm square" title="Back to select (Esc)" aria-label="Close the tool" onClick={() => setTool('select')}><X size={14} /></button>
@@ -849,7 +868,7 @@ function ScenePanel({ scene, active, wsId, onPlaceLight, centre }: { scene: Scen
       </Fold>
       <Fold id="scene-light" title="Light and vision" open>
         <label className="tt-check"><input type="checkbox" checked={scene.fog} onChange={(e) => patch({ fog: e.target.checked })} />Fog of war: players only see what their tokens see</label>
-        {scene.fog && full && <button className="btn ghost sm" onClick={() => sendTable({ t: 'fog.reset', sceneId: scene.id })}>Forget what players explored</button>}
+        {scene.fog && full && <ForgetExplored scene={scene} />}
         <label className="tt-check"><input type="checkbox" checked={lighting} onChange={(e) => patch(e.target.checked ? { lighting: true, ...(scene.darkness > 0 ? {} : { darkness: 0.7 }) } : { lighting: false })} />Lighting: darkness, light sources and darkvision</label>
         {!lighting && <p className="muted tt-hint">Off: the whole map is in daylight and lights do nothing.</p>}
         {lighting && (
@@ -902,6 +921,25 @@ function ScenePanel({ scene, active, wsId, onPlaceLight, centre }: { scene: Scen
 }
 
 /** A copy of the scene for another table of the world, or the scene itself taken there with all that is on it. */
+/** The GM makes everyone, or one player, forget what they explored on the scene. */
+function ForgetExplored({ scene }: { scene: Scene }) {
+  const members = useTable((s) => s.members)
+  const me = useTable((s) => s.you?.id)
+  const players = members.filter((m) => m.id !== me)
+  const [who, setWho] = useState('')
+  return (
+    <div className="tt-row">
+      {players.length > 0 && (
+        <Select className="input" value={who} title="Whose explored map to forget" onChange={setWho}>
+          <option value="">Every player</option>
+          {players.map((p) => <option key={p.id} value={p.id}>{p.username}</option>)}
+        </Select>
+      )}
+      <button className="btn ghost sm" onClick={() => sendTable({ t: 'fog.reset', sceneId: scene.id, ...(who ? { user: who } : {}) })}>Forget what {who ? 'they' : 'players'} explored</button>
+    </div>
+  )
+}
+
 function SceneToTable({ scene }: { scene: Scene }) {
   const tables = useTable((s) => s.tables)
   const tableId = useTable((s) => s.tableId)
