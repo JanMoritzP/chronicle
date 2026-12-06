@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { heightOf, inTemplate } from '../tabletop/grid'
 import { useStore } from '../store'
-import { sendTable, useTable, type ChatMsg, type RollJson, type Token } from '../tabletop/state'
+import { sendTable, useTable, type ChatMsg, type Combatant, type RollJson, type Token } from '../tabletop/state'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { PagePicker } from './PagePicker'
 import { MacroBar, addToSessionNotes, draftRecap, saveMessageAsMacro } from './TableMacros'
@@ -494,6 +494,24 @@ export function SightLight({ token }: { token: Token }) {
 
 // ---------- combat ----------
 
+/** How long the turn now being played has left, when the table has a turn timer. */
+export function TurnTimer({ className = '' }: { className?: string }) {
+  const limit = useTable((s) => s.settings.turnTimer ?? 0)
+  const combat = useTable((s) => s.combat)
+  const [, tick] = useState(0)
+  useEffect(() => { if (!limit || !combat.active) return; const id = window.setInterval(() => tick((n) => n + 1), 1000); return () => window.clearInterval(id) }, [limit, combat.active])
+  if (!limit || !combat.active || !combat.turnAt) return null
+  const left = Math.max(0, Math.ceil(limit - (Date.now() - combat.turnAt) / 1000))
+  const who = combat.list.find((x) => x.id === combat.turn)?.name ?? ''
+  const text = left ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Time is up'
+  return (
+    <div className={`tt-timer${left ? '' : ' up'}${left && left <= 10 ? ' soon' : ''} ${className}`} role="timer" aria-label={`Time left for ${who}: ${text}`}>
+      <span className="tt-timer-bar" style={{ width: `${Math.round((left / limit) * 100)}%` }} />
+      <span className="tt-timer-text">{who ? `${who}: ` : ''}{text}</span>
+    </div>
+  )
+}
+
 export function CombatPanel() {
   const combat = useTable((s) => s.combat)
   const role = useTable((s) => s.role)
@@ -513,9 +531,15 @@ export function CombatPanel() {
   const onList = new Set(combat.list.map((x) => x.tokenId))
   const addable = (gm ? tokens : []).filter((t) => !onList.has(t.id))
   const addSelected = addable.filter((t) => selected.includes(t.id))
+  const [dragged, setDragged] = useState<string | null>(null)
+  const ready = async (x: Combatant) => {
+    const text = await askText(`${x.name} readies an action`, { label: 'What sets it off, and what they do', placeholder: 'When the door opens, I loose an arrow', okLabel: 'Ready' })
+    if (text?.trim()) sendTable({ t: 'combat.ready', id: x.id, text: text.trim() })
+  }
   return (
     <div className="tt-form">
       <b><Swords size={13} /> {combat.active ? `Round ${combat.round}` : 'Order of play'}</b>
+      <TurnTimer />
       {gm && (
         <div className="tt-row">
           {!combat.active
@@ -554,14 +578,29 @@ export function CombatPanel() {
           const mine = !!t && !!you && t.owners.includes(you.id)
           const hp = t?.data.hp as { value?: number; max?: number } | undefined
           return (
-            <li key={x.id} className={`${combat.turn === x.id && combat.active ? 'turn' : ''}${x.done ? ' done' : ''}`} aria-current={combat.turn === x.id && combat.active ? 'step' : undefined}>
+            <li key={x.id} className={`${combat.turn === x.id && combat.active ? 'turn' : ''}${x.done ? ' done' : ''}${dragged && dragged !== x.id ? ' droppable' : ''}`} aria-current={combat.turn === x.id && combat.active ? 'step' : undefined}
+              draggable={gm} onDragStart={(e) => { setDragged(x.id); e.dataTransfer.setData('combatant', x.id); e.dataTransfer.effectAllowed = 'move' }} onDragEnd={() => setDragged(null)}
+              onDragOver={(e) => { if (dragged && dragged !== x.id) e.preventDefault() }} onDrop={(e) => { e.preventDefault(); if (dragged && dragged !== x.id) sendTable({ t: 'combat.move', id: dragged, before: x.id }); setDragged(null) }}>
               {gm || mine
                 ? <input className="input tt-init" type="number" aria-label={`Initiative of ${x.name}`} defaultValue={x.init ?? ''} key={`${x.id}${x.init}`}
                     onBlur={(e) => { const raw = e.target.value.trim(); const n = raw === '' ? null : Math.round(Number(raw)); if (n === null ? x.init !== null : Number.isFinite(n) && n !== x.init) sendTable({ t: 'combat.init', id: x.id, value: n }) }}
                     onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
                 : <span className="tt-init">{x.init ?? '–'}</span>}
               {mine && !gm && x.init === null && <button className="btn sm" aria-label={`Roll initiative for ${x.name}`} title="Roll initiative with the bonus on the sheet" onClick={() => sendTable({ t: 'combat.roll', ids: [x.id] })}>Roll</button>}
-              <span className="grow ellipsis">{x.name}{x.hidden ? ' (hidden)' : ''}{x.moved ? <small className="muted"> moved {x.moved} {unit}</small> : null}{hp && hp.max ? <small className="muted"> {hp.value}/{hp.max}</small> : null}</span>
+              <span className="grow ellipsis">{x.name}{x.hidden ? ' (hidden)' : ''}{x.surprised ? <small className="tt-tag"> surprised</small> : null}{x.moved ? <small className="muted"> moved {x.moved} {unit}</small> : null}{hp && hp.max ? <small className="muted"> {hp.value}/{hp.max}</small> : null}</span>
+              {x.ready && (
+                <span className="tt-ready" title={`Readied: ${x.ready}`}>
+                  <small className="ellipsis">Ready: {x.ready}</small>
+                  {(gm || mine) && <button className="btn ghost sm" aria-label={`${x.name} uses the readied action`} disabled={!!x.reaction} title={x.reaction ? 'Their reaction is spent this round' : 'It goes off now, with their reaction'} onClick={() => sendTable({ t: 'combat.ready', id: x.id, text: null, use: true })}>Use</button>}
+                  {(gm || mine) && <button className="btn ghost sm" aria-label={`${x.name} lets the readied action go`} onClick={() => sendTable({ t: 'combat.ready', id: x.id, text: null })}>×</button>}
+                </span>
+              )}
+              {(gm || mine) && combat.active && combat.turn === x.id && !x.ready && <button className="btn ghost sm" title="Ready an action: say what sets it off; it uses the reaction when it goes" aria-label={`${x.name} readies an action`} onClick={() => void ready(x)}>Ready</button>}
+              {x.recharge && (gm || !x.hidden) && (
+                <span className="tt-actions" role="group" aria-label={`Recharging abilities of ${x.name}`}>
+                  {x.recharge.map((r) => <button key={r.name} className={`tt-chip${r.spent ? '' : ' on'}`} disabled={!gm} aria-pressed={!r.spent} aria-label={`${r.name} of ${x.name}, ${r.spent ? 'spent' : 'ready'}`} title={`${r.name}, recharges on ${r.min}${r.min < 6 ? '–6' : ''}. ${r.spent ? 'Rolled for at the start of its turn.' : 'Click when it is used.'}`} onClick={() => sendTable({ t: 'combat.recharge', id: x.id, name: r.name, spent: !r.spent })}>{r.name} {r.min}{r.min < 6 ? '–6' : ''}</button>)}
+                </span>
+              )}
               {(gm || mine) && combat.active && combat.turn === x.id && <button className="btn ghost sm" title="Wait: act later in the round, after the next one" aria-label={`${x.name} waits`} onClick={() => sendTable({ t: 'combat.delay', id: x.id })}>Wait</button>}
               {x.legendary !== undefined && (
                 <span className="tt-actions" role="group" aria-label={`Legendary actions of ${x.name}`}>
@@ -583,6 +622,7 @@ export function CombatPanel() {
               {gm && (
                 <span className="tt-row-actions">
                   <button className="btn ghost sm" title={x.done ? 'Back in the fight' : 'Out of the fight'} aria-label={x.done ? 'Back in the fight' : 'Out of the fight'} onClick={() => sendTable({ t: 'combat.flag', id: x.id, done: !x.done })}>{x.done ? '↺' : '✕'}</button>
+                  {(!combat.active || combat.round === 1) && <button className={`btn ghost sm${x.surprised ? ' on' : ''}`} aria-pressed={!!x.surprised} title={system === '5e-2024' ? 'Surprised: disadvantage on initiative' : 'Surprised: loses the first turn of the fight'} aria-label={`${x.name} is surprised`} onClick={() => sendTable({ t: 'combat.flag', id: x.id, surprised: !x.surprised })}>S</button>}
                   <button className="btn ghost sm" title={x.hidden ? 'Show to players' : 'Hide from players'} aria-label={x.hidden ? 'Show to players' : 'Hide from players'} onClick={() => sendTable({ t: 'combat.flag', id: x.id, hidden: !x.hidden })}>{x.hidden ? 'Show' : 'Hide'}</button>
                   <button className="btn ghost sm" title={x.legendary === undefined ? 'Track legendary actions' : 'How many legendary actions, or stop tracking them'} aria-label={x.legendary === undefined ? `Track legendary actions of ${x.name}` : `Stop tracking legendary actions of ${x.name}`} onClick={async () => {
                     if (x.legendary === undefined) { sendTable({ t: 'combat.legendary', id: x.id, used: 0 }); return }
@@ -600,6 +640,8 @@ export function CombatPanel() {
           )
         })}
       </ol>
+      {gm && dragged && <div className="tt-order-end" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); sendTable({ t: 'combat.move', id: dragged, before: null }); setDragged(null) }}>Drop here to go last</div>}
+      {gm && combat.list.length > 1 && <p className="muted tt-hint">Drag a line to change the order.</p>}
       {gm && combat.list.length > 0 && !combat.active && <button className="btn sm danger" onClick={() => control('clear')}>Clear the list</button>}
     </div>
   )

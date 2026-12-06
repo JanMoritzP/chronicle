@@ -39,6 +39,8 @@ export const settingsSchema = z.object({
   /** The hour of the day at the table (0 to 23), and the scenes whose darkness follows it. */
   hour: z.number().int().min(0).max(23).default(12),
   daylight: z.array(z.string().max(64)).max(200).default([]),
+  /** Seconds a turn in a fight should take, shown counting down to everyone; 0 for no timer. */
+  turnTimer: z.number().int().min(0).max(1800).default(0),
   /** Rules the table applies for the GM. All off until switched on, so a table plays fully by hand out of the box. */
   automation: z.object({ damage: z.boolean().default(false), concentration: z.boolean().default(false), deathSaves: z.boolean().default(false), attacks: z.boolean().default(false) }).default({ damage: false, concentration: false, deathSaves: false, attacks: false }),
 })
@@ -51,6 +53,7 @@ export const settingsPatch = z.object({
   hour: z.number().int().min(0).max(23),
   daylight: z.array(z.string().max(64)).max(200),
   seats: z.array(z.string().max(64)).max(100),
+  turnTimer: z.number().int().min(0).max(1800),
 }).partial().strict()
 export type TableSettings = z.infer<typeof settingsSchema>
 export const DEFAULT_SETTINGS: TableSettings = settingsSchema.parse({})
@@ -309,7 +312,13 @@ export const clientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('combat.init'), id, value: z.number().int().min(-99).max(999).nullable() }),
   /** group: tokens of one page or one name roll once and share the result */
   z.object({ t: z.literal('combat.roll'), ids: z.array(id).max(100).optional(), group: z.boolean().optional() }),
-  z.object({ t: z.literal('combat.flag'), id, hidden: z.boolean().optional(), done: z.boolean().optional() }),
+  z.object({ t: z.literal('combat.flag'), id, hidden: z.boolean().optional(), done: z.boolean().optional(), surprised: z.boolean().optional() }),
+  /** the GM drags a combatant before another one, or to the end (null) */
+  z.object({ t: z.literal('combat.move'), id, before: id.nullable() }),
+  /** a readied action and what sets it off (null takes it back); use: it goes off now, spending the reaction */
+  z.object({ t: z.literal('combat.ready'), id, text: z.string().trim().max(200).nullable(), use: z.boolean().optional() }),
+  /** an ability that recharges on a die is spent, or back */
+  z.object({ t: z.literal('combat.recharge'), id, name: z.string().max(80), spent: z.boolean() }),
   z.object({ t: z.literal('combat.reaction'), id, used: z.boolean() }),
   z.object({ t: z.literal('combat.delay'), id }),
   /** a creature uses its reaction to hit someone who walked away from it */

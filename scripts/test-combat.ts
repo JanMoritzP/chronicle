@@ -1,4 +1,4 @@
-import { delay, marker, advance, emptyCombat, end, groupKey, ordered, spoilsOf, start, visible, withList, type Combat, type Combatant } from '../server/src/combat'
+import { delay, marker, advance, rechargesOf, reorder, surprisedPassed, emptyCombat, end, groupKey, ordered, spoilsOf, start, visible, withList, type Combat, type Combatant } from '../server/src/combat'
 
 let failed = 0
 const check = (name: string, ok: boolean, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${extra}`); if (!ok) failed++ }

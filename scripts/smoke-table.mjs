@@ -1874,6 +1874,51 @@ check('deleting the active scene moves the table to another', gone?.active === c
   gm.send({ t: 'jukebox.remove', id: rain.id })
 }
 
+// the order of play: dragging, readied actions, surprise and the turn timer
+{
+  gm.send({ t: 'combat.control', action: 'clear' })
+  gm.send({ t: 'settings.set', patch: { turnTimer: 60 } })
+  const sceneNow = [...gm.msgs].reverse().find((m) => (m.t === 'view' || m.t === 'snapshot') && m.sceneId)?.sceneId
+  let k = gm.mark()
+  for (const [name, owners] of [['Fighter T', [alice.id]], ['Wolf T', []], ['Owl T', []]]) gm.send({ t: 'token.add', sceneId: sceneNow, token: { name, x: 100, y: 100, owners } })
+  const toks = []
+  for (const name of ['Fighter T', 'Wolf T', 'Owl T']) toks.push((await gm.until((m, i) => i >= k && m.t === 'token' && m.token.name === name))?.token)
+  gm.send({ t: 'combat.add', tokenIds: toks.map((t) => t.id) })
+  const list = (await gm.until((m, i) => i >= k && m.t === 'combat' && m.combat.list.length === 3))?.combat.list
+  const by = (n) => list.find((x) => x.name === n)
+  gm.send({ t: 'combat.init', id: by('Fighter T').id, value: 15 })
+  gm.send({ t: 'combat.init', id: by('Wolf T').id, value: 12 })
+  gm.send({ t: 'combat.init', id: by('Owl T').id, value: 8 })
+  await gm.until((m) => m.t === 'combat' && m.combat.list.every((x) => x.init !== null))
+  k = pa.mark()
+  gm.send({ t: 'combat.move', id: by('Owl T').id, before: by('Fighter T').id })
+  const moved = await pa.until((m, i) => i >= k && m.t === 'combat' && m.combat.list[0]?.name === 'Owl T')
+  check('the GM drags a combatant to the top of the order', !!moved && moved.combat.list[0].init === 15)
+  k = pa.mark()
+  pa.send({ t: 'combat.move', id: by('Owl T').id, before: null, op: 'pmove' })
+  check('players do not change the order', !!(await pa.until((m, i) => i >= k && m.t === 'nack' && m.op === 'pmove')))
+  gm.send({ t: 'combat.flag', id: by('Owl T').id, surprised: true })
+  await gm.until((m) => m.t === 'combat' && m.combat.list.some((x) => x.surprised))
+  k = pa.mark()
+  gm.send({ t: 'combat.control', action: 'start' })
+  const started = await pa.until((m, i) => i >= k && m.t === 'combat' && m.combat.active)
+  check('a surprised combatant loses the first turn', started?.combat.turn === by('Fighter T').id)
+  check('the turn timer knows when the turn began, and the server clock comes along', typeof started?.combat.turnAt === 'number' && typeof started.now === 'number')
+  check('everyone is told who lost a turn to surprise', !!(await pa.until((m, i) => i >= k && m.t === 'chat.msg' && JSON.stringify(m.msg.parts).includes('surprised and loses'))))
+  k = gm.mark()
+  pa.send({ t: 'combat.ready', id: by('Fighter T').id, text: 'when the owl moves, I strike' })
+  check('a player readies an action for their own token', !!(await gm.until((m, i) => i >= k && m.t === 'combat' && m.combat.list.find((x) => x.id === by('Fighter T').id)?.ready === 'when the owl moves, I strike')))
+  pa.send({ t: 'combat.ready', id: by('Wolf T').id, text: 'nope', op: 'pready' })
+  check('but not for someone else’s', !!(await pa.until((m) => m.t === 'nack' && m.op === 'pready')))
+  k = gm.mark()
+  pa.send({ t: 'combat.ready', id: by('Fighter T').id, text: null, use: true })
+  const used = await gm.until((m, i) => i >= k && m.t === 'combat' && !m.combat.list.find((x) => x.id === by('Fighter T').id)?.ready)
+  check('using it spends the reaction', used?.combat.list.find((x) => x.id === by('Fighter T').id)?.reaction === true)
+  gm.send({ t: 'combat.control', action: 'clear' })
+  gm.send({ t: 'settings.set', patch: { turnTimer: 0 } })
+  gm.send({ t: 'token.delete', ids: toks.map((t) => t.id) })
+}
+
 for (const c of [gm, gm2, pa, pb, sp]) c.sock.close()
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await call('DELETE', `/api/workspaces/${ws2}`, null, gmCookie)

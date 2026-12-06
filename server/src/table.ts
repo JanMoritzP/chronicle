@@ -23,7 +23,7 @@ import { revalidateCollab } from './collab.js'
 
 /** Only a read-only member needs asking: everyone else is a player anyway. */
 const plays = (ws: string, userId: string, wr: WorldRole) => wr === 'viewer' && playsInWorld(W(ws), userId)
-import { advance, delay as delayTurn, marker as lairMarker, emptyCombat, end as endCombat, groupKey, spoilsOf, start as startCombat, visible as visibleCombat, withList, type Combat, type Spoils } from './combat.js'
+import { advance, rechargesOf, surprisedPassed, reorder as reorderCombat, delay as delayTurn, marker as lairMarker, emptyCombat, end as endCombat, groupKey, spoilsOf, start as startCombat, visible as visibleCombat, withList, type Combat, type Spoils } from './combat.js'
 import { cryptoRng, parseRoll } from './dice.js'
 import { DAMAGE_TYPES_PF2E, firstAttack, leftReach, adjustDamage, concentrationDc, deathSave, exhaustionAfterRest, exhaustionOf, exhaustionRoll, longRest, walkSpeedOf, modOf, saveBonusOf, shortRest, type Effect } from './rules5e.js'
 import { parseSheet, type Sheet } from './sheet.js'
@@ -344,11 +344,15 @@ function combatOf(ws: string): Combat {
   return { ...emptyCombat(), ...c, list: Array.isArray(c.list) ? c.list : [] }
 }
 function saveCombat(ws: string, combat: Combat) {
+  // the turn timer counts from when a turn begins
+  const was = combatOf(ws)
+  if (combat.active && (combat.turn !== was.turn || combat.round !== was.round || !was.active)) combat = { ...combat, turnAt: now() }
+  else if (!combat.active && combat.turnAt) { const { turnAt: _t, ...rest } = combat; combat = rest }
   const st = stateOf(ws)
   saveState(ws, st.active, st.settings)
   if (T(ws)) db.prepare('UPDATE tables SET combat = ? WHERE id = ? AND workspace_id = ?').run(JSON.stringify(combat), T(ws), W(ws))
   else db.prepare('UPDATE table_state SET combat = ? WHERE workspace_id = ?').run(JSON.stringify(combat), ws)
-  for (const x of inWorld(ws)) send(x, { t: 'combat', combat: visibleCombat(combat, x.role === 'gm') })
+  for (const x of inWorld(ws)) send(x, { t: 'combat', combat: visibleCombat(combat, x.role === 'gm'), now: now() })
 }
 /** The initiative bonus of a creature, from the sheet on its page: its printed bonus, else its Dexterity modifier. */
 /** In combat, how far the token whose turn it is has moved this turn, in the scene's units (the longer way across the cells). */
@@ -390,15 +394,20 @@ function initiativeBonus(ws: string, pageId: string | null) {
   return Math.floor(((sheet.abilities?.dex ?? 10) - 10) / 2)
 }
 /** What breaks a tie of initiative, and how many legendary actions a creature has, from its sheet. */
-function combatSheetFacts(ws: string, pageId: string | null): { tie?: number; legendaryMax?: number } {
+function combatSheetFacts(ws: string, pageId: string | null): { tie?: number; legendaryMax?: number; recharge?: { name: string; min: number; spent: boolean }[] } {
   if (!pageId) return {}
   const row = db.prepare('SELECT props FROM pages WHERE id = ? AND workspace_id = ?').get(pageId, W(ws)) as { props: string } | undefined
-  const sheet = parse<{ sheet?: { abilities?: { dex?: number }; legendaryUses?: number; features?: { legendary?: unknown[] } } }>(row?.props ?? '{}', {}).sheet
+  type F = { name?: string }[]
+  const sheet = parse<{ sheet?: { abilities?: { dex?: number }; legendaryUses?: number; features?: { legendary?: F; actions?: F; bonus?: F; reactions?: F; traits?: F } } }>(row?.props ?? '{}', {}).sheet
   if (!sheet) return {}
   const dex = sheet.abilities?.dex
   const legendary = sheet.features?.legendary?.length ? sheet.legendaryUses ?? 3 : undefined
-  return { ...(typeof dex === 'number' ? { tie: dex } : {}), ...(legendary ? { legendaryMax: legendary } : {}) }
+  const f = sheet.features ?? {}
+  const recharge = rechargesOf([...(f.actions ?? []), ...(f.bonus ?? []), ...(f.reactions ?? []), ...(f.traits ?? []), ...(f.legendary ?? [])].filter((x) => x && typeof x === 'object'))
+  return { ...(typeof dex === 'number' ? { tie: dex } : {}), ...(legendary ? { legendaryMax: legendary } : {}), ...(recharge.length ? { recharge } : {}) }
 }
+/** Under the 2014 rules a surprised combatant loses their first turn; the 2024 rules give them disadvantage on initiative instead. */
+const surpriseSkips = (ws: string) => worldSystem(ws) !== '5e-2024'
 /** A barbarian's Feral Instinct: the character rolls initiative with advantage. */
 function initiativeAdvantage(ws: string, pageId: string | null) {
   if (!pageId) return false
@@ -780,7 +789,7 @@ function sendSnapshot(c: Conn) {
   const chat = chatPage(c)
   send(c, {
     t: 'snapshot', you: { id: c.user.id, username: c.user.username, role: c.role, assistant: c.role === 'gm' && !isFullGm(c.user, c.wr, settings) }, settings, scenes: scenesOf(c.ws, c), active,
-    sceneId: c.scene, tokens: tokensFor(c, c.scene), online: onlineIn(c.ws, c.role === 'gm'), members: membersOf(c.ws), chat: chat.msgs, chatMore: chat.more, combat: visibleCombat(combatOf(c.ws), c.role === 'gm'), handouts: handoutsFor(c), rolltables: rollTablesFor(c), decks: decksFor(c), jukebox: jukeboxFor(c.ws), ready: readyState(c.ws), ...(c.role === 'gm' ? { triggers: triggerRows(c.ws).map(triggerJson) } : {}), ...sceneState(c),
+    sceneId: c.scene, tokens: tokensFor(c, c.scene), online: onlineIn(c.ws, c.role === 'gm'), members: membersOf(c.ws), chat: chat.msgs, chatMore: chat.more, combat: visibleCombat(combatOf(c.ws), c.role === 'gm'), now: now(), handouts: handoutsFor(c), rolltables: rollTablesFor(c), decks: decksFor(c), jukebox: jukeboxFor(c.ws), ready: readyState(c.ws), ...(c.role === 'gm' ? { triggers: triggerRows(c.ws).map(triggerJson) } : {}), ...sceneState(c),
   })
 }
 
@@ -1003,6 +1012,18 @@ function announceTurn(ws: string, userId: string, combat: Combat) {
     }
   }
   if (who.note) postChat(ws, userId, who.name, who.hidden || t?.hidden ? 'gmroll' : 'emote', [], [{ t: 'text', text: `${who.name}: ${who.note}` }])
+  // spent abilities that recharge on a die are rolled for as the creature's turn begins, where only the GM sees
+  if (who.recharge?.some((r) => r.spent)) {
+    const back: string[] = []
+    for (const r of who.recharge) {
+      if (!r.spent) continue
+      const roll = parseRoll(`1d6 Recharge ${r.name} (${r.min}${r.min < 6 ? '-6' : ''})`)
+      if (!roll) continue
+      postChat(ws, userId, who.name, 'gmroll', [], [{ t: 'roll', roll }])
+      if (roll.total >= r.min) back.push(r.name)
+    }
+    if (back.length) saveCombat(ws, withList(combat, combat.list.map((x) => (x.id === who.id ? { ...x, recharge: x.recharge!.map((r) => (back.includes(r.name) ? { ...r, spent: false } : r)) } : x))))
+  }
 }
 
 /** When a fight ends: who was put out of it, what that is worth in experience and each character's share, and what they leave behind, said to the GM. */
@@ -2076,7 +2097,8 @@ async function handle(c: Conn, m: ClientMessage) {
         if (key && shared.has(key)) { rolled.set(x.id, shared.get(key)!); continue }
         const b = initiativeBonus(ws, token?.pageId ?? null)
         const die = activePack(W(ws))?.initiative?.replace(/^d/i, '1d') ?? '1d20'
-        const adv = die === '1d20' && initiativeAdvantage(ws, token?.pageId ?? null) ? ' adv' : ''
+        const advantage = initiativeAdvantage(ws, token?.pageId ?? null), surprised = !!x.surprised && !surpriseSkips(ws)
+        const adv = die !== '1d20' || advantage === surprised ? '' : advantage ? ' adv' : ' dis'
         const roll = parseRoll(`${die}${b >= 0 ? '+' : '-'}${Math.abs(b)}${adv} Initiative: ${x.name}`)
         if (!roll) continue
         rolled.set(x.id, roll.total)
@@ -2190,7 +2212,32 @@ async function handle(c: Conn, m: ClientMessage) {
     case 'combat.flag': {
       if (!gm) return nack(c, m, 'only the GM can do that')
       const combat = combatOf(ws)
-      return saveCombat(ws, withList(combat, combat.list.map((x) => (x.id === m.id ? { ...x, ...(m.hidden !== undefined ? { hidden: m.hidden } : {}), ...(m.done !== undefined ? { done: m.done } : {}) } : x))))
+      return saveCombat(ws, withList(combat, combat.list.map((x) => (x.id === m.id ? { ...x, ...(m.hidden !== undefined ? { hidden: m.hidden } : {}), ...(m.done !== undefined ? { done: m.done } : {}), ...(m.surprised !== undefined ? { surprised: m.surprised || undefined } : {}) } : x))))
+    }
+    case 'combat.move': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      return saveCombat(ws, reorderCombat(combatOf(ws), m.id, m.before))
+    }
+    case 'combat.ready': {
+      const combat = combatOf(ws)
+      const who = combat.list.find((x) => x.id === m.id)
+      if (!who) return nack(c, m, 'no such combatant')
+      const tok = who.tokenId ? tokenRow(who.tokenId, ws) : undefined
+      if (!gm && !(c.role === 'player' && !!tok && tok.owners.includes(c.user.id))) return nack(c, m, 'not allowed')
+      if (m.use) {
+        if (!who.ready) return nack(c, m, 'Nothing is readied.')
+        if (who.reaction) return nack(c, m, 'Their reaction is already spent this round.')
+        postChat(ws, c.user.id, who.name, who.hidden ? 'gmroll' : 'emote', [], [{ t: 'text', text: `uses the readied action: ${who.ready}` }])
+        return saveCombat(ws, withList(combat, combat.list.map((x) => { if (x.id !== m.id) return x; const { ready: _r, ...rest } = x; return { ...rest, reaction: true } })))
+      }
+      if (m.text) postChat(ws, c.user.id, who.name, who.hidden ? 'gmroll' : 'emote', [], [{ t: 'text', text: `readies an action: ${m.text}` }])
+      return saveCombat(ws, withList(combat, combat.list.map((x) => { if (x.id !== m.id) return x; const { ready: _r, ...rest } = x; return m.text ? { ...rest, ready: m.text } : rest })))
+    }
+    case 'combat.recharge': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      const combat = combatOf(ws)
+      if (!combat.list.some((x) => x.id === m.id && x.recharge?.some((r) => r.name === m.name))) return nack(c, m, 'no such ability')
+      return saveCombat(ws, withList(combat, combat.list.map((x) => (x.id === m.id ? { ...x, recharge: x.recharge!.map((r) => (r.name === m.name ? { ...r, spent: m.spent } : r)) } : x))))
     }
     case 'combat.control': {
       const combat = combatOf(ws)
@@ -2198,11 +2245,20 @@ async function handle(c: Conn, m: ClientMessage) {
       const turnToken = combat.turn ? tokenRow(combat.list.find((x) => x.id === combat.turn)?.tokenId ?? '', ws) : undefined
       const ownsTurn = c.role === 'player' && !!turnToken && turnToken.owners.includes(c.user.id)
       if (!gm && !(m.action === 'next' && ownsTurn)) return nack(c, m, 'only the GM can do that')
-      if (m.action === 'start') { const started = startCombat(combat); saveCombat(ws, started); announceTurn(ws, c.user.id, started); fireTurn(ws, c.user.id, started); return }
+      if (m.action === 'start') {
+        const started = startCombat(combat, surpriseSkips(ws))
+        saveCombat(ws, started)
+        if (surpriseSkips(ws)) for (const x of surprisedPassed(combat, started)) postChat(ws, c.user.id, x.name, x.hidden ? 'gmroll' : 'emote', [], [{ t: 'text', text: 'is surprised and loses this turn' }])
+        announceTurn(ws, c.user.id, started)
+        fireTurn(ws, c.user.id, started)
+        return
+      }
       if (m.action === 'next') {
         endTurnEffects(ws, c.user.id, combat)
-        const next = advance(combat, 1)
+        const next = advance(combat, 1, surpriseSkips(ws))
+        const lost = surpriseSkips(ws) ? surprisedPassed(combat, next) : []
         saveCombat(ws, next)
+        for (const x of lost) postChat(ws, c.user.id, x.name, x.hidden ? 'gmroll' : 'emote', [], [{ t: 'text', text: 'is surprised and loses this turn' }])
         if (combat.active && next.round > combat.round) { tickEffects(ws, c.user.id); fireEvent(ws, c.user.id, 'round') }
         announceTurn(ws, c.user.id, next)
         fireTurn(ws, c.user.id, next)

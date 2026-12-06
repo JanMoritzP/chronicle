@@ -40,7 +40,7 @@ import { Replay } from './Replay'
 import { TokenActions, TokenBars, TokenLook } from './TokenLook'
 import { TablesAndDecks } from './TableDecks'
 import { AREA_PRESETS, LIGHT_PRESETS, LightSourcePanel, SceneLights } from './TableLight'
-import { ChatPanel, CombatPanel, LinkPage, PagePicture, SightLight, TokenSheet, TokenStats } from './TableParts'
+import { ChatPanel, CombatPanel, TurnTimer, LinkPage, PagePicture, SightLight, TokenSheet, TokenStats } from './TableParts'
 import { Select } from './Select'
 import { MoodSelect } from './WorldLook'
 import { blockedPath } from '../tabletop/movement'
@@ -628,6 +628,7 @@ export function TableView() {
           )}
           {stats && <div className="tt-stats-badge" role="status" aria-label="Performance">{stats}</div>}
           <DiceTray />
+          <TurnTimer className="tt-timer-map" />
           {scene && role !== 'spectator' && <Hotbar taken={Object.values(keys)} />}
           {CALLS && <CallPanel />}
         </div>
@@ -1176,6 +1177,11 @@ function TablePanel() {
           {flags.map(([k, label]) => <label key={k} className="tt-check"><input type="checkbox" checked={!!settings[k]} onChange={(e) => set({ [k]: e.target.checked })} />{label}</label>)}
           <b>Rules the table applies for you</b>
           <p className="muted" style={{ fontSize: 12, margin: 0 }}>All off, so you play by hand until you choose. They apply to tokens linked to a sheet.</p>
+          <label className="tt-row">Turn timer
+            <Select className="input tt-type" value={String(settings.turnTimer ?? 0)} onChange={(v) => set({ turnTimer: Number(v) })}>
+              {[0, 30, 60, 90, 120, 180, 300].map((n) => <option key={n} value={String(n)}>{n ? (n < 60 ? `${n} seconds` : n % 60 ? `${n / 60} minutes` : `${n / 60} minute${n === 60 ? '' : 's'}`) : 'None'}</option>)}
+            </Select>
+          </label>
           {([['damage', 'Damage types: resistance, vulnerability and immunity'], ['concentration', 'Concentration saves when someone who concentrates is hurt'], ['deathSaves', 'Falling unconscious at 0 hit points, and death saves'], ['attacks', 'Attacks and saves rolled against targets, with the damage applied']] as const).map(([k, label]) => (
             <label key={k} className="tt-check"><input type="checkbox" checked={settings.automation[k]} onChange={(e) => set({ automation: { ...settings.automation, [k]: e.target.checked } })} />{label}</label>
           ))}

@@ -3346,3 +3346,45 @@ test('a panel opens in a window of its own and goes back when the window closes'
   await expect(app.getByRole('list', { name: 'Chat' })).toContainText('from the second screen')
   await expect(app.getByText('This panel is open in a window of its own.')).toHaveCount(0)
 })
+
+test('the order of play is dragged into shape, the surprised lose a turn, an action is readied and a timer counts the turn', { tag: '@feature:table.combat-extras' }, async ({ app }) => {
+  await openTable(app)
+  await makeScene(app, 'Ambush')
+  for (const n of ['Scout', 'Bandit', 'Hawk']) await makeToken(app, n)
+  await app.locator('.tt-canvas canvas').click({ position: { x: 5, y: 5 } })
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Combat', exact: true }).click()
+  await app.getByRole('button', { name: /Add all/ }).click()
+  const order = app.getByRole('list', { name: 'Order of play' })
+  await expect(order.getByRole('listitem')).toHaveCount(3)
+  for (const [n, v] of [['Scout', '16'], ['Bandit', '12'], ['Hawk', '7']]) { await app.getByLabel(`Initiative of ${n}`).fill(v); await app.getByLabel(`Initiative of ${n}`).press('Enter') }
+  await expect(order.getByRole('listitem').first()).toContainText('Scout')
+  await expect(order.getByRole('listitem').last()).toContainText('Hawk')
+  // the hawk is dragged to the top
+  await order.getByRole('listitem').filter({ hasText: 'Hawk' }).dragTo(order.getByRole('listitem').filter({ hasText: 'Scout' }))
+  await expect(order.getByRole('listitem').first()).toContainText('Hawk')
+  await expect(app.getByLabel('Initiative of Hawk')).toHaveValue('16')
+  // the hawk is caught unawares and loses its first turn
+  await app.getByRole('button', { name: 'Hawk is surprised' }).click()
+  await expect(order.getByRole('listitem').filter({ hasText: 'Hawk' })).toContainText('surprised')
+  // a timer of a minute a turn
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Table', exact: true }).click()
+  await expect(async () => {
+    await app.getByRole('combobox').filter({ hasText: 'None' }).first().click()
+    await app.getByRole('option', { name: '1 minute', exact: true }).click({ timeout: 1500 })
+  }).toPass()
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Combat', exact: true }).click()
+  await app.getByRole('button', { name: 'Start combat' }).click()
+  await expect(order.locator('[aria-current=step]')).toContainText('Scout')
+  await expect(app.locator('.tt-canvas').getByRole('timer')).toContainText(/Scout: 0:(5\d|60)|1:00/)
+  // the scout readies an action, then uses it
+  await app.getByRole('button', { name: 'Scout readies an action' }).click()
+  await app.getByRole('dialog').getByRole('textbox').fill('When the bandit moves, I shoot')
+  await app.getByRole('dialog').locator('button[type=submit]').click()
+  await expect(order.getByRole('listitem').filter({ hasText: 'Scout' })).toContainText('Ready: When the bandit moves')
+  await app.getByRole('button', { name: 'Scout uses the readied action' }).click()
+  await expect(order.getByRole('listitem').filter({ hasText: 'Scout' })).not.toContainText('Ready:')
+  await expect(app.getByRole('button', { name: 'Reaction of Scout, spent' })).toBeVisible()
+  await app.locator('.tt-tabs').getByRole('button', { name: /Chat/ }).click()
+  await expect(app.getByRole('list', { name: 'Chat' })).toContainText('surprised and loses this turn')
+  await expect(app.getByRole('list', { name: 'Chat' })).toContainText('uses the readied action')
+})

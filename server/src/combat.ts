@@ -24,8 +24,18 @@ export interface Combatant {
   tie?: number
   /** legendary actions a round (3 when not set) */
   legendaryMax?: number
+  /** caught unawares: under the 2014 rules their turn in the first round is lost (the 2024 rules give them disadvantage on initiative) */
+  surprised?: boolean
+  /** a readied action and what sets it off; it goes when they use it (spending their reaction) or when their next turn begins */
+  ready?: string
+  /** abilities that come back on a roll of a six-sided die at the start of the creature's turn ("Recharge 5-6"), and whether each is spent */
+  recharge?: { name: string; min: number; spent: boolean }[]
 }
-export interface Combat { active: boolean; round: number; turn: string | null; list: Combatant[] }
+export interface Combat {
+  active: boolean; round: number; turn: string | null; list: Combatant[]
+  /** when the turn now being played began (for the turn timer) */
+  turnAt?: number
+}
 
 export const emptyCombat = (): Combat => ({ active: false, round: 0, turn: null, list: [] })
 
@@ -48,12 +58,18 @@ export function withList(c: Combat, list: Combatant[]): Combat {
   return next
 }
 
-export const start = (c: Combat): Combat => {
-  const first = inPlay(c)[0]
+/** Starts the fight. With `skipSurprised` (the 2014 rules) the first turn goes to the first who is not surprised. */
+export const start = (c: Combat, skipSurprised = false): Combat => {
+  const order = inPlay(c)
+  const first = (skipSurprised ? order.find((x) => !x.surprised) : undefined) ?? order[0]
   return first ? { ...c, active: true, round: 1, turn: first.id } : c
 }
 
-export function advance(c: Combat, step: 1 | -1): Combat {
+/**
+ * The next (or the previous) turn. With `skipSurprised` (the 2014 rules) a surprised combatant loses their turn in the first round;
+ * once the first round is over nobody is surprised any more.
+ */
+export function advance(c: Combat, step: 1 | -1, skipSurprised = false): Combat {
   if (!c.active) return c
   const order = inPlay(c)
   if (!order.length) return c
@@ -61,9 +77,49 @@ export function advance(c: Combat, step: 1 | -1): Combat {
   let i = at < 0 ? 0 : at + step
   let round = c.round
   if (i >= order.length) { i = 0; round++ } else if (i < 0) { if (round > 1) { i = order.length - 1; round-- } else i = 0 }
-  // a combatant's reaction is ready again when their turn comes round (going back a turn leaves it as it was)
-  const list = step === 1 ? c.list.map((x) => (x.id === order[i].id && (x.reaction || x.actions !== undefined || x.moved || x.legendary) ? { ...x, reaction: false, actions: undefined, moved: undefined, ...(x.legendary !== undefined ? { legendary: 0 } : {}) } : x)) : c.list
+  if (step === 1 && skipSurprised) {
+    for (let n = 0; round === 1 && order[i].surprised && n < order.length; n++) { i++; if (i >= order.length) { i = 0; round++ } }
+  }
+  // a combatant's reaction is ready again when their turn comes round (going back a turn leaves it as it was); a readied action they did not use is gone
+  let list = step === 1 ? c.list.map((x) => (x.id === order[i].id && (x.reaction || x.actions !== undefined || x.moved || x.legendary || x.ready) ? { ...x, reaction: false, actions: undefined, moved: undefined, ready: undefined, ...(x.legendary !== undefined ? { legendary: 0 } : {}) } : x)) : c.list
+  if (round > 1 && list.some((x) => x.surprised)) list = list.map((x) => (x.surprised ? { ...x, surprised: undefined } : x))
   return { ...c, turn: order[i].id, round, list }
+}
+
+/** Who lost their turn to surprise in a move from `before` to `after`: the surprised ones passed over on the way. */
+export function surprisedPassed(before: Combat, after: Combat): Combatant[] {
+  if (!after.active || before.round > 1) return []
+  const order = inPlay(before)
+  const a = before.active ? order.findIndex((x) => x.id === before.turn) : -1
+  const b = order.findIndex((x) => x.id === after.turn)
+  const between = after.round > (before.active ? before.round : 1) ? order.slice(a + 1) : order.slice(a + 1, b < 0 ? order.length : b)
+  return between.filter((x) => x.surprised)
+}
+
+/** The GM drags a combatant before another (or to the end): it takes that one's initiative, and everyone on that number keeps the new order. */
+export function reorder(c: Combat, id: string, before: string | null): Combat {
+  const order = ordered(c.list)
+  const me = order.find((x) => x.id === id)
+  if (!me || id === before) return c
+  const rest = order.filter((x) => x.id !== id)
+  const at = before ? rest.findIndex((x) => x.id === before) : rest.length
+  if (at < 0) return c
+  const ref = before ? rest[at] : [...rest].reverse().find((x) => x.init !== null)
+  const init = ref ? ref.init : me.init
+  rest.splice(at, 0, { ...me, init })
+  const same = init === null ? [] : rest.filter((x) => x.init === init)
+  const tie = new Map(same.map((x, i) => [x.id, same.length - i]))
+  return withList(c, rest.map((x) => (tie.has(x.id) ? { ...x, tie: tie.get(x.id) } : x)))
+}
+
+/** The abilities of a stat block that recharge on a die, as their names say: "Fire Breath (Recharge 5-6)", "(Recharge 6)". */
+export function rechargesOf(features: { name?: string }[]): { name: string; min: number; spent: boolean }[] {
+  const out: { name: string; min: number; spent: boolean }[] = []
+  for (const f of features) {
+    const m = /\(\s*recharge\s+([1-6])(?:\s*[-–—]\s*6)?\s*\)/i.exec(f?.name ?? '')
+    if (m) out.push({ name: (f.name ?? '').replace(m[0], '').trim(), min: Number(m[1]), spent: false })
+  }
+  return out.slice(0, 6)
 }
 
 export const end = (c: Combat): Combat => ({ ...c, active: false, round: 0, turn: null })

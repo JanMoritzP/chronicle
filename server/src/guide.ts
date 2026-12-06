@@ -214,6 +214,7 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 ### Combat and rules
 
 - **Combat.** The **Combat** panel rolls initiative, starts the fight, and moves through turns and rounds, shown to the players. Waiting, lair actions, legendary actions, reminders and hidden groups are there too, with a summary at the end.
+- **Shaping the fight.** Drag a line of the order to move it; it takes the initiative of the one it lands before. **S** marks someone surprised: under the 2014 rules they lose their first turn, under the 2024 rules they roll initiative with disadvantage. On their turn a creature can **Ready** an action and say what sets it off; **Use** spends their reaction, and it is gone when their next turn begins. Abilities that recharge on a die ("Recharge 5-6") show beside a creature; click one when it is used, and it is rolled for, where only the GM sees, as the creature's turn begins. A turn timer (in the Table panel) counts every turn down on the map for everyone.
 - **Attacks and saves.** Roll an attack or a save against targets and the damage is applied. Apply a damage roll in chat to the selected tokens.
 - **Rules the GM switches on.** In the Table panel: damage types with resistance, concentration saves, death saves, rests, opportunity attacks and weapon mastery.
 - **Effects.** Spell effects with a duration on a token: armor class and roll bonuses, conditions, ended by hand, by the rounds or by concentration.

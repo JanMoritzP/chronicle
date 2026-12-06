@@ -999,6 +999,9 @@ areas:
       - id: table.popout
         name: "Panels of the table (chat, a token, combat, handouts, tables and sound) in windows of their own, for a second screen"
         files: [web/src/components/PopOut.tsx, web/src/components/Tabletop.tsx, electron/main.js]
+      - id: table.combat-extras
+        name: "Combat: dragging the order of play, readied actions, surprise, a turn timer, and abilities that recharge on a die"
+        files: [server/src/combat.ts, web/src/components/TableParts.tsx, server/src/table.ts]
       - id: table.walls-draw
         name: "Drawing walls, doors and windows on the canvas, and the fog a player sees"
         status: planned

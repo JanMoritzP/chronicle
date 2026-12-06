@@ -28,6 +28,8 @@ export interface Settings {
   seats?: string[]
   /** the hour of the day at the table, and the scenes whose darkness follows it */
   hour?: number; daylight?: string[]
+  /** seconds a turn in a fight should take (0: no timer) */
+  turnTimer?: number
   /** Rules the table applies for the GM (all off by default). */
   automation: { damage: boolean; concentration: boolean; deathSaves: boolean; attacks: boolean }
 }
@@ -52,8 +54,11 @@ export interface Trigger { id: string; name: string; scene: string | null; x: nu
 export interface RegionArea { kind: string; points: { x: number; y: number }[] }
 export interface Track { id: string; name: string; url: string; loop: boolean; /** starts when this scene is shown to the table */ scene?: string | null; /** how loud it plays for everyone, 0 to 1 */ volume?: number; /** a sound of the board: heard once on a click */ board?: boolean }
 export interface Pin { id: string; x: number; y: number; label: string; pageId: string | null; gmOnly: boolean }
-export interface Combatant { id: string; tokenId: string | null; name: string; init: number | null; hidden: boolean; done: boolean; reaction?: boolean; actions?: number; moved?: number; legendary?: number; note?: string; tie?: number; legendaryMax?: number }
-export interface Combat { active: boolean; round: number; turn: string | null; list: Combatant[] }
+export interface Combatant { id: string; tokenId: string | null; name: string; init: number | null; hidden: boolean; done: boolean; reaction?: boolean; actions?: number; moved?: number; legendary?: number; note?: string; tie?: number; legendaryMax?: number; surprised?: boolean; ready?: string; recharge?: { name: string; min: number; spent: boolean }[] }
+/** turnAt: when the turn now played began, in this browser's clock */
+export interface Combat { active: boolean; round: number; turn: string | null; list: Combatant[]; turnAt?: number }
+/** The server's time of a turn's start in this browser's clock, as the two clocks may differ. */
+const localTurn = (c: Combat, serverNow?: number): Combat => (c?.turnAt && serverNow ? { ...c, turnAt: Date.now() - (serverNow - c.turnAt) } : c)
 export const NO_COMBAT: Combat = { active: false, round: 0, turn: null, list: [] }
 export interface Die { v: number; dropped?: boolean; extra?: boolean; rerolled?: boolean; hit?: boolean; miss?: boolean }
 export type RollTerm = { kind: 'num'; sign: 1 | -1; value: number } | { kind: 'dice'; sign: 1 | -1; count: number; sides: number; dice: Die[]; subtotal: number; text: string; successes?: boolean } | { kind: 'op'; text: string }
@@ -151,7 +156,7 @@ export function applyMessage(m: any) {
       // after a reconnect the same scene comes back: what the person had selected stays selected
       set((s) => ({
         you: m.you, role: m.you.role, settings: { ...DEFAULT_SETTINGS, ...m.settings }, scenes: m.scenes, active: m.active, sceneId: m.sceneId,
-        handouts: m.handouts ?? [], rolltables: m.rolltables ?? [], decks: m.decks ?? [], jukebox: m.jukebox ?? { tracks: [], playing: [] }, ready: m.ready ?? null, triggers: m.triggers ?? [], tokens: m.tokens, online: m.online, members: m.members ?? [], chat: m.chat ?? [], chatMore: !!m.chatMore, chatFound: null, unread: 0, combat: m.combat ?? NO_COMBAT, drawings: m.drawings ?? [], tiles: m.tiles ?? [], selectedTile: m.sceneId === s.sceneId && (m.tiles ?? []).some((t: Tile) => t.id === s.selectedTile) ? s.selectedTile : null, walls: m.walls ?? [], lights: m.lights ?? [], fog: m.fog ?? null, forgets: m.forgets ?? [], regions: m.regions ?? { terrain: [], quiet: [] },
+        handouts: m.handouts ?? [], rolltables: m.rolltables ?? [], decks: m.decks ?? [], jukebox: m.jukebox ?? { tracks: [], playing: [] }, ready: m.ready ?? null, triggers: m.triggers ?? [], tokens: m.tokens, online: m.online, members: m.members ?? [], chat: m.chat ?? [], chatMore: !!m.chatMore, chatFound: null, unread: 0, combat: m.combat ? localTurn(m.combat, m.now) : NO_COMBAT, drawings: m.drawings ?? [], tiles: m.tiles ?? [], selectedTile: m.sceneId === s.sceneId && (m.tiles ?? []).some((t: Tile) => t.id === s.selectedTile) ? s.selectedTile : null, walls: m.walls ?? [], lights: m.lights ?? [], fog: m.fog ?? null, forgets: m.forgets ?? [], regions: m.regions ?? { terrain: [], quiet: [] },
         selected: m.sceneId === s.sceneId ? s.selected.filter((id) => m.tokens.some((t: Token) => t.id === id)) : [], cursors: {}, rulers: {}, targets: {},
       }))
       break
@@ -160,7 +165,7 @@ export function applyMessage(m: any) {
     case 'draw': set((s) => (m.drawing.sceneId === s.sceneId ? { drawings: upsert(s.drawings, m.drawing) } : {})); break
     case 'draw.remove': set((s) => ({ drawings: s.drawings.filter((d) => !m.ids.includes(d.id)) })); break
     case 'draw.cleared': set((s) => (m.sceneId === s.sceneId ? { drawings: [] } : {})); break
-    case 'combat': set({ combat: m.combat }); break
+    case 'combat': set({ combat: localTurn(m.combat, m.now) }); break
     case 'ready': set({ ready: m.check }); break
     case 'call': setCallIdentity(useTable.getState().you?.id ?? ''); handleCall(m.members, m.ice ?? []); break
     case 'rtc': void handleRtc(m.from, m.data); break
