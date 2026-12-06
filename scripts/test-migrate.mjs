@@ -55,7 +55,8 @@ for (const [name, rollBack] of Object.entries(SCENARIOS)) {
     d.exec('DROP TABLE IF EXISTS asset_packs; DROP TABLE IF EXISTS dungeon_presets; DROP TABLE IF EXISTS world_permissions; DROP TABLE IF EXISTS user_world_prefs; DROP TABLE IF EXISTS boards')
     d.exec('ALTER TABLE pages DROP COLUMN created_by; ALTER TABLE zettels DROP COLUMN created_by; ALTER TABLE todos DROP COLUMN due; ALTER TABLE todos DROP COLUMN assignee; ALTER TABLE pages DROP COLUMN position')
     rollBack(d)
-    d.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(version - 29))
+    // the last step only adds the page on what Chronicle can do to the worlds there are (none yet here)
+    d.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(version - 30))
     d.close()
 
     proc = await start(dir)
@@ -87,5 +88,42 @@ for (const [name, rollBack] of Object.entries(SCENARIOS)) {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 }
+// worlds made before the page on what Chronicle can do get it once, at the top, and keep it as they left it
+{
+  const GUIDE = 'What’s possible in Chronicle'
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chronicle-migrate-'))
+  try {
+    let proc = await start(dir)
+    const base = `http://localhost:${PORT}`
+    const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'gm', password: 'testpass123' }) })
+    const cookie = login.headers.get('set-cookie').split(';')[0]
+    const make = async (name) => (await (await fetch(`${base}/api/workspaces`, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ name }) })).json()).id
+    const a = await make('Old world'), b = await make('Older world'), gone = await make('Deleted world')
+    await stop(proc)
+    // as it was before the step: no such pages, one world deleted
+    let d = new Database(path.join(dir, 'dnd.db'))
+    const version = Number(d.prepare("SELECT value FROM meta WHERE key='schema_version'").get().value)
+    d.prepare('DELETE FROM pages WHERE title = ?').run(GUIDE)
+    d.prepare('UPDATE workspaces SET deleted_at = 1 WHERE id = ?').run(gone)
+    d.prepare("INSERT INTO pages(id,workspace_id,title,content,props,created_at,updated_at) VALUES('mine',?,'My notes','{\"type\":\"doc\",\"content\":[]}','{}',1,1)").run(a)
+    d.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(version - 1))
+    d.close()
+
+    const guidesIn = (ws) => { const db2 = new Database(path.join(dir, 'dnd.db'), { readonly: true }); const r = db2.prepare('SELECT folder_id, deleted_at FROM pages WHERE workspace_id = ? AND title = ?').all(ws, GUIDE); db2.close(); return r }
+    proc = await start(dir); await stop(proc)
+    check('an old world gets the page on what Chronicle can do', guidesIn(a).length === 1 && guidesIn(b).length === 1)
+    check('at the top of the world', guidesIn(a)[0]?.folder_id === null)
+    check('a deleted world gets none', guidesIn(gone).length === 0)
+    // deleted by someone, it does not come back on the next start
+    d = new Database(path.join(dir, 'dnd.db'))
+    d.prepare('DELETE FROM pages WHERE workspace_id = ? AND title = ?').run(b, GUIDE)
+    d.close()
+    proc = await start(dir); await stop(proc)
+    check('it is added only once', guidesIn(a).length === 1 && guidesIn(b).length === 0)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

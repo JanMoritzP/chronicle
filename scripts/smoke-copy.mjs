@@ -51,7 +51,7 @@ check('copied image is readable', (await fetch(base + newHero.props.portrait, { 
 check('tags copied', newHero.tags.includes('npc') && newHero.tags.includes('main'))
 const bs = (await call('GET', `/api/workspaces/${B.id}/bootstrap`)).data
 const dstFolder = bs.folders.find((f) => f.name === 'NPCs')
-check('folder recreated', !!dstFolder && bs.pages[0].folderId === dstFolder.id)
+check('folder recreated', !!dstFolder && bs.pages.find((x) => x.title === 'Hero')?.folderId === dstFolder.id)
 check('links are unresolved ghosts', bs.links.filter((l) => l.sourceId === newHero.id).every((l) => l.targetId === null) && bs.links.length === 3, String(bs.links.length))
 check('original untouched', (await call('GET', `/api/pages/${hero.id}`)).data.content.content[0].content.some((n) => n.attrs?.pageId === keep.id))
 

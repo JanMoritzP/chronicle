@@ -45,7 +45,7 @@ check('copy to another world', r.status === 200, JSON.stringify(r.data).slice(0,
 r = await call('GET', `/api/workspaces/${ws2}/bootstrap`)
 const copied = r.data.statTemplates?.[0]
 check('template copied along', r.data.statTemplates?.length === 1 && copied.name === 'Vessel')
-r = await call('GET', `/api/pages/${r.data.pages[0].id}`)
+r = await call('GET', `/api/pages/${r.data.pages.find((x) => x.title === 'Pearl').id}`)
 const node = r.data.content?.content?.[0]
 check('copied block points at copied template', node?.attrs?.template === copied?.id && copied?.id !== tpl.id)
 

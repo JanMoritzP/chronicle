@@ -421,6 +421,8 @@ test('a system pack can add its own fields to a character sheet', { tag: '@featu
   // the pack hides the skills and puts the equipment first
   await expect(app.getByRole('region', { name: 'Skills' })).toBeHidden()
   await expect(app.getByRole('region', { name: 'Equipment' })).toHaveCSS('order', '1')
+  // the sheet is sent a moment after the last change; reloading before that is a different test
+  await expect(app.locator('.save-state')).toHaveText('Saved')
   await app.reload()
   await openPage(app, 'Brann')
   await expect(app.getByLabel('Doom', { exact: true })).toHaveValue('3')

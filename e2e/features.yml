@@ -173,6 +173,9 @@ areas:
       - id: pages.print
         name: "Print a page (or save it as PDF): the page alone, on white, its stat block and sheet whole"
         files: [web/src/components/PageView.tsx, web/src/styles.css]
+      - id: pages.guide
+        name: "Every world starts with a page on what Chronicle can do and how, with its contents; worlds made before got it once, and deleted it stays gone"
+        files: [web/src/editor/blocks.tsx]
       - id: pages.trash
         name: "Trash and restore"
         files: [web/src/components/Views.tsx]

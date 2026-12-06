@@ -2,6 +2,7 @@ import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
 import { config } from './config.js'
+import { addGuide } from './guide.js'
 
 fs.mkdirSync(config.dataDir, { recursive: true })
 fs.mkdirSync(path.join(config.dataDir, 'uploads'), { recursive: true })
@@ -730,6 +731,10 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
   ALTER TABLE scenes ADD COLUMN grid_x REAL NOT NULL DEFAULT 0;
   ALTER TABLE scenes ADD COLUMN grid_y REAL NOT NULL DEFAULT 0;
   `,
+  // every world that exists gets the page on what Chronicle can do, once (new worlds get it when they are made, guide.ts)
+  (d) => {
+    for (const w of d.prepare('SELECT id FROM workspaces WHERE deleted_at IS NULL').all() as { id: string }[]) addGuide(d, w.id)
+  },
 ]
 
 export const SCHEMA_VERSION = migrations.length

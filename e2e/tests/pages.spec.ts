@@ -155,3 +155,26 @@ test('viewers cannot edit', { tag: '@feature:roles.viewer' }, async ({ as, world
   await expect(page.getByRole('button', { name: 'New page', exact: true })).toHaveCount(0)
   await expect(editorOf(page)).toHaveAttribute('contenteditable', 'false')
 })
+
+test('a new world starts with a page on everything Chronicle can do, with its contents, and once deleted it stays gone', { tag: '@feature:pages.guide' }, async ({ app }) => {
+  const guide = sidebar(app).getByRole('button', { name: /What’s possible in Chronicle/ })
+  await expect(guide).toHaveCount(1)
+  await guide.click()
+  await expect(app.getByLabel('Page title')).toHaveValue('What’s possible in Chronicle')
+  const editor = editorOf(app)
+  await expect(editor.getByRole('heading', { name: 'The tabletop', exact: true })).toBeVisible()
+  await expect(editor.locator('[data-callout]')).toContainText('It is an ordinary page')
+  // the contents list every part and jump to it
+  const contents = editor.locator('.toc')
+  for (const part of ['Finding your way around', 'Writing', 'The tabletop', 'Working together', 'Keyboard shortcuts']) {
+    await expect(contents.getByRole('button', { name: part, exact: true })).toBeVisible()
+  }
+  await contents.getByRole('button', { name: 'Keyboard shortcuts', exact: true }).click()
+  await expect(editor.getByRole('heading', { name: 'Keyboard shortcuts', exact: true })).toBeInViewport()
+  // an ordinary page: to the trash, and a reload does not bring it back
+  await menuItem(app, 'Move to trash')
+  await expect(guide).toHaveCount(0)
+  await app.reload()
+  await expect(sidebar(app).getByText('No pages yet.')).toBeVisible()
+  await expect(guide).toHaveCount(0)
+})

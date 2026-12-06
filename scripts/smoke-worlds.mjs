@@ -19,6 +19,31 @@ let r = await call('POST', '/api/workspaces', { name: 'world-test-' + rnd })
 const ws = r.data.id
 check('new world has the default starter todo', r.data.settings?.newPageTodo === 'Fill me')
 
+// a new world starts with the page on what Chronicle can do, at the top, written out in full
+{
+  const GUIDE = 'What’s possible in Chronicle'
+  const bs = (await call('GET', `/api/workspaces/${ws}/bootstrap`)).data
+  const guides = bs.pages.filter((p) => p.title === GUIDE)
+  check('a new world starts with the page on what Chronicle can do', guides.length === 1 && bs.pages.length === 1, JSON.stringify(bs.pages.map((p) => p.title)))
+  check('it sits at the top, not in a folder', guides[0]?.folderId == null)
+  const g = (await call('GET', `/api/pages/${guides[0]?.id}`)).data
+  const types = new Set(); const walk = (n) => { types.add(n.type); (n.content ?? []).forEach(walk) }; walk(g.content ?? {})
+  const heads = (g.content?.content ?? []).filter((n) => n.type === 'heading').map((n) => n.content?.map((t) => t.text).join(''))
+  check('it has a table of contents, a note and lists', types.has('toc') && types.has('callout') && types.has('bulletList') && types.has('listItem'))
+  check('it covers every part of Chronicle', ['Pages and folders', 'Writing', 'The tabletop', 'Working together', 'Keyboard shortcuts'].every((h) => heads.includes(h)), heads.join(' | '))
+  check('every heading has an id for links and the contents', (g.content?.content ?? []).filter((n) => n.type === 'heading').every((n) => n.attrs?.id))
+  check('no empty text that the editor would refuse', !JSON.stringify(g.content).includes('"text":""'))
+  check('it brings no todo of its own', !JSON.stringify(g.content).includes('"type":"todo"'))
+  // it is an ordinary page: deleted, it stays gone
+  check('it can be deleted like any page', (await call('DELETE', `/api/pages/${guides[0]?.id}`)).status === 200)
+  const after = (await call('GET', `/api/workspaces/${ws}/bootstrap`)).data
+  check('and does not come back', !after.pages.some((p) => p.title === GUIDE))
+  const other = (await call('POST', '/api/workspaces', { name: 'world-test-b-' + rnd })).data
+  const obs = (await call('GET', `/api/workspaces/${other.id}/bootstrap`)).data
+  check('each new world gets its own', obs.pages.filter((p) => p.title === GUIDE).length === 1)
+  await call('DELETE', `/api/workspaces/${other.id}`)
+}
+
 const todoOf = (doc) => JSON.stringify(doc).match(/"type":"todo","attrs":\{[^}]*\}/)?.[0] ?? ''
 
 r = await call('POST', `/api/workspaces/${ws}/pages`, { title: 'Blank' })

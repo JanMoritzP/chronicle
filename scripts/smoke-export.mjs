@@ -85,7 +85,7 @@ check('tags and aliases in front-matter', text(cityFile).includes('tags: ["city"
 check('same-titled pages do not overwrite each other', names.filter((n) => /Hero- A-B/.test(n)).length === 2, names.filter((n) => /Hero/.test(n)).join(','))
 check('trashed pages are not exported', !names.some((n) => text(n).includes('deleted text')))
 const wj = JSON.parse(text('world.json'))
-check('world.json has the structure', wj.format === 'chronicle-world' && wj.pages.length === 3 && wj.folders.length === 1 && wj.relations.length === 1 && wj.relations[0].label === 'lives in' && wj.uploads.length === 1)
+check('world.json has the structure', wj.format === 'chronicle-world' && wj.pages.filter((x) => x.title !== 'What’s possible in Chronicle').length === 3 && wj.folders.length === 1 && wj.relations.length === 1 && wj.relations[0].label === 'lives in' && wj.uploads.length === 1)
 check('world.json keeps the editor documents', wj.pages.find((x) => x.id === hero.id).content.content[1].content[1].attrs.pageId === city.id)
 check('world.json has the tabletop', Array.isArray(wj.tabletop))
 check('other worlds are not in the export', !JSON.stringify(wj).includes('Exp World') || wj.workspace.name === 'Exp World')

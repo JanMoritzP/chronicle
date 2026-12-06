@@ -44,8 +44,16 @@ check('cannot create pages in a foreign world', (await app('POST', `/api/workspa
 check('cannot patch a foreign page', (await app('PATCH', `/api/pages/${page.id}`, { title: 'hacked' }, aliceC)).status === 404)
 check('cannot open the live stream of a foreign world', (await fetch(`${base}/api/live?ws=${world.id}`, { headers: { cookie: aliceC } })).status === 404)
 
+// a world the admin makes starts with the page on what Chronicle can do, like one made in the app
+{
+  const made = await adm('POST', '/api/worlds', { name: 'Made by the admin' }, ac)
+  const bs = (await app('GET', `/api/workspaces/${made.data.id}/bootstrap`, null, owner)).data
+  check('a world made in the dashboard starts with the page on what Chronicle can do', bs?.pages?.length === 1 && bs.pages[0].title === 'What’s possible in Chronicle', JSON.stringify(bs?.pages?.map((p) => p.title)))
+  await app('DELETE', `/api/workspaces/${made.data.id}`, null, owner)
+}
+
 // the admin gives access
-const put = (w, u, role) => adm('PUT', `/api/worlds/${w}/members/${u}`, { role }, ac)
+const put =(w, u, role) => adm('PUT', `/api/worlds/${w}/members/${u}`, { role }, ac)
 check('admin adds an editor', (await put(world.id, alice.id, 'editor')).status === 200)
 check('admin adds a viewer', (await put(world.id, bob.id, 'viewer')).status === 200)
 check('editor now sees the world with editor role', (await app('GET', '/api/workspaces', null, aliceC)).data.find((w) => w.id === world.id)?.role === 'editor')

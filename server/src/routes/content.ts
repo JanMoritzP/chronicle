@@ -9,6 +9,7 @@ import { appendLive, revalidateCollab } from '../collab.js'
 import { may, permissionLabel, permissionsOf } from '../permissions.js'
 import { cleanSwitches } from '../features.js'
 import { emptyDoc, ensureHeadingIds, type DocNode } from '../doc.js'
+import { addGuide } from '../guide.js'
 import { docToMarkdown } from '../markdown.js'
 import { parseSheet, patchSheet } from '../sheet.js'
 import { templatesOf } from './templates.js'
@@ -160,9 +161,12 @@ export async function contentRoutes(app: FastifyInstance) {
     const b = z.object({ name: z.string().min(1).max(100) }).safeParse(req.body)
     if (!b.success) return reply.code(400).send({ error: 'name required' })
     const id = uid()
-    db.prepare('INSERT INTO workspaces(id,name,created_at) VALUES(?,?,?)').run(id, b.data.name, now())
-    // the creator can open it; owners reach every world anyway
-    if (req.user!.role !== 'owner') addMember(id, req.user!.id, 'editor', now())
+    db.transaction(() => {
+      db.prepare('INSERT INTO workspaces(id,name,created_at) VALUES(?,?,?)').run(id, b.data.name, now())
+      addGuide(db, id)
+      // the creator can open it; owners reach every world anyway
+      if (req.user!.role !== 'owner') addMember(id, req.user!.id, 'editor', now())
+    })()
     return { id, name: b.data.name, settings: worldSettings('{}'), role: 'editor' }
   })
 

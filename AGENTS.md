@@ -193,7 +193,7 @@ This covers UI text, docs, changelog, release notes and defaults.
 - [ ] `npm run typecheck` clean; `npm run build` succeeds.
 - [ ] Relevant smoke/unit scripts pass; new route family has a smoke script; UI changes have an end-to-end test and `npm run test:e2e` passes.
 - [ ] UI checked in a browser (light and a dark theme, phone width for layout changes, viewer role if editing is involved).
-- [ ] Docs updated (ROADMAP / DEPLOY / electron README / CHANGELOG as applicable).
+- [ ] Docs updated (ROADMAP / DEPLOY / electron README / CHANGELOG as applicable). A user-visible feature, or a change to how one is used, also goes into the Manual (`web/src/components/Manual.tsx`) and the page every new world starts with (`GUIDE` in `server/src/guide.ts`).
 - [ ] Old data still loads (migration or defensive default).
 - [ ] Temp servers stopped, temp data deleted; commit and push happened only after the owner approved the message.
 - [ ] Final message states what changed, what was verified, what was not.

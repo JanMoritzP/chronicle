@@ -12,6 +12,7 @@ import { config } from './config.js'
 import { db, now } from './db.js'
 import { onlineSnapshot, revalidateLive } from './live.js'
 import { uid } from './pages.js'
+import { addGuide } from './guide.js'
 import { onPresenceChange } from './presence.js'
 
 /**
@@ -233,7 +234,10 @@ export async function startAdmin() {
     const b = z.object({ name: z.string().trim().min(1).max(100) }).safeParse(req.body)
     if (!b.success) return reply.code(400).send({ error: 'The world needs a name' })
     const id = uid()
-    db.prepare('INSERT INTO workspaces(id,name,created_at) VALUES(?,?,?)').run(id, b.data.name, now())
+    db.transaction(() => {
+      db.prepare('INSERT INTO workspaces(id,name,created_at) VALUES(?,?,?)').run(id, b.data.name, now())
+      addGuide(db, id)
+    })()
     afterAccessChange()
     return { id }
   })
