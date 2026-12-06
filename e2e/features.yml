@@ -1011,6 +1011,9 @@ areas:
       - id: table.cover-range
         name: "An attack shows the distance and the cover from the walls; long range rolls with disadvantage, out of range asks first"
         files: [web/src/tabletop/cover.ts, web/src/components/TableSheet.tsx, server/src/table.ts]
+      - id: table.observer
+        name: "Spectators see what the party sees under the fog and in the dark, or the whole map when the GM allows it"
+        files: [server/src/table.ts, server/src/sight.ts, web/src/components/Tabletop.tsx]
       - id: table.summons
         name: "Players call summons and familiars beside their own tokens, which act right after them in a fight, and dismiss them"
         files: [web/src/components/TableSummon.tsx, server/src/table.ts, server/src/combat.ts]

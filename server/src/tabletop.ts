@@ -25,6 +25,8 @@ export const settingsSchema = z.object({
   wallsBlockMovement: z.boolean().default(true),
   /** Players see each other's cursors. */
   showCursors: z.boolean().default(true),
+  /** Spectators (a stream, a screen at the table) see what the party sees, under the fog and in the dark, not the whole map. */
+  spectatorsFog: z.boolean().default(true),
   /** Players see through each other's tokens (a party that looks out for each other). */
   sharedVision: z.boolean().default(false),
   /** Players are told in words how hurt a creature is whose hit points are kept from them ("Bloodied"). */
@@ -50,7 +52,7 @@ export const settingsSchema = z.object({
 export const settingsPatch = z.object({
   gms: z.array(z.string().max(64)).max(20),
   assistants: z.array(z.string().max(64)).max(20),
-  playersMoveOwn: z.boolean(), playersCreateTokens: z.boolean(), playersEditOwnStats: z.boolean(), playersOpenDoors: z.boolean(), playersDraw: z.boolean(), playersPing: z.boolean(), playersRuler: z.boolean(), playersSummon: z.boolean(), wallsBlockMovement: z.boolean(), showCursors: z.boolean(), sharedVision: z.boolean(), healthWords: z.boolean(), downFade: z.boolean(), downUnder: z.boolean(), downOut: z.boolean(), banned: z.array(z.string().max(64)).max(50), muted: z.array(z.string().max(64)).max(50),
+  playersMoveOwn: z.boolean(), playersCreateTokens: z.boolean(), playersEditOwnStats: z.boolean(), playersOpenDoors: z.boolean(), playersDraw: z.boolean(), playersPing: z.boolean(), playersRuler: z.boolean(), playersSummon: z.boolean(), wallsBlockMovement: z.boolean(), showCursors: z.boolean(), sharedVision: z.boolean(), spectatorsFog: z.boolean(), healthWords: z.boolean(), downFade: z.boolean(), downUnder: z.boolean(), downOut: z.boolean(), banned: z.array(z.string().max(64)).max(50), muted: z.array(z.string().max(64)).max(50),
   automation: z.object({ damage: z.boolean(), concentration: z.boolean(), deathSaves: z.boolean(), attacks: z.boolean() }),
   hour: z.number().int().min(0).max(23),
   daylight: z.array(z.string().max(64)).max(200),

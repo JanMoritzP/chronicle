@@ -265,9 +265,12 @@ function viewFor(c: Conn, wanted?: string | null) {
   return scene
 }
 
-/** What a player's tokens can see on a scene, from the walls, lights and tokens as they are stored now. Null for everyone but players, and where there is no fog. */
+/** Does this connection look through the fog: a player, or a spectator at a table that shows them what the party sees. */
+const fogged = (c: Conn) => c.role === 'player' || (c.role === 'spectator' && stateOf(c.ws).settings.spectatorsFog !== false)
+/** What a player's tokens can see on a scene, from the walls, lights and tokens as they are stored now; a spectator sees through every player's token.
+ * Null for the GM and spectators who see everything, and where there is no fog. */
 function sightFor(c: Conn, sceneId: string | null): Sight | null {
-  if (c.role !== 'player' || !sceneId) return null
+  if (!fogged(c) || !sceneId) return null
   const sc = sceneRow(sceneId, c.ws)
   if (!sc || !(sc.fog || (sc.lighting && sc.darkness > 0))) return null
   const walls = (db.prepare('SELECT x1, y1, x2, y2, kind, open, top FROM scene_walls WHERE scene_id = ?').all(sceneId) as WallDb[])
@@ -276,7 +279,8 @@ function sightFor(c: Conn, sceneId: string | null): Sight | null {
   const reveals = revealsOf(c.ws, sceneId)
   const tokens = (db.prepare('SELECT id, x, y, owners, data FROM tokens WHERE scene_id = ?').all(sceneId) as { id: string; x: number; y: number; owners: string; data: string }[])
     .map((t): SightToken => ({ id: t.id, x: t.x, y: t.y, owners: parse<string[]>(t.owners, []), data: parse<SightToken['data']>(t.data, {}) }))
-  return buildSight({ width: sc.width, height: sc.height, gridSize: sc.grid_size, dist: sc.dist, fog: !!sc.fog, darkness: sc.lighting ? sc.darkness : 0 }, walls, tokens, c.user.id, stateOf(c.ws).settings.sharedVision, reveals)
+  const spectator = c.role === 'spectator'
+  return buildSight({ width: sc.width, height: sc.height, gridSize: sc.grid_size, dist: sc.dist, fog: !!sc.fog, darkness: sc.lighting ? sc.darkness : 0 }, walls, tokens, spectator ? '' : c.user.id, spectator || stateOf(c.ws).settings.sharedVision, reveals)
 }
 
 /** May this connection be told about the token: allowed to see it at all (hidden ones), and in sight where there is fog. */
@@ -888,7 +892,7 @@ function scheduleSight(ws: string, sceneId: string) {
 
 /** Players are told about the tokens that came into view and told to forget the ones that left it. */
 function refreshSight(ws: string, sceneId: string) {
-  const watchers = inWorld(ws).filter((c) => c.scene === sceneId && c.role === 'player')
+  const watchers = inWorld(ws).filter((c) => c.scene === sceneId && fogged(c))
   if (!watchers.length) return
   const rows = (db.prepare('SELECT * FROM tokens WHERE scene_id = ? AND workspace_id = ?').all(sceneId, W(ws)) as TokenDb[]).map(tokenJson)
   for (const c of watchers) {
@@ -1931,7 +1935,7 @@ async function handle(c: Conn, m: ClientMessage) {
       return
     }
     case 'fog.save': {
-      if (c.role === 'spectator' || c.scene !== m.sceneId) return
+      if (!fogged(c) || c.scene !== m.sceneId) return
       const mask = Buffer.from(m.mask, 'base64')
       if (!mask.length || mask.length > 300_000) return
       db.prepare('INSERT INTO scene_fog(scene_id,user_id,mask,updated_at) VALUES(?,?,?,?) ON CONFLICT(scene_id,user_id) DO UPDATE SET mask = excluded.mask, updated_at = excluded.updated_at').run(m.sceneId, c.user.id, mask, now())
@@ -2448,6 +2452,8 @@ async function handle(c: Conn, m: ClientMessage) {
         if (x.role !== 'gm' && x.scene !== stateOf(ws).active) { viewFor(x, null); sendView(x) }
         // what people see may have changed with shared vision
         if (x.role === 'player' && x.scene) scheduleSight(ws, x.scene)
+        // a spectator switched to the party's view (or back to the whole map) is sent the scene again
+        else if (m.patch.spectatorsFog !== undefined && x.role === 'spectator' && x.scene) { sendView(x); continue }
         // with health words switched, the players are sent the creatures again, with or without them
         if (m.patch.healthWords !== undefined && x.role !== 'gm' && x.scene) for (const t of tokensFor(x, x.scene)) send(x, { t: 'token', token: t })
         // a person who became a player (or stopped being one) is told again what they may see

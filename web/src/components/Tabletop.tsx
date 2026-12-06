@@ -219,7 +219,9 @@ export function TableView() {
       const viewer = () => {
         const s = useTable.getState()
         e.setDowned({ fade: s.settings.downFade !== false, under: s.settings.downUnder !== false })
-        e.setViewer({ shared: s.settings.sharedVision, id: s.you?.id ?? '', gm: s.role === 'gm', spectator: s.role === 'spectator', canDoors: s.role === 'player' && s.settings.playersOpenDoors, wallsBlock: s.settings.wallsBlockMovement !== false })
+        // a spectator sees what the whole party sees, unless the GM shows them the whole map
+        const watching = s.role === 'spectator' && s.settings.spectatorsFog !== false
+        e.setViewer({ shared: s.settings.sharedVision || watching, id: watching ? '' : s.you?.id ?? '', gm: s.role === 'gm', spectator: s.role === 'spectator' && !watching, canDoors: s.role === 'player' && s.settings.playersOpenDoors, wallsBlock: s.settings.wallsBlockMovement !== false })
       }
       viewer()
       push()
@@ -240,7 +242,7 @@ export function TableView() {
       const turn = () => { const s = useTable.getState(); e.setTurn(s.combat.active ? s.combat.list.find((x) => x.id === s.combat.turn)?.tokenId ?? null : null) }
       turn()
       const unsub = useTable.subscribe((s, prev) => {
-        if (s.role !== prev.role || s.you !== prev.you || s.settings.playersOpenDoors !== prev.settings.playersOpenDoors || s.settings.sharedVision !== prev.settings.sharedVision || s.settings.wallsBlockMovement !== prev.settings.wallsBlockMovement || s.settings.downFade !== prev.settings.downFade || s.settings.downUnder !== prev.settings.downUnder) viewer()
+        if (s.role !== prev.role || s.you !== prev.you || s.settings.playersOpenDoors !== prev.settings.playersOpenDoors || s.settings.sharedVision !== prev.settings.sharedVision || s.settings.spectatorsFog !== prev.settings.spectatorsFog || s.settings.wallsBlockMovement !== prev.settings.wallsBlockMovement || s.settings.downFade !== prev.settings.downFade || s.settings.downUnder !== prev.settings.downUnder) viewer()
         if (s.scenes !== prev.scenes || s.sceneId !== prev.sceneId || s.settings.hour !== prev.settings.hour || s.settings.daylight !== prev.settings.daylight) push()
         if (s.combat !== prev.combat || s.tokens !== prev.tokens) turn()
         if (s.drawings !== prev.drawings) e.setDrawings(s.drawings)
@@ -1142,6 +1144,7 @@ function TablePanel() {
     ['wallsBlockMovement', 'Walls and closed doors stop tokens (hold Ctrl to pass as GM)'],
     ['showCursors', 'Show everyone’s pointer'],
     ['sharedVision', 'Players see through each other’s tokens'],
+    ['spectatorsFog', 'Spectators see what the party sees, not the whole map'],
     ['healthWords', 'Players see how hurt a creature looks (unhurt, bloodied, near death) when its hit points are hidden'],
     ['downFade', 'A token at 0 hit points fades'],
     ['downUnder', 'A token at 0 hit points lies under the others'],

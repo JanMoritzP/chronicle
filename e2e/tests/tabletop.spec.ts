@@ -3548,3 +3548,45 @@ test('a player calls a familiar beside their own token and dismisses it again', 
   await player.getByRole('button', { name: 'Dismiss Owl familiar' }).click()
   await expect(called).toHaveCount(0)
 })
+
+test('a spectator sees what the party sees under the fog, or the whole map when the GM allows it', { tag: '@feature:table.observer' }, async ({ app, as, world }) => {
+  await grantAccess(world.id, 'editor')
+  await grantAccess(world.id, 'viewer')
+  await app.reload()
+  await openTable(app)
+  await makeScene(app, 'Crossing')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
+  await app.getByLabel(/Fog of war/).click()
+  await expect(app.getByLabel(/Fog of war/)).toBeChecked()
+  // a wall down the middle, the party's scout on one side and a lurker on the other, set up over the table's own socket
+  await app.evaluate(async ({ worldId, player }) => {
+    const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/table/${worldId}`)
+    const msgs: any[] = []
+    sock.onmessage = (e) => msgs.push(JSON.parse(e.data))
+    await new Promise((r) => (sock.onopen = r))
+    const wait = async (f: (m: any) => boolean) => { for (let i = 0; i < 100; i++) { const m = msgs.find(f); if (m) return m; await new Promise((r) => setTimeout(r, 30)) } return null }
+    const snap = await wait((m) => m.t === 'snapshot')
+    const editor = snap.members.find((m: any) => m.username === player)
+    const send = (m: unknown) => sock.send(JSON.stringify(m))
+    send({ t: 'wall.add', sceneId: snap.sceneId, walls: [{ x1: 700, y1: 0, x2: 700, y2: 1400 }] })
+    send({ t: 'token.add', sceneId: snap.sceneId, token: { name: 'Scout', x: 300, y: 700, owners: [editor.id] } })
+    send({ t: 'token.add', sceneId: snap.sceneId, token: { name: 'Lurker', x: 1100, y: 700 } })
+    await wait((m) => m.t === 'token' && m.token.name === 'Lurker')
+    sock.close()
+  }, { worldId: world.id, player: ACCOUNTS.editor.username })
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Token', exact: true }).click()
+  await expect(app.getByRole('list', { name: 'Tokens on this scene' })).toContainText('Lurker')
+
+  const { page: watcher } = await as('viewer', world.id)
+  await watcher.goto('/')
+  await openTable(watcher)
+  await watcher.locator('.tt-tabs').getByRole('button', { name: 'Token', exact: true }).click()
+  const list = watcher.getByRole('list', { name: 'Tokens on this scene' })
+  await expect(list).toContainText('Scout')
+  await expect(list).not.toContainText('Lurker')
+
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Table', exact: true }).click()
+  await app.getByLabel('Spectators see what the party sees, not the whole map').click()
+  await expect(app.getByLabel('Spectators see what the party sees, not the whole map')).not.toBeChecked()
+  await expect(list).toContainText('Lurker')
+})
