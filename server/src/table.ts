@@ -32,6 +32,7 @@ import { activePack } from './routes/packs.js'
 import { packDamageTypes } from './pack.js'
 import { addEffect, effectsOf, MAX_EFFECTS, modsOf, tick, withEffects } from './effects.js'
 import { levelOnPage } from './pageAccess.js'
+import { discover } from './discover.js'
 import { encounterRow } from './routes/encounters.js'
 import {
   canCreateToken, canEditStats, canMoveToken, canPing, canRuler, canSeeToken, clientMessage, FULL_GM_ONLY, isFullGm, makeLimiter, parseSettings, redact, roleAt, settingsSchema,
@@ -817,6 +818,14 @@ function fireEnter(ws: string, userId: string, before: TokenRow, after: TokenRow
   }
 }
 
+/** Pages a handout links to by title ({{The Mayor}}) are found when the players are given it. */
+function discoverIn(ws: string, text: string, via: string) {
+  for (const [, title] of text.matchAll(/\{\{([^{}|]{1,200})(?:\|[^{}]*)?\}\}/g)) {
+    const row = db.prepare('SELECT id FROM pages WHERE workspace_id = ? AND title = ? COLLATE NOCASE AND deleted_at IS NULL').get(W(ws), title.trim()) as { id: string } | undefined
+    if (row) discover(W(ws), row.id, via)
+  }
+}
+
 /** A turn starts: the regions the token stands in do what they do at the start of a turn there (a burning floor, a healing spring). */
 function fireTurn(ws: string, userId: string, combat: Combat) {
   const who = combat.list.find((x) => x.id === combat.turn)
@@ -861,6 +870,8 @@ function emitToken(ws: string, before: TokenRow | null, after: TokenRow | null) 
   // spell areas that move with the token go where it went; one whose token is gone stays where it was
   if (before && after && (before.x !== after.x || before.y !== after.y)) carryAreas(ws, after.id, sceneId, after.x - before.x, after.y - before.y)
   else if (before && !after) db.prepare('UPDATE drawings SET token_id = NULL WHERE token_id = ?').run(before.id)
+  // a creature of the wiki comes out where the players see it: its page is found (when the world finds pages at the table)
+  if (after?.pageId && !after.hidden && (!before || before.hidden || before.pageId !== after.pageId)) discover(W(ws), after.pageId, `${after.name || 'a token'} on the map`)
   const glows = (t: TokenRow | null) => { const l = t?.data.light as { bright?: number; dim?: number } | undefined; return !!t?.data.obscure || (!!l && ((l.bright ?? 0) > 0 || (l.dim ?? 0) > 0)) }
   if (glows(before) || glows(after)) sendLights(ws, sceneId)
   for (const c of inWorld(ws)) {
@@ -2100,6 +2111,8 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!entries.length) return
       remember(c, 'scene_pins', [m.id], undefined, entries.map(([k]) => cols[k]))
       db.prepare(`UPDATE scene_pins SET ${entries.map(([k]) => `${cols[k]} = ?`).join(', ')} WHERE id = ?`).run(...entries.map(([k, v]) => (k === 'gmOnly' ? (v ? 1 : 0) : v)), m.id)
+      const pin = db.prepare('SELECT label, page_id, gm_only FROM scene_pins WHERE id = ?').get(m.id) as { label: string; page_id: string | null; gm_only: number }
+      if (!pin.gm_only) discover(W(ws), pin.page_id, `the pin ${pin.label}`)
       return sendPins(ws, row.s)
     }
     case 'pin.add': {
@@ -2110,6 +2123,7 @@ async function handle(c: Conn, m: ClientMessage) {
       const pid = uid()
       db.prepare('INSERT INTO scene_pins(id,scene_id,workspace_id,x,y,label,page_id,gm_only) VALUES(?,?,?,?,?,?,?,?)').run(pid, m.sceneId, W(ws), m.x, m.y, m.label, m.pageId, m.gmOnly ? 1 : 0)
       remember(c, 'scene_pins', [pid], [])
+      if (!m.gmOnly) discover(W(ws), m.pageId, `the pin ${m.label}`)
       return sendPins(ws, m.sceneId)
     }
     case 'pin.delete': {
@@ -2239,6 +2253,7 @@ async function handle(c: Conn, m: ClientMessage) {
       db.prepare('UPDATE handouts SET revealed = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(to), now(), m.id)
       const after = { ...before, revealed: JSON.stringify(to) }
       sendHandouts(ws)
+      if (to === 'all' || to.length) discoverIn(ws, after.text, `the handout ${after.title}`)
       // whoever could not read it before is shown it now
       return showHandout(ws, after, (x) => !mayRead(before, x.user.id))
     }
@@ -2246,6 +2261,7 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!gm) return nack(c, m, 'only the GM can do that')
       const h = db.prepare('SELECT id, title, text, image, revealed, updated_at FROM handouts WHERE id = ? AND workspace_id = ?').get(m.id, W(ws)) as HandoutDb | undefined
       if (!h) return nack(c, m, 'no such handout')
+      discoverIn(ws, h.text, `the handout ${h.title}`)
       return showHandout(ws, h)
     }
     case 'reaction.attack': {

@@ -767,6 +767,18 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
   ALTER TABLE tracks ADD COLUMN volume REAL NOT NULL DEFAULT 1;
   ALTER TABLE tracks ADD COLUMN board INTEGER NOT NULL DEFAULT 0;
   `,
+  // pages found at the table: what showed them, in which session, and whether the GM let the players read them
+  `
+  CREATE TABLE page_discoveries (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    at INTEGER NOT NULL,
+    session INTEGER,
+    via TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','shown','kept')),
+    PRIMARY KEY (workspace_id, page_id)
+  );
+  `,
 ]
 
 export const SCHEMA_VERSION = migrations.length

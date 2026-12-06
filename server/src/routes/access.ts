@@ -6,6 +6,7 @@ import { revalidateCollab } from '../collab.js'
 import { db, now } from '../db.js'
 import { publishWorld, revalidateLive } from '../live.js'
 import { ruleSchema, storedRule, type AccessRule } from '../pageAccess.js'
+import { decide, discoveriesOf } from '../discover.js'
 import { isPermission, PERMISSIONS, personOverrides, roleDefaults, savePermissions } from '../permissions.js'
 import { memberIds } from '../players.js'
 import { revalidateTable } from '../table.js'
@@ -82,6 +83,20 @@ export async function accessRuleRoutes(app: FastifyInstance) {
     const ws = req.worldId!
     db.prepare('UPDATE folders SET access = ? WHERE id = ?').run(storedRule(cleanRule(ws, b.data.rule)), id)
     afterRuleChange(ws)
+    return { ok: true }
+  })
+
+  // ---------- pages found at the table: the GM's list to show or keep hidden ----------
+  app.get('/api/workspaces/:ws/discoveries', { preHandler: requireUser }, async (req, reply) => {
+    if (!onlyGm(req, reply)) return
+    return discoveriesOf((req.params as { ws: string }).ws)
+  })
+  app.post('/api/workspaces/:ws/discoveries/:page', { preHandler: requireUser }, async (req, reply) => {
+    if (!onlyGm(req, reply)) return
+    const { ws, page } = req.params as { ws: string; page: string }
+    const b = z.object({ reveal: z.boolean() }).safeParse(req.body)
+    if (!b.success) return reply.code(400).send({ error: 'bad request' })
+    if (!decide(ws, page, b.data.reveal)) return reply.code(404).send({ error: 'That page was not found at the table.' })
     return { ok: true }
   })
 

@@ -670,6 +670,7 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
             <button className="btn sm" onClick={makePlayerCharacter}>Make it a player character</button></p>
         )}
         {viewer && !readOnly && <p className="player-note muted">{players.includes(user.id) ? 'You play this character: you can change its text and sheet.' : 'A GM opened this page to you: you can change its text and sheet.'}</p>}
+        {page.found && <p className="player-note muted">Found at the table{page.found.session != null ? ` in session ${page.found.session}` : ''}, {new Date(page.found.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.</p>}
         {page.secretsHidden && <p className="player-note muted">Parts of this page are for the GM. You read it without them, so it can not be changed here.</p>}
         {sheetOf(props)?.kind === 'character' ? (
           sheetOf(props)!.pf2e?.char

@@ -2044,6 +2044,39 @@ check('deleting the active scene moves the table to another', gone?.active === c
   gm.send({ t: 'token.delete', ids: [wiz.id, ogre.id, owl.id] })
 }
 
+// pages found at the table: the wiki fills in as the party explores
+{
+  const sceneNow = [...gm.msgs].reverse().find((m) => (m.t === 'view' || m.t === 'snapshot') && m.sceneId)?.sceneId
+  await call('PATCH', `/api/workspaces/${ws}`, { settings: { sharedOnly: true, discover: 'auto' } }, gmCookie)
+  const mayor = (await call('POST', `/api/workspaces/${ws}/pages`, { title: 'Mayor Found' + suffix }, gmCookie)).data
+  const cult = (await call('POST', `/api/workspaces/${ws}/pages`, { title: 'Cult Found' + suffix }, gmCookie)).data
+  check('a page nobody shared is hidden from a player', (await call('GET', `/api/pages/${mayor.id}`, null, alice.cookie)).status !== 200 || (await call('GET', `/api/pages/${mayor.id}`, null, alice.cookie)).data?.level === 'none')
+  gm.send({ t: 'token.add', sceneId: sceneNow, token: { name: 'The mayor', x: 4000, y: 4000, pageId: mayor.id, hidden: true } })
+  const tok = (await gm.until((m) => m.t === 'token' && m.token.name === 'The mayor')).token
+  await sleep(200)
+  check('a hidden token finds nothing', !(await call('GET', `/api/workspaces/${ws}/discoveries`, null, gmCookie)).data.length)
+  gm.send({ t: 'token.update', id: tok.id, patch: { hidden: false } })
+  await sleep(300)
+  const read = await call('GET', `/api/pages/${mayor.id}`, null, alice.cookie)
+  check('shown on the map, its page is found and the players read it', read.status === 200 && read.data.level !== 'none' && !!read.data.found?.at)
+  const found = (await call('GET', `/api/workspaces/${ws}/discoveries`, null, gmCookie)).data
+  check('the GM sees what was found and how', found.length === 1 && found[0].state === 'shown' && found[0].via.includes('The mayor'))
+  check('players do not get the list', (await call('GET', `/api/workspaces/${ws}/discoveries`, null, alice.cookie)).status === 403)
+  // asking first: a pin of the cult waits for the GM
+  await call('PATCH', `/api/workspaces/${ws}`, { settings: { discover: 'ask' } }, gmCookie)
+  gm.send({ t: 'pin.add', sceneId: sceneNow, x: 4100, y: 4100, label: 'Cult hideout', pageId: cult.id, gmOnly: false })
+  await sleep(300)
+  const waiting = (await call('GET', `/api/workspaces/${ws}/discoveries`, null, gmCookie)).data.find((f) => f.pageId === cult.id)
+  const before = await call('GET', `/api/pages/${cult.id}`, null, alice.cookie)
+  check('set to ask, a found page waits and stays hidden', waiting?.state === 'pending' && (before.status !== 200 || before.data.level === 'none'))
+  await call('POST', `/api/workspaces/${ws}/discoveries/${cult.id}`, { reveal: true }, gmCookie)
+  const after = await call('GET', `/api/pages/${cult.id}`, null, alice.cookie)
+  check('until the GM lets them read it', after.status === 200 && after.data.level !== 'none' && !!after.data.found)
+  check('players cannot answer for the GM', (await call('POST', `/api/workspaces/${ws}/discoveries/${cult.id}`, { reveal: false }, alice.cookie)).status === 403)
+  await call('PATCH', `/api/workspaces/${ws}`, { settings: { sharedOnly: false, discover: 'off' } }, gmCookie)
+  gm.send({ t: 'token.delete', ids: [tok.id] })
+}
+
 for (const c of [gm, gm2, pa, pb, sp]) c.sock.close()
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await call('DELETE', `/api/workspaces/${ws2}`, null, gmCookie)

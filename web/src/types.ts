@@ -78,6 +78,8 @@ export interface WorldSettings {
   font?: { body?: string | null; display?: string | null } | null
   /** players see only what is shared with them, what they play and what they made */
   sharedOnly?: boolean
+  /** pages found at the table: ask the GM, show them to the players by themselves, or neither */
+  discover?: 'off' | 'ask' | 'auto'
   /** today in the world: a day of the calendar (as the timeline counts) and the hour */
   clock?: WorldClock | null
   /** the next game: when, a line about it, and dates proposed to the players */
@@ -98,6 +100,8 @@ export interface FullPage extends PageMeta {
   content: any; props: Record<string, any>
   /** the text holds secrets kept from this person: it came without them and is read-only for them */
   secretsHidden?: boolean
+  /** found by the players at the table: when, and in which session */
+  found?: { at: number; session: number | null }
   /** GMs only: the page's rule and the one it would follow from its folder */
   accessInfo?: { rule: AccessRule | null; inherited: AccessRule | null; inheritedFrom: string | null }
 }

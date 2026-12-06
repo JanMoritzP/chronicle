@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { accessOf, addMember, visibleWorldIds, worldRole } from '../access.js'
 import { hidesSecretFrom, mayHoldSecret, parseRule, readerView, revealToWriter, ruleInfo, visibleLinks, withoutSecrets, type LinkRow } from '../pageAccess.js'
+import { foundAt } from '../discover.js'
 import { requireEditor, requireOwner, requireUser } from '../auth.js'
 import { db, now } from '../db.js'
 import { publishWorld } from '../live.js'
@@ -72,6 +73,8 @@ const settingsSchema = z.object({
   font: z.object({ body: z.string().regex(FONT_ID).nullable(), display: z.string().regex(FONT_ID).nullable() }).partial().nullable(),
   /** Players see only what is shared with them (and what they play or made themselves): a page or folder without a rule is for GMs. */
   sharedOnly: z.boolean(),
+  /** Pages found at the table (a token, a pin, a handout of theirs shown to the players): ask the GM, show them by themselves, or neither. */
+  discover: z.enum(['off', 'ask', 'auto']),
   /** Today in the world: a day of the world's calendar (as the timeline counts days) and the hour. */
   clock: z.object({ t: z.number().int().min(-10_000_000).max(10_000_000), hour: z.number().int().min(0).max(23) }).nullable(),
   /** The next game: when (ms since 1970), a line about it, and dates to ask the players about. Answers are kept apart (prefs). */
@@ -86,7 +89,7 @@ const settingsSchema = z.object({
 
 export const DEFAULT_WORLD_SETTINGS = {
   newPageTodo: 'Fill me', system: '5e' as '5e' | '5e-2024' | 'pf2e', invites: false, pack: null as string | null,
-  look: null as string | null, mood: null as Mood | null, sharedOnly: false,
+  look: null as string | null, mood: null as Mood | null, sharedOnly: false, discover: 'off' as 'off' | 'ask' | 'auto',
   customLook: null as { name: string; base: string; bg: string; text: string; accent: string } | null,
   font: null as { body?: string | null; display?: string | null } | null,
   clock: null as { t: number; hour: number } | null,
@@ -106,6 +109,7 @@ export function worldSettings(raw: string | null | undefined) {
     ...(typeof saved.look === 'string' && saved.look ? { look: saved.look as string } : {}),
     ...((MOODS as readonly string[]).includes(saved.mood) ? { mood: saved.mood as Mood } : {}),
     ...(saved.sharedOnly === true ? { sharedOnly: true } : {}),
+    ...(saved.discover === 'ask' || saved.discover === 'auto' ? { discover: saved.discover as 'ask' | 'auto' } : {}),
     ...(saved.customLook && typeof saved.customLook === 'object' ? { customLook: saved.customLook } : {}),
     ...(saved.font && typeof saved.font === 'object' ? { font: saved.font } : {}),
     ...(saved.clock && Number.isInteger(saved.clock.t) ? { clock: { t: saved.clock.t as number, hour: Number(saved.clock.hour) || 0 } } : {}),
@@ -179,7 +183,7 @@ export async function contentRoutes(app: FastifyInstance) {
     const look = b.data.settings && ['look', 'mood', 'customLook', 'font'].some((k) => k in b.data.settings!)
     // the world's look and the table's mood are for everyone, so only a GM sets them
     if (look && worldRole(req.user!, id) !== 'gm') return reply.code(403).send({ error: 'Only a GM can change how the world looks.' })
-    const sharing = b.data.settings?.sharedOnly !== undefined
+    const sharing = b.data.settings?.sharedOnly !== undefined || b.data.settings?.discover !== undefined
     if (sharing && worldRole(req.user!, id) !== 'gm') return reply.code(403).send({ error: 'Only a GM can change who sees what.' })
     const features = b.data.settings?.features !== undefined
     if (features && worldRole(req.user!, id) !== 'gm') return reply.code(403).send({ error: 'Only a GM can turn features on or off.' })
@@ -464,6 +468,8 @@ export async function contentRoutes(app: FastifyInstance) {
     return {
       ...pageSummary(p), content: view ? view.doc : JSON.parse(p.content), props: JSON.parse(p.props), outline: view ? view.outline : JSON.parse(p.outline),
       level: a.level(p.id),
+      // found at the table: when, and in which session
+      ...(() => { const f = foundAt(p.workspace_id, p.id); return f ? { found: f } : {} })(),
       // the text holds secrets kept from this person: they read it from here, without them, and do not join the live document
       ...(view ? { secretsHidden: true } : {}),
       ...(a.gm ? { accessInfo: ruleInfo(p.id) } : {}),

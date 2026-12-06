@@ -133,6 +133,9 @@ export const api = {
   permissions: (ws: string) => req<any>('GET', `/api/workspaces/${ws}/permissions`),
   /** GMs: one role ('editor', 'viewer') or person; null puts a permission back to its default */
   setPermissions: (ws: string, subject: string, set: Record<string, boolean | null>) => req('PUT', `/api/workspaces/${ws}/permissions`, { subject, set }),
+  /** GMs: pages found at the table, waiting to be shown or already decided */
+  discoveries: (ws: string) => req<{ pageId: string; title: string; at: number; session: number | null; via: string; state: 'pending' | 'shown' | 'kept' }[]>('GET', `/api/workspaces/${ws}/discoveries`),
+  decideDiscovery: (ws: string, pageId: string, reveal: boolean) => req('POST', `/api/workspaces/${ws}/discoveries/${pageId}`, { reveal }),
   setItemAccess: (id: string, rule: AccessRule | null) => req('PUT', `/api/items/${id}/access`, { rule }),
   setEventAccess: (id: string, rule: AccessRule | null) => req('PUT', `/api/events/${id}/access`, { rule }),
   comments: (ws: string) => req<CommentItem[]>('GET', `/api/workspaces/${ws}/comments`),

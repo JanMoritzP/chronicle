@@ -6,6 +6,7 @@ import { useStore } from '../store'
 import type { AccessLevel, AccessRule, WorldRole } from '../types'
 import { alertDialog } from '../lib/dialog'
 import { Select } from './Select'
+import { DiscoverSetting, FoundPages } from './FoundPages'
 
 /** The server's list of permissions and who has which (server/src/permissions.ts). */
 interface PermissionInfo { id: string; group: string; label: string; hint: string; defaults: { editor: boolean; viewer: boolean } }
@@ -51,6 +52,8 @@ export function PermissionsView() {
         Players see only what is shared with them
         <span className="muted">(off: they read every page and folder that is not hidden)</span>
       </label>
+      <DiscoverSetting wsId={wsId} />
+      {world.settings?.discover && world.settings.discover !== 'off' && <FoundPages wsId={wsId} />}
       {err && <p className="error">{err}</p>}
       {!m && !err && <p className="muted">Loading…</p>}
       {m && (

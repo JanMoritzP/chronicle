@@ -20,6 +20,7 @@ import { AudioPlayer } from './TableAudio'
 import { TriggersSection } from './TableTriggers'
 import { PreloadNext, SceneStrip } from './TableScenes'
 import { SummonFields } from './TableSummon'
+import { FoundPages } from './FoundPages'
 import { LibraryCreatures } from './TableLibrary'
 import { PopOut } from './PopOut'
 import { importToWorld } from './Library'
@@ -1167,6 +1168,7 @@ function TablePanel() {
   ] as const, [])
   return (
     <div className="tt-form">
+      {gm && <FoundPages wsId={wsId} waiting />}
       <b><Swords size={13} /> At the table</b>
       <ul className="tt-people">
         {online.map((o) => (
