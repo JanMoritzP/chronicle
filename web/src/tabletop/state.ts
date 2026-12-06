@@ -4,6 +4,7 @@ import type { Light, Rect, Wall } from './fog'
 import { bindCall, handleCall, handleRtc, setCallIdentity } from './call'
 import { api } from '../api'
 import type { TableInfo } from '../types'
+import { Outbox } from './outbox'
 
 // What the browser knows about the table. The server is the only writer: this store only ever holds what it was told.
 
@@ -71,6 +72,8 @@ export const DEFAULT_SETTINGS: Settings = { gms: [], assistants: [], playersMove
 
 interface TableState {
   conn: Conn
+  /** chat and moves done while the connection was down, waiting to be sent */
+  waiting: number
   you: Who | null
   role: TableRole
   settings: Settings
@@ -137,7 +140,7 @@ interface TableState {
 }
 
 export const useTable = create<TableState>(() => ({
-  conn: 'closed', you: null, role: 'spectator', settings: DEFAULT_SETTINGS, scenes: [], active: null, sceneId: null, tokens: [], online: [], members: [],
+  conn: 'closed', waiting: 0, you: null, role: 'spectator', settings: DEFAULT_SETTINGS, scenes: [], active: null, sceneId: null, tokens: [], online: [], members: [],
   selected: [], cursors: {}, rulers: {}, targets: {}, undo: { undo: 0, redo: 0, at: 0 }, chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, selectedDrawing: null, selectedPin: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, sound: null, triggers: [], regions: { terrain: [], quiet: [] }, shown: null, error: '', tableId: null, tables: [],
 }))
 
@@ -224,6 +227,7 @@ let wantedTable: string | null = null
 let retry = 0
 let timer: number | undefined
 let opSeq = 0
+const outbox = new Outbox()
 
 function open() {
   if (!wanted) return
@@ -232,7 +236,15 @@ function open() {
   const s = new WebSocket(url)
   socket = s
   s.onopen = () => { retry = 0; set({ conn: 'open', error: '' }) }
-  s.onmessage = (e) => { try { applyMessage(JSON.parse(e.data)) } catch { /* a broken frame is dropped */ } }
+  s.onmessage = (e) => {
+    let m: { t?: string } | null = null
+    try { m = JSON.parse(e.data); applyMessage(m) } catch { /* a broken frame is dropped */ }
+    // back at the table: what was done while away goes out, on top of the fresh snapshot
+    if (m?.t === 'snapshot' && outbox.size) {
+      for (const w of outbox.take()) s.send(JSON.stringify({ ...w, op: `o${++opSeq}` }))
+      set({ waiting: 0 })
+    }
+  }
   s.onclose = (e) => {
     if (socket !== s) return
     socket = null
@@ -293,18 +305,24 @@ export function joinTable(ws: string, table: string | null = rememberedTable(ws)
 }
 
 export function leaveTable() {
+  outbox.clear()
   wanted = null
   wantedTable = null
   clearTimeout(timer)
   const s = socket
   socket = null
   s?.close()
-  set({ conn: 'closed', you: null, role: 'spectator', scenes: [], tokens: [], sceneId: null, active: null, selected: [], cursors: {}, rulers: {}, targets: {}, online: [], members: [], chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '', tables: [] })
+  set({ conn: 'closed', waiting: 0, you: null, role: 'spectator', scenes: [], tokens: [], sceneId: null, active: null, selected: [], cursors: {}, rulers: {}, targets: {}, online: [], members: [], chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '', tables: [] })
 }
 
 /** Sends a message; an operation id comes back with a refusal so the cause can be shown. */
 export function sendTable(m: Record<string, unknown>) {
-  if (socket?.readyState !== WebSocket.OPEN) return false
+  if (socket?.readyState !== WebSocket.OPEN) {
+    // chat and one's own moves wait for the connection while the table is trying to come back
+    const st = useTable.getState()
+    if (wanted && st.conn !== 'away' && st.role !== 'spectator' && st.you && outbox.add(m)) { set({ waiting: outbox.size }); return true }
+    return false
+  }
   socket.send(JSON.stringify({ ...m, op: `o${++opSeq}` }))
   return true
 }

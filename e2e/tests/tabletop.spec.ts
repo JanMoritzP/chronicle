@@ -3590,3 +3590,28 @@ test('a spectator sees what the party sees under the fog, or the whole map when 
   await expect(app.getByLabel('Spectators see what the party sees, not the whole map')).not.toBeChecked()
   await expect(list).toContainText('Lurker')
 })
+
+test('chat written while the connection is down waits and is sent when the table is back', { tag: '@feature:table.offline' }, async ({ app }) => {
+  // the table's socket goes through the test, which can cut it and refuse it for a while
+  let down = false
+  const live: import('@playwright/test').WebSocketRoute[] = []
+  await app.routeWebSocket(/\/api\/table\//, (ws) => {
+    if (down) { void ws.close({ code: 1001, reason: 'away' }); return }
+    ws.connectToServer()
+    live.push(ws)
+  })
+  await app.reload()
+  await openTable(app)
+  await makeScene(app, 'Ferry')
+  await app.locator('.tt-tabs').getByRole('button', { name: /Chat/ }).click()
+  down = true
+  for (const ws of live.splice(0)) await ws.close({ code: 1001, reason: 'cut' })
+  await expect(app.locator('.tt-conn')).toContainText('reconnecting')
+  await app.getByLabel('Chat message').fill('Sent from the ferry')
+  await app.getByLabel('Chat message').press('Enter')
+  await expect(app.getByLabel('Chat message')).toHaveValue('')
+  await expect(app.locator('.tt-conn')).toContainText('1 thing waits to be sent')
+  down = false
+  await expect(app.getByRole('list', { name: 'Chat' })).toContainText('Sent from the ferry', { timeout: 20_000 })
+  await expect(app.locator('.tt-conn')).not.toContainText('waits')
+})

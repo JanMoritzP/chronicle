@@ -1014,6 +1014,9 @@ areas:
       - id: table.observer
         name: "Spectators see what the party sees under the fog and in the dark, or the whole map when the GM allows it"
         files: [server/src/table.ts, server/src/sight.ts, web/src/components/Tabletop.tsx]
+      - id: table.offline
+        name: "Chat and token moves made while the connection is down wait and are sent when the table is back"
+        files: [web/src/tabletop/outbox.ts, web/src/tabletop/state.ts]
       - id: table.summons
         name: "Players call summons and familiars beside their own tokens, which act right after them in a fight, and dismiss them"
         files: [web/src/components/TableSummon.tsx, server/src/table.ts, server/src/combat.ts]

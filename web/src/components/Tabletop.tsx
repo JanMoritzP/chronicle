@@ -79,6 +79,7 @@ const colorNum = (id: string) => new Color(colorFor(id)).toNumber()
 export function TableView() {
   const wsId = useStore((s) => s.wsId)
   const conn = useTable((s) => s.conn)
+  const waiting = useTable((s) => s.waiting)
   const role = useTable((s) => s.role)
   const scenes = useTable((s) => s.scenes)
   const active = useTable((s) => s.active)
@@ -528,7 +529,7 @@ export function TableView() {
         {gm && scene && <button className="btn sm square" title="Show everyone on this scene the part of it you are looking at" aria-label="Bring everyone here" onClick={() => { const v = engine.current?.getView(); if (v) sendTable({ t: 'camera.pull', x: v.x, y: v.y, w: v.w, h: v.h }) }}><Focus size={14} /></button>}
         {conn === 'away'
           ? <button className="btn sm" onClick={() => { if (wsId) joinTable(wsId, useTable.getState().tableId) }}>Sit down again</button>
-          : <span className={`tt-conn ${conn}`} title={conn === 'open' ? 'Connected' : 'Reconnecting'}>{conn === 'open' ? '' : conn === 'connecting' ? 'Connecting…' : 'Offline, reconnecting…'}</span>}
+          : <span className={`tt-conn ${conn}`} role="status" title={conn === 'open' ? 'Connected' : 'Reconnecting'}>{conn === 'open' ? '' : conn === 'connecting' ? 'Connecting…' : 'Offline, reconnecting…'}{conn !== 'open' && waiting > 0 ? ` ${waiting === 1 ? '1 thing waits' : `${waiting} things wait`} to be sent.` : ''}</span>}
         {!narrow && <button className="btn sm square tt-toggle" aria-label={panelOpen ? 'Hide panel' : 'Show panel'} title={panelOpen ? 'Hide the panel' : 'Show the panel'} onClick={() => setPanelOpen(!panelOpen)}>{panelOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}</button>}
       </div>
       {gm && strip && <SceneStrip />}
