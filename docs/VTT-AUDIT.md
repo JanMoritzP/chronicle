@@ -1,6 +1,6 @@
 # Tabletop (VTT) audit
 
-Date: 2026-12-05, against `main` at `fcf333c` (release 0.119.0).
+Date: 2026-12-05, against `main` at `fcf333c` (release 0.119.0). A second pass on 2026-12-06, against a best-in-class tabletop rather than the roadmap, is section 9.
 
 Method: read `docs/VTT-ROADMAP.md` and the Tabletop sections of `docs/ROADMAP.md`, then checked them against the code: the message list and schemas in `server/src/tabletop.ts`, the handlers in `server/src/table.ts`, `server/src/combat.ts`, `chat.ts` and `dice.ts`, the engine in `web/src/tabletop/` and the panels in `web/src/components/Table*.tsx`, `Tabletop.tsx` and `TokenLook.tsx`. A gap listed here was looked for in the code and not found. A wrong claim in the docs is listed under "Docs that disagree with the code".
 
@@ -317,3 +317,65 @@ Arbitrary GM scripts, built-in voice and video (on ice), spatial sound, AI helpe
 10. **Assistant GM and limited access, health descriptions for players** (3.7). M.
 
 Quick fixes, each under a day: z-order buttons for tokens, numbering pasted tokens, `/w gm`, chat delete for GMs, a "your turn" sound, PNG install icons, the doc fixes in section 4.
+
+---
+
+## 9. Second pass: against a best-in-class tabletop
+
+Date: 2026-12-06, against `main` at `941e901` (after release 0.121.0).
+
+Method: the question this time was not "what does the roadmap still owe" but "what would a Foundry, Roll20, Owlbear Rodeo or Fantasy Grounds user miss, and what could only Chronicle do". Each gap below was looked for in the code at this commit. The other products are described from general knowledge, not checked for this pass. Items already in section 3 and still open are named in 9.2 and 9.3 without repeating their evidence.
+
+The big systems are ahead of most self-hosted tabletops. What is left is mostly how play feels from moment to moment, and the ties between the table and the notebook, which no other tabletop can make.
+
+### 9.1 How play feels on the canvas (new)
+| Gap | P | Size | Evidence and notes |
+|---|---|---|---|
+| **Tokens jump, they do not slide.** Other people see a token appear at its new place. Every large tabletop slides it along its path so the table can follow a move. | P1 | S–M | `engine.ts` `layout` sets the position directly. Slide along the waypoints of `token.move`, quick (about 200 ms a cell, capped), and skip it under "lighter drawing". |
+| **No floating numbers.** Damage and healing do not rise off the token ("-12"), and nothing flashes on a hit. | P2 | S | Foundry's scrolling text. The `token.stat` change already reaches every client; only drawing is missing. Respect hidden hit points and health in words. |
+| **No hover card.** Hovering a token shows nothing; the GM clicks to see hit points, armor class and conditions. | P2 | S | No hover handlers in the engine. A small card after a short delay, filtered like the token panel for players. |
+| **Nothing happens at 0 hit points by default.** The token is not marked as dead or down, faded, or moved under the living. | P2 | S | Only a trigger reacts to 0. A table setting: mark, fade, send to the back, take out of the fight. |
+| **Fog is revealed in rectangles only.** No brush, no polygon, no "reveal this room". | P1 | M | `fog.reveal` takes `x, y, w, h` (`tabletop.ts:269`). "Reveal room" can flood the area bounded by walls from a click; see 9.4 item 3. Section 3.3 lists the brush already; this raises it to P1. |
+| **The scene list is a dropdown** with no pictures, no reordering, no strip showing who is on which scene and no loading of the next map ahead. | P2 | M | Section 3.4. `scenePatch` has no `sort`. |
+| **Chat keeps the last 200 messages** with no "load older", no search, no in-character and out-of-character tabs, and no `{{Page}}` links. | P2 | S–M | `table.ts` `historyFor`, `LIMIT 200` (section 3.6 says 100; the code says 200). Links to pages in chat would tie play to the notebook. |
+| **Creatures cannot be dragged in from the Library**, only pages from the sidebar and pictures from the computer. | P1 | S–M | `Library.tsx` sets no drag data. Import on drop, then make the token with the page's default. |
+| **No macro hotbar.** Foundry's numbered bar (keys 1 to 0) is what many players reach for. | P2 | S–M | Macros live in a panel only. Keep it per person, with the sheet's actions as a quick fill. |
+| **No pop-out windows.** A GM with two monitors cannot put the sheet, chat or combat order on the other screen. | P3 | M | No `window.open` at the table. A second window would need its own table connection or a `BroadcastChannel` to the first. Check what Electron allows first. |
+| **No sound board for one-off effects**, no fades, and the jukebox forgets what played when the server restarts. | P2 | S–M | Section 3.8. |
+
+### 9.2 Rules and space (still open from section 3)
+- **Height plays no part** in distance, reach, areas, sight or opportunity attacks (3.2). With flying creatures common, this is the most visible rules gap left. P1.
+- **No cover and no range checks** (3.2), though the server knows the walls.
+- **Spell areas cannot be attached to a token**, so auras that move with their caster (Spirit Guardians, a paladin's aura) are not possible, and a token has one aura, seen by everyone (3.1, 3.9).
+- **Areas are three separate systems**: triggers (circles only), difficult terrain (drawings) and fog clouds. Foundry merged these into "Regions": one polygon carrying any number of behaviours (enter, leave, start of turn; teleport, damage, difficult terrain, sound, no weather). That is the cleanest route to the trigger gaps in 3.8, and keeps the decision against arbitrary scripts. P2, L.
+- **Walls cannot be split, joined or changed in bulk**; lights cannot be switched by a door, a trigger or the hour (3.3).
+- **Combat**: no dragging to reorder, no Ready action, no surprise round, no turn timer, no recharge rolls at the start of a round (3.5).
+- **Players cannot make tokens for their own summons and familiars** unless they may make any token (3.7).
+
+### 9.3 Roles and platform (still open, and one new)
+- **No observer or stream view with fog** (3.7). Spectators see the whole map.
+- **Nothing is queued while offline** (3.10).
+- **No load test** with a full table, and sight is worked out without a worker (3.3, 3.10).
+- **No accessibility pass at the table** (new): no screen reader support for the canvas and the combat order, moving weather and condition effects on the map ignore `prefers-reduced-motion` (the dice, the ambience and the turn notice follow it, `web/src/tabletop/` does not), and no larger text for name plates and chat. P2, M.
+
+### 9.4 What could make it special
+No other tabletop is also the campaign's wiki, calendar and world map. The ideas below build on that rather than on catching up with Foundry. Each is a proposal, not a decision.
+
+1. **Fog of war for the wiki.** When something of a page's is revealed at the table (a pin, a linked token, a handout, a scene), players get a reader's view of that page in their notebook, marked "discovered in session 12". The wiki fills in as the party explores. It rests on the access rules and secret boxes that exist (`pageAccess.ts`, `readerView`); a GM switch per world, and a review list of what would be revealed, keep it safe.
+2. **A world that remembers.** What happens at the table is written back: NPC tokens the party met get a "met" relation, handed-out loot goes onto sheets, rests and travel move the world clock, visited places are marked on the world map, and the recap becomes the session page, with crits and knock-outs from the replay as highlights.
+3. **Room-aware dungeons.** The generator knows every room's number and role. Make that a room key in play: click a room for its read-aloud box and GM notes, reveal its fog in one click, attach triggers to the room ("on entering room 4: read the text, start the ambush"), and write the key into the dungeon's own page. Only Chronicle has a generator this close to its tabletop.
+4. **A cue sheet for the session.** Like lighting cues in a theatre: the GM lines up beats in advance (this scene, this track, this handout, these hidden tokens appear) and steps through them with one key. It joins the jukebox, scenes, handouts and staging into one way to run the night.
+5. **A mode for tables that meet in person.** A TV, or a screen laid flat, shows the party's shared view with no controls; each player's phone (which already has its own layout) is their private screen for the sheet, whispers and secret handouts. Other tabletops handle this badly, and many groups play this way. Needs the observer view with fog from 9.3.
+6. **The NPC when the GM speaks as them.** `/as Mayor` shows the mayor's portrait large to the players and brings up the voice, manner and secrets from the mayor's page on the GM's side.
+7. **Travel on the world map.** A party token on the world map moves at the calendar's travel pace; random encounters roll from the region's roll table and open as a scene.
+8. **Battle reports.** A fight from the replay exported as a short animation, or as a page with its key moments, for the wiki or the group's chat.
+9. **The map in words.** The server knows the rooms, the walls and what each player sees, so it can describe the scene ("Room 4, a library. Goblin 2 is 15 ft to the north-east, behind a table."). It serves blind players, theatre-of-the-mind play and phones. No tabletop does this.
+10. **Turns between sessions.** Play by post: combat turns and downtime actions over days, with a notice when it is your turn. The table already stays open between sessions.
+
+### 9.5 Suggested order
+1. Sliding tokens, floating numbers, the hover card and a mark at 0 hit points. Small each; together they change how play feels more than anything else here.
+2. Fog by brush and polygon, and "reveal room" (the first step of 9.4 item 3).
+3. Height in distance and sight; auras that follow their token.
+4. Regions in place of the three kinds of area.
+5. Scene navigator with pictures and preloading; Library creatures dropped on the map.
+6. The first two differentiators: the wiki that fills in from the table (9.4 item 1) and the room key (9.4 item 3).
