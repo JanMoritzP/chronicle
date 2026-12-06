@@ -560,8 +560,24 @@ function rollOnTable(ws: string, c: Conn, t: RollTableDb) {
 
 // ---------- the jukebox ----------
 
-/** What plays in each world right now. It is not kept: a restart is silence. */
+/** What plays at each table right now, read from the database the first time and kept there, so a restart of the server plays on. */
 const playing = new Map<string, Set<string>>()
+function playingOf(ws: string) {
+  let on = playing.get(ws)
+  if (!on) {
+    on = new Set((db.prepare('SELECT track_id FROM jukebox_playing WHERE table_key = ?').all(ws) as { track_id: string }[]).map((r) => r.track_id))
+    playing.set(ws, on)
+  }
+  return on
+}
+function keepPlaying(ws: string) {
+  const on = playingOf(ws)
+  db.transaction(() => {
+    db.prepare('DELETE FROM jukebox_playing WHERE table_key = ?').run(ws)
+    const put = db.prepare('INSERT OR IGNORE INTO jukebox_playing(table_key, track_id) VALUES(?,?)')
+    for (const id of on) put.run(ws, id)
+  })()
+}
 // ---------- voice and video ----------
 
 /** Who is in the call in each world, and whether they send video. Not kept. */
@@ -581,14 +597,21 @@ function sendReady(ws: string) { const check = readyState(ws); for (const c of i
 function playlistOf(ws: string, name: string) {
   return (db.prepare('SELECT id, name FROM tracks WHERE workspace_id = ? ORDER BY created_at').all(W(ws)) as { id: string; name: string }[]).filter((t) => t.name.includes('/') && t.name.split('/')[0].trim().toLowerCase() === name.trim().toLowerCase())
 }
-interface TrackDb { id: string; name: string; upload_id: string; loop: number; scene_id: string | null }
+interface TrackDb { id: string; name: string; upload_id: string; loop: number; scene_id: string | null; volume: number; board: number }
+const trackUrl = (t: { upload_id: string }) => (t.upload_id.startsWith('https://') ? t.upload_id : `/api/uploads/${t.upload_id}`)
 function jukeboxFor(ws: string) {
-  const rows = db.prepare('SELECT id, name, upload_id, loop, scene_id FROM tracks WHERE workspace_id = ? ORDER BY created_at').all(W(ws)) as TrackDb[]
-  const on = playing.get(ws) ?? new Set<string>()
-  return { tracks: rows.map((t) => ({ id: t.id, name: t.name, url: t.upload_id.startsWith('https://') ? t.upload_id : `/api/uploads/${t.upload_id}`, loop: !!t.loop, scene: t.scene_id })), playing: rows.filter((t) => on.has(t.id)).map((t) => t.id) }
+  const rows = db.prepare('SELECT id, name, upload_id, loop, scene_id, volume, board FROM tracks WHERE workspace_id = ? ORDER BY created_at').all(W(ws)) as TrackDb[]
+  const on = playingOf(ws)
+  return { tracks: rows.map((t) => ({ id: t.id, name: t.name, url: trackUrl(t), loop: !!t.loop, scene: t.scene_id, volume: t.volume, board: !!t.board })), playing: rows.filter((t) => on.has(t.id)).map((t) => t.id) }
 }
-/** The track list is the world's; what plays is each table's own. */
-function sendJukebox(ws: string) { for (const c of allOf(ws)) send(c, { t: 'jukebox', ...jukeboxFor(c.ws) }) }
+/**
+ * The track list is the world's; what plays is each table's own. What plays at this table is kept, and `fade` (seconds) says how long the
+ * tracks that start or stop with this change take to come in or go out.
+ */
+function sendJukebox(ws: string, fade = 0) {
+  keepPlaying(ws)
+  for (const c of allOf(ws)) send(c, { t: 'jukebox', ...jukeboxFor(c.ws), ...(fade && c.ws === ws ? { fade } : {}) })
+}
 
 // ---------- time of day ----------
 
@@ -678,7 +701,7 @@ function fireTrigger(ws: string, userId: string, t: TriggerDb, i: number, who?: 
   if (b.do === 'say') {
     postChat(ws, userId, t.name, 'say', [], [{ t: 'text', text: b.arg.replace(/\{name\}/g, who?.name ?? 'Someone') }])
   } else if (b.do === 'stop') {
-    if (playing.get(ws)?.delete(b.arg)) sendJukebox(ws)
+    if (playingOf(ws).delete(b.arg)) sendJukebox(ws)
   } else if (b.do === 'teleport') {
     const to = /^(-?\d{1,6})\|(-?\d{1,6})$/.exec(b.arg)
     const sc = who ? sceneRow(who.sceneId, ws) : undefined
@@ -708,8 +731,7 @@ function fireTrigger(ws: string, userId: string, t: TriggerDb, i: number, who?: 
     if (who && dest) travelToken(ws, who, dest)
   } else if (b.do === 'play') {
     if (db.prepare('SELECT 1 FROM tracks WHERE id = ? AND workspace_id = ?').get(b.arg, W(ws))) {
-      if (!playing.has(ws)) playing.set(ws, new Set())
-      playing.get(ws)!.add(b.arg)
+      playingOf(ws).add(b.arg)
       sendJukebox(ws)
     }
   }
@@ -1148,10 +1170,9 @@ async function handle(c: Conn, m: ClientMessage) {
       // sound that belongs to a scene starts with it, and sound that belongs to another scene stops
       { const tracks = db.prepare('SELECT id, scene_id FROM tracks WHERE workspace_id = ?').all(W(ws)) as { id: string; scene_id: string | null }[]
         if (tracks.some((t) => t.scene_id)) {
-          const on = playing.get(ws) ?? new Set<string>()
+          const on = playingOf(ws)
           for (const t of tracks) { if (t.scene_id === m.id) on.add(t.id); else if (t.scene_id) on.delete(t.id) }
-          playing.set(ws, on)
-          sendJukebox(ws)
+          sendJukebox(ws, 3)
         } }
       for (const x of inWorld(ws)) {
         send(x, { t: 'active', id: m.id })
@@ -1523,25 +1544,24 @@ async function handle(c: Conn, m: ClientMessage) {
     case 'jukebox.remove': {
       if (!gm) return nack(c, m, 'only the GM can do that')
       db.prepare('DELETE FROM tracks WHERE id = ? AND workspace_id = ?').run(m.id, W(ws))
-      playing.get(ws)?.delete(m.id)
+      db.prepare('DELETE FROM jukebox_playing WHERE track_id = ?').run(m.id)
+      for (const on of playing.values()) on.delete(m.id)
       return sendJukebox(ws)
     }
     case 'jukebox.play': {
       if (!gm) return nack(c, m, 'only the GM can do that')
       if (!db.prepare('SELECT 1 FROM tracks WHERE id = ? AND workspace_id = ?').get(m.id, W(ws))) return nack(c, m, 'no such track')
-      if (!playing.has(ws)) playing.set(ws, new Set())
-      playing.get(ws)!.add(m.id)
-      return sendJukebox(ws)
+      playingOf(ws).add(m.id)
+      return sendJukebox(ws, m.fade)
     }
     case 'jukebox.playlist': {
       if (!gm) return nack(c, m, 'only the GM can do that')
       const list = playlistOf(ws, m.name)
       if (!list.length) return nack(c, m, 'no such playlist')
-      const on = playing.get(ws) ?? new Set<string>()
+      const on = playingOf(ws)
       for (const t of list) on.delete(t.id)
       on.add(list[0].id)
-      playing.set(ws, on)
-      return sendJukebox(ws)
+      return sendJukebox(ws, m.fade)
     }
     case 'jukebox.next': {
       if (!gm) return nack(c, m, 'only the GM can do that')
@@ -1549,17 +1569,35 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!t || !t.name.includes('/')) return
       const list = playlistOf(ws, t.name.split('/')[0].trim())
       const at = list.findIndex((x) => x.id === m.id)
-      const on = playing.get(ws)
+      const on = playingOf(ws)
       // the next track of the playlist plays when one ends, and the first comes round again after the last; only while that track was playing
       if (!on?.has(m.id) || list.length < 2) return
       on.delete(m.id)
       on.add(list[(at + 1) % list.length].id)
-      return sendJukebox(ws)
+      return sendJukebox(ws, m.fade)
     }
     case 'jukebox.stop': {
       if (!gm) return nack(c, m, 'only the GM can do that')
-      if (m.id === 'all') playing.delete(ws); else playing.get(ws)?.delete(m.id)
+      if (m.id === 'all') playingOf(ws).clear(); else playingOf(ws).delete(m.id)
+      return sendJukebox(ws, m.fade)
+    }
+    case 'jukebox.set': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      const sets: string[] = [], vals: (number | string)[] = []
+      if (m.volume !== undefined) { sets.push('volume = ?'); vals.push(m.volume) }
+      if (m.board !== undefined) { sets.push('board = ?'); vals.push(m.board ? 1 : 0) }
+      if (m.loop !== undefined) { sets.push('loop = ?'); vals.push(m.loop ? 1 : 0) }
+      if (!sets.length) return
+      if (!db.prepare(`UPDATE tracks SET ${sets.join(', ')} WHERE id = ? AND workspace_id = ?`).run(...vals, m.id, W(ws)).changes) return nack(c, m, 'no such track')
       return sendJukebox(ws)
+    }
+    case 'sound.play': {
+      // a sound of the board is heard once by everyone at the table, over whatever plays
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      const t = db.prepare('SELECT upload_id, volume FROM tracks WHERE id = ? AND workspace_id = ?').get(m.id, W(ws)) as { upload_id: string; volume: number } | undefined
+      if (!t) return nack(c, m, 'no such track')
+      for (const x of inWorld(ws)) send(x, { t: 'sound', id: m.id, url: trackUrl(t), volume: t.volume })
+      return
     }
     case 'trigger.save': {
       if (!gm) return nack(c, m, 'only the GM can do that')

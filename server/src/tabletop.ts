@@ -128,6 +128,7 @@ export const canRuler = (role: TableRole, s: TableSettings) => role === 'gm' || 
 const id = z.string().min(1).max(64)
 const coord = z.number().finite().min(-100000).max(100000)
 const color = z.string().max(20).regex(/^(#[0-9a-fA-F]{3,8}|)$/)
+const fade = z.number().min(0).max(10).optional()
 const imageUrl = z.string().max(300).regex(/^(\/api\/uploads\/[A-Za-z0-9-]+|)$/)
 
 const num = (v: unknown, max: number) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max
@@ -341,11 +342,15 @@ export const clientMessage = z.discriminatedUnion('t', [
   /** the track starts by itself when this scene is shown to the table (and stops when another scene is), or null for none */
   z.object({ t: z.literal('jukebox.scene'), id, scene: id.nullable() }),
   z.object({ t: z.literal('jukebox.remove'), id }),
-  z.object({ t: z.literal('jukebox.play'), id }),
+  /** fade: seconds the sound takes to come in or go out */
+  z.object({ t: z.literal('jukebox.play'), id, fade }),
   /** play a playlist from its first track, and the next track when one ends */
-  z.object({ t: z.literal('jukebox.playlist'), name: z.string().min(1).max(60) }),
-  z.object({ t: z.literal('jukebox.next'), id }),
-  z.object({ t: z.literal('jukebox.stop'), id: z.union([id, z.literal('all')]) }),
+  z.object({ t: z.literal('jukebox.playlist'), name: z.string().min(1).max(60), fade }),
+  z.object({ t: z.literal('jukebox.next'), id, fade }),
+  z.object({ t: z.literal('jukebox.stop'), id: z.union([id, z.literal('all')]), fade }),
+  /** how loud a track plays for everyone, whether it is a sound of the board (heard once on a click) and whether it loops */
+  z.object({ t: z.literal('jukebox.set'), id, volume: z.number().min(0).max(1).optional(), board: z.boolean().optional(), loop: z.boolean().optional() }),
+  z.object({ t: z.literal('sound.play'), id }),
   /**
    * A region (once called a trigger): a circle round x, y or an outline of any shape, the things that happen there (each one an
    * event and what it does), and what the place is like. The single event and action of a trigger are still taken.

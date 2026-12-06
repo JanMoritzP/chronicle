@@ -1,5 +1,5 @@
 import { Color } from 'pixi.js'
-import { BrickWall, ChevronRight, CloudFog, Dices, Eraser, Eye, EyeOff, Focus, Lightbulb, Lock, LockOpen, Map as MapIcon, MapPin, Maximize, MessageSquare, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Plus, Ruler, RotateCw, ScanEye, ScrollText, Settings2, Skull, SquareDashed, Sun, SunDim, Swords, Trash2, UserPlus, ArrowUpToLine, ArrowDownToLine, Grid3x3, Images, UserRound, Users, Ellipsis, Crosshair, X, Undo2, Redo2 } from 'lucide-react'
+import { BrickWall, ChevronRight, CloudFog, Dices, Eraser, Eye, EyeOff, Focus, Lightbulb, Lock, LockOpen, Map as MapIcon, MapPin, Maximize, MessageSquare, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Plus, Ruler, RotateCw, ScanEye, ScrollText, Settings2, Skull, SquareDashed, Sun, SunDim, Swords, Trash2, UserPlus, ArrowUpToLine, ArrowDownToLine, Grid3x3, Images, ExternalLink, UserRound, Users, Ellipsis, Crosshair, X, Undo2, Redo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useNarrow } from '../lib/useNarrow'
@@ -20,6 +20,7 @@ import { AudioPlayer } from './TableAudio'
 import { TriggersSection } from './TableTriggers'
 import { PreloadNext, SceneStrip } from './TableScenes'
 import { LibraryCreatures } from './TableLibrary'
+import { PopOut } from './PopOut'
 import { importToWorld } from './Library'
 import { MapEditor } from './MapEditor'
 import { AssetLibrary } from './AssetLibrary'
@@ -68,6 +69,8 @@ const TERRAIN_KINDS = new Set<DrawKind>(['rect', 'ellipse', 'polygon'])
 const regionsOn = (list: Trigger[], sceneId: string | null) => list
   .filter((t) => (!t.scene || t.scene === sceneId) && (t.shape || t.terrain || t.noWeather || t.behaviours.some((b) => b.on === 'enter' || b.on === 'leave' || b.on === 'turn')))
   .map((t) => ({ x: t.x, y: t.y, radius: t.radius, shape: t.shape, terrain: t.terrain, quiet: t.noWeather, fired: t.behaviours.length > 0 && t.behaviours.every((b) => b.once && b.fired) }))
+/** The panels that can be opened in a window of their own. */
+const POPPABLE = ['token', 'chat', 'combat', 'handouts', 'games'] as const as readonly string[]
 const PALETTE = ['#c0392b', '#2e86c1', '#27ae60', '#d68910', '#8e44ad', '#16a085', '#7f8c8d', '#d35400']
 const colorNum = (id: string) => new Color(colorFor(id)).toNumber()
 
@@ -82,6 +85,8 @@ export function TableView() {
   const error = useTable((s) => s.error)
   const [tool, setTool] = useState<Tool>('select')
   const [panel, setPanel] = useState<'token' | 'scene' | 'table' | 'chat' | 'combat' | 'encounters' | 'handouts' | 'games'>('token')
+  /** panels open in windows of their own */
+  const [popped, setPopped] = useState<(typeof panel)[]>([])
   const combat = useTable((s) => s.combat)
   const unread = useTable((s) => s.unread)
   const narrow = useNarrow()
@@ -452,6 +457,17 @@ export function TableView() {
     { id: 'table', label: 'Table', icon: <Settings2 size={16} />, show: true },
   ]
   const title: Record<typeof panel, string> = { token: pickedDrawing && !selected.length ? drawingTitle(pickedDrawing) : pickedPin && !selected.length ? `Pin: ${pickedPin.label}` : one ? (isLightSource(one) ? (one.data.obscure ? (one.data.obscure.kind === 'fog' ? 'Fog' : 'Magical darkness') : 'Light') : one.name || 'Token') : selected.length > 1 ? `${selected.length} tokens` : selectedTile ? 'Prop' : 'Tokens', combat: 'Combat', chat: 'Chat and dice', scene: scene?.name ?? 'Scene', encounters: 'Encounters', handouts: 'Handouts', games: 'Tables, decks and sound', table: 'The table' }
+  const panelBody = (id: typeof panel) => (<>
+    {id === 'token' && (pickedDrawing && !selected.length ? <DrawingPanel drawing={pickedDrawing} /> : pickedPin && !selected.length ? <PinPanel pin={pickedPin} /> : selectedTile && !selected.length && gm ? <TilePanel /> : <TokenPanel token={one} count={selected.length} />)}
+    {id === 'scene' && gm && scene && <ScenePanel scene={scene} active={active === scene.id} wsId={wsId} onPlaceLight={() => setTool('light')} centre={() => engine.current?.centre() ?? { x: scene.width / 2, y: scene.height / 2 }} />}
+    {id === 'scene' && gm && !scene && <p className="muted tt-hint">Create a scene first.</p>}
+    {id === 'table' && <TablePanel />}
+    {id === 'chat' && <ChatPanel />}
+    {id === 'handouts' && on.handouts && <HandoutsPanel />}
+    {id === 'games' && on.games && <TablesAndDecks />}
+    {id === 'combat' && on.combat && <CombatPanel />}
+    {id === 'encounters' && gm && on.encounters && <EncounterPanel />}
+  </>)
   const toolButton = (t: Tool, label: string, hint: string, icon: React.ReactNode) => (
     <button className={`tt-tool${tool === t ? ' on' : ''}`} title={hint} aria-label={label} aria-pressed={tool === t} onClick={() => setTool(tool === t && t !== 'select' ? 'select' : t)}>{icon}</button>
   )
@@ -624,17 +640,14 @@ export function TableView() {
                 </button>
               ))}
             </div>
-            <h3 className="tt-panel-title ellipsis">{title[panel]}</h3>
+            <div className="tt-panel-head">
+              <h3 className="tt-panel-title ellipsis">{title[panel]}</h3>
+              {POPPABLE.includes(panel) && !popped.includes(panel) && !narrow && <button className="btn ghost sm square" title="Open this panel in a window of its own, for a second screen" aria-label={`Open ${title[panel]} in its own window`} onClick={() => setPopped([...popped, panel])}><ExternalLink size={13} /></button>}
+            </div>
             <div className="tt-panel-body">
-              {panel === 'token' && (pickedDrawing && !selected.length ? <DrawingPanel drawing={pickedDrawing} /> : pickedPin && !selected.length ? <PinPanel pin={pickedPin} /> : selectedTile && !selected.length && gm ? <TilePanel /> : <TokenPanel token={one} count={selected.length} />)}
-              {panel === 'scene' && gm && scene && <ScenePanel scene={scene} active={active === scene.id} wsId={wsId} onPlaceLight={() => setTool('light')} centre={() => engine.current?.centre() ?? { x: scene.width / 2, y: scene.height / 2 }} />}
-              {panel === 'scene' && gm && !scene && <p className="muted tt-hint">Create a scene first.</p>}
-              {panel === 'table' && <TablePanel />}
-              {panel === 'chat' && <ChatPanel />}
-              {panel === 'handouts' && on.handouts && <HandoutsPanel />}
-              {panel === 'games' && on.games && <TablesAndDecks />}
-              {panel === 'combat' && on.combat && <CombatPanel />}
-              {panel === 'encounters' && gm && on.encounters && <EncounterPanel />}
+              {popped.includes(panel)
+                ? <div className="tt-popped"><p className="muted">This panel is open in a window of its own.</p><button className="btn sm" onClick={() => setPopped(popped.filter((p) => p !== panel))}>Bring it back here</button></div>
+                : panelBody(panel)}
             </div>
           </aside>
         )}
@@ -645,6 +658,12 @@ export function TableView() {
       {tokenMenu && <TokenMenu id={tokenMenu.id} x={tokenMenu.x} y={tokenMenu.y} onClose={() => setTokenMenu(null)} onEdit={() => { setPanel('token'); setPanelOpen(true) }} />}
       <ReadyBanner />
       <ThreatBanner />
+      {popped.map((id) => (
+        <PopOut key={id} name={`${wsId}-${id}`} title={`${title[id]} · Chronicle`} onClose={(blocked) => { setPopped((l) => l.filter((p) => p !== id)); if (blocked) void alertDialog('The browser did not open the window. Allow pop-up windows for Chronicle and try again.') }}>
+          <h3 className="tt-panel-title">{title[id]}</h3>
+          <div className="tt-panel-body">{panelBody(id)}</div>
+        </PopOut>
+      ))}
       {pinAt && <PinDialog at={pinAt} onClose={() => setPinAt(null)} />}
       <AudioPlayer />
       {narrow && <MyStrip />}

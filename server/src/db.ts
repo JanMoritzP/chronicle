@@ -761,6 +761,12 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
   ALTER TABLE triggers ADD COLUMN terrain INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE triggers ADD COLUMN no_weather INTEGER NOT NULL DEFAULT 0;
   `,
+  // what plays at each table is kept over a restart; a track has its own loudness and can be a sound of the board, heard once
+  `
+  CREATE TABLE jukebox_playing (table_key TEXT NOT NULL, track_id TEXT NOT NULL, PRIMARY KEY (table_key, track_id));
+  ALTER TABLE tracks ADD COLUMN volume REAL NOT NULL DEFAULT 1;
+  ALTER TABLE tracks ADD COLUMN board INTEGER NOT NULL DEFAULT 0;
+  `,
 ]
 
 export const SCHEMA_VERSION = migrations.length

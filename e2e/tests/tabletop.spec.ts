@@ -3290,3 +3290,59 @@ test('macros sit in a hotbar on the map and the number keys run them', { tag: '@
   await app.getByRole('button', { name: 'Take Torch off the hotbar' }).click()
   await expect(app.getByRole('toolbar', { name: 'Hotbar' }).getByRole('button', { name: 'Run Torch' })).toHaveCount(0)
 })
+
+test('a sound of the board is heard once by everyone, tracks have their own loudness and fade in and out', { tag: '@feature:table.sound-board' }, async ({ app, as, world }) => {
+  await grantAccess(world.id, 'editor')
+  await app.reload()
+  await openTable(app)
+  await makeScene(app, 'Storm')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Tables and decks' }).click()
+  await app.getByRole('button', { name: 'Add a stream' }).click()
+  await app.getByRole('dialog').getByRole('textbox').fill('https://example.com/thunder.ogg')
+  await app.getByRole('dialog').locator('button[type=submit]').click()
+  await app.getByRole('dialog').getByRole('textbox').fill('Thunder')
+  await app.getByRole('dialog').locator('button[type=submit]').click()
+  await expect(app.getByRole('list', { name: 'Tracks' })).toContainText('Thunder')
+  await app.getByRole('button', { name: 'Thunder on the sound board' }).click()
+  const board = app.getByRole('region', { name: 'Sound board' })
+  await expect(board.getByRole('button', { name: /Thunder/ })).toBeVisible()
+  // a sound of the board is not played as a track
+  await expect(app.getByRole('button', { name: 'Play Thunder' })).toHaveCount(0)
+  const { page: player } = await as('editor', world.id)
+  await player.route('https://example.com/thunder.ogg', (r) => r.fulfill({ status: 200, contentType: 'audio/ogg', body: '' }))
+  await player.goto('/')
+  await openTable(player)
+  // the player has no board, and the board sound is not in the player's list
+  await player.locator('.tt-tabs').getByRole('button', { name: 'Tables and decks' }).click()
+  await expect(player.getByRole('region', { name: 'Sound board' })).toHaveCount(0)
+  const heard = player.waitForRequest(/thunder\.ogg/)
+  await board.getByRole('button', { name: /Thunder/ }).click()
+  await heard
+  // the fade is kept, and the loudness of a track is set for everyone
+  await expect(async () => {
+    await app.getByRole('combobox').filter({ hasText: /seconds|None/ }).click()
+    await app.getByRole('option', { name: '5 seconds' }).click({ timeout: 1500 })
+  }).toPass()
+  await app.reload()
+  await openTable(app)
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Tables and decks' }).click()
+  await expect(app.getByRole('combobox').filter({ hasText: '5 seconds' })).toBeVisible()
+  await expect(app.getByLabel('Volume of Thunder')).toHaveValue('100')
+})
+
+test('a panel opens in a window of its own and goes back when the window closes', { tag: '@feature:table.popout' }, async ({ app }) => {
+  await openTable(app)
+  await makeScene(app, 'Watchtower')
+  await app.locator('.tt-tabs').getByRole('button', { name: /Chat/ }).click()
+  const [win] = await Promise.all([app.waitForEvent('popup'), app.getByRole('button', { name: 'Open Chat and dice in its own window' }).click()])
+  await expect(app.getByText('This panel is open in a window of its own.')).toBeVisible()
+  // the window is the same table, live: what is said there reaches the chat
+  await win.getByLabel('Chat message').fill('from the second screen')
+  await win.getByLabel('Chat message').press('Enter')
+  await expect(win.getByRole('list', { name: 'Chat' })).toContainText('from the second screen')
+  // the page's looks come along
+  expect(await win.evaluate(() => getComputedStyle(document.querySelector('.popout')!).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+  await win.close()
+  await expect(app.getByRole('list', { name: 'Chat' })).toContainText('from the second screen')
+  await expect(app.getByText('This panel is open in a window of its own.')).toHaveCount(0)
+})

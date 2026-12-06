@@ -234,13 +234,15 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 
 - **Handouts.** Write a handout and show it to chosen players; it opens on their screens. A page can be handed out too.
 - **Roll tables and card decks.** Players roll and draw; hands stay private and secret tables stay secret.
-- **Jukebox.** Play sound files or streams for everyone, in playlists, tied to a scene if you like. Everyone sets their own volume.
+- **Jukebox.** Play sound files or streams for everyone, in playlists, tied to a scene if you like. Everyone sets their own volume. The GM sets how loud each track plays and how long tracks take to fade in and out, and what plays keeps playing after the server restarts.
+- **Sound board.** The lightning button on a track puts it on the sound board. A click there plays it once for everyone, over the music: a door, thunder, a scream.
 - **Recap and replay.** Draft a recap page from the table chat, and replay the last session: tokens moving, hit points and what was said.
 
 ### Running the room
 
 - **Players are here.** The bar shows who is at the table. A ready check, muting, sending away and banning players are in the Table panel.
 - **Assistant GMs.** Run scenes, tokens and combat, while the table's rules and its people stay with the GMs.
+- **A second screen.** The button beside a panel's title opens the chat, a token, combat, handouts or tables and sound in a window of its own. Close the window and the panel comes back.
 - **A slow machine.** Options in the Table panel make the table lighter, with a frame rate readout. The table panel can sit on the left.
 
 ## Working together

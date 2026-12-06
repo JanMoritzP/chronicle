@@ -993,6 +993,12 @@ areas:
       - id: table.hotbar
         name: "A hotbar of ten macros on the map, run with the keys 1 to 0"
         files: [web/src/components/TableMacros.tsx, web/src/components/Tabletop.tsx]
+      - id: table.sound-board
+        name: "A sound board of one-shot sounds for everyone, the loudness of each track, fading in and out, and what plays kept over a restart of the server"
+        files: [web/src/components/TableAudio.tsx, server/src/table.ts]
+      - id: table.popout
+        name: "Panels of the table (chat, a token, combat, handouts, tables and sound) in windows of their own, for a second screen"
+        files: [web/src/components/PopOut.tsx, web/src/components/Tabletop.tsx, electron/main.js]
       - id: table.walls-draw
         name: "Drawing walls, doors and windows on the canvas, and the fog a player sees"
         status: planned

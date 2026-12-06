@@ -50,7 +50,7 @@ export interface Behaviour { on: 'enter' | 'leave' | 'turn' | 'round' | 'down'; 
 export interface Trigger { id: string; name: string; scene: string | null; x: number; y: number; radius: number; shape: { x: number; y: number }[] | null; behaviours: Behaviour[]; terrain: boolean; noWeather: boolean; event: Behaviour['on']; action: Behaviour['do']; arg: string; once: boolean; fired: boolean }
 /** An area of a region as everyone's screen is sent it: difficult terrain, or a place with no weather. */
 export interface RegionArea { kind: string; points: { x: number; y: number }[] }
-export interface Track { id: string; name: string; url: string; loop: boolean; /** starts when this scene is shown to the table */ scene?: string | null }
+export interface Track { id: string; name: string; url: string; loop: boolean; /** starts when this scene is shown to the table */ scene?: string | null; /** how loud it plays for everyone, 0 to 1 */ volume?: number; /** a sound of the board: heard once on a click */ board?: boolean }
 export interface Pin { id: string; x: number; y: number; label: string; pageId: string | null; gmOnly: boolean }
 export interface Combatant { id: string; tokenId: string | null; name: string; init: number | null; hidden: boolean; done: boolean; reaction?: boolean; actions?: number; moved?: number; legendary?: number; note?: string; tie?: number; legendaryMax?: number }
 export interface Combat { active: boolean; round: number; turn: string | null; list: Combatant[] }
@@ -114,7 +114,10 @@ interface TableState {
   handouts: Handout[]
   rolltables: RollTable[]
   decks: Deck[]
-  jukebox: { tracks: Track[]; playing: string[] }
+  /** fade: seconds the tracks that started or stopped with the last change take to come in or go out */
+  jukebox: { tracks: Track[]; playing: string[]; fade?: number }
+  /** the last sound of the board the GM played, for everyone to hear once */
+  sound: { url: string; volume: number; n: number } | null
   /** only the GM is sent these */
   triggers: Trigger[]
   /** the outlines of difficult terrain and of places with no weather on this scene, from its regions */
@@ -130,7 +133,7 @@ interface TableState {
 
 export const useTable = create<TableState>(() => ({
   conn: 'closed', you: null, role: 'spectator', settings: DEFAULT_SETTINGS, scenes: [], active: null, sceneId: null, tokens: [], online: [], members: [],
-  selected: [], cursors: {}, rulers: {}, targets: {}, undo: { undo: 0, redo: 0, at: 0 }, chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, selectedDrawing: null, selectedPin: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], regions: { terrain: [], quiet: [] }, shown: null, error: '', tableId: null, tables: [],
+  selected: [], cursors: {}, rulers: {}, targets: {}, undo: { undo: 0, redo: 0, at: 0 }, chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, selectedDrawing: null, selectedPin: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, sound: null, triggers: [], regions: { terrain: [], quiet: [] }, shown: null, error: '', tableId: null, tables: [],
 }))
 
 type Listener = (m: any) => void
@@ -197,7 +200,8 @@ export function applyMessage(m: any) {
     case 'decks': set({ decks: m.decks }); break
     case 'triggers': set({ triggers: m.triggers }); break
     case 'regions': set((s) => (m.sceneId === s.sceneId ? { regions: { terrain: m.terrain, quiet: m.quiet } } : {})); break
-    case 'jukebox': set({ jukebox: { tracks: m.tracks, playing: m.playing } }); break
+    case 'jukebox': set({ jukebox: { tracks: m.tracks, playing: m.playing, fade: m.fade ?? 0 } }); break
+    case 'sound': set((s) => ({ sound: { url: m.url, volume: m.volume ?? 1, n: (s.sound?.n ?? 0) + 1 } })); break
     case 'handout.show': set({ shown: m.handout }); break
     case 'nack': set({ error: m.error }); break
     case 'tables': void loadTables(); break

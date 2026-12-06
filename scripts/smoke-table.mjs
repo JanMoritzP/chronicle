@@ -1848,6 +1848,32 @@ check('deleting the active scene moves the table to another', gone?.active === c
   check('it does show it to whom it was for', (await pb.until((m) => m.t === 'chat.page' && m.q === 'secret needle'))?.msgs.length === 1)
 }
 
+// the jukebox: fades, loudness of a track, and the sound board
+{
+  let k = gm.mark()
+  gm.send({ t: 'jukebox.add', name: 'Smoke rain', url: 'https://example.com/rain.ogg', loop: true })
+  const rain = (await gm.until((m, i) => i >= k && m.t === 'jukebox' && m.tracks.some((t) => t.name === 'Smoke rain')))?.tracks.find((t) => t.name === 'Smoke rain')
+  check('a track starts at full loudness and off the board', rain?.volume === 1 && rain.board === false)
+  k = pa.mark()
+  gm.send({ t: 'jukebox.play', id: rain.id, fade: 2 })
+  check('a track played with a fade tells everyone how long it takes to come in', !!(await pa.until((m, i) => i >= k && m.t === 'jukebox' && m.playing.includes(rain.id) && m.fade === 2)))
+  k = pa.mark()
+  gm.send({ t: 'jukebox.set', id: rain.id, volume: 0.3 })
+  check('the GM sets how loud a track plays for everyone', !!(await pa.until((m, i) => i >= k && m.t === 'jukebox' && m.tracks.find((t) => t.id === rain.id)?.volume === 0.3)))
+  gm.send({ t: 'jukebox.set', id: rain.id, board: true })
+  await gm.until((m) => m.t === 'jukebox' && m.tracks.find((t) => t.id === rain.id)?.board)
+  k = pa.mark()
+  gm.send({ t: 'sound.play', id: rain.id })
+  check('a sound of the board reaches everyone once, with its loudness', (await pa.until((m, i) => i >= k && m.t === 'sound'))?.volume === 0.3)
+  k = pa.mark()
+  pa.send({ t: 'sound.play', id: rain.id, op: 'psnd' })
+  pa.send({ t: 'jukebox.set', id: rain.id, volume: 1, op: 'pvol' })
+  check('players play no sounds and set no loudness', !!(await pa.until((m, i) => i >= k && m.t === 'nack' && m.op === 'psnd')) && !!(await pa.until((m, i) => i >= k && m.t === 'nack' && m.op === 'pvol')))
+  gm.send({ t: 'jukebox.stop', id: 'all', fade: 5 })
+  check('stopping everything can fade out', !!(await pa.until((m) => m.t === 'jukebox' && !m.playing.length && m.fade === 5)))
+  gm.send({ t: 'jukebox.remove', id: rain.id })
+}
+
 for (const c of [gm, gm2, pa, pb, sp]) c.sock.close()
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await call('DELETE', `/api/workspaces/${ws2}`, null, gmCookie)

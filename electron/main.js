@@ -78,6 +78,8 @@ function openWindow(offset = 0) {
   // Anything that is not the Chronicle server opens in the real browser, never inside this window.
   win.webContents.setWindowOpenHandler(({ url: target }) => {
     if (target === CHECK_UPDATES_URL) { updater.check(true); return { action: 'deny' } }
+    // a panel of the table opened in a window of its own: an empty window the page fills itself
+    if (target === '' || target === 'about:blank') return { action: 'allow', overrideBrowserWindowOptions: { width: 440, height: 680, autoHideMenuBar: true } }
     if (target.startsWith(origin() + '/')) { openWindow(30); return { action: 'deny' } }
     if (/^https?:/i.test(target)) shell.openExternal(target)
     return { action: 'deny' }
