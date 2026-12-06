@@ -52,6 +52,8 @@ export interface Hooks {
   onAlign(r: { x: number; y: number; w: number; h: number }): void
   /** a token was right-clicked (or held down on a touch screen): open its menu at this point of the page */
   onTokenMenu(id: string, at: Pt): void
+  /** the mouse rests on a token (its id and the point of the page), or left it (null) */
+  onHover?(id: string | null, at: Pt): void
   colorOf(userId: string): number
 }
 export type Tool = 'select' | 'ruler' | 'wall' | 'erase' | 'draw' | 'reveal' | 'conceal' | 'pin' | 'light' | 'align'
@@ -124,6 +126,20 @@ const AMBIENT_FRAME_MS = 33
 const FX_RATE: Partial<Record<ConditionFx, number>> = { embers: 14, haze: 5, haste: 9, fear: 5, charm: 4, sleep: 1.1, holy: 6 }
 
 const HIT_PAD = 4
+/** Tokens further than this many cells away jump rather than slide (a token sent across the map). */
+const GLIDE_CELLS = 15
+
+/** The person asked their system for less movement on screen. */
+const lessMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+/** Hit points and temporary hit points together, to see what a change did; null when they are not known. */
+function hpTotal(t: Token | undefined): number | null {
+  const hp = t?.data?.hp as { value?: number; max?: number; temp?: number } | undefined
+  return hp && typeof hp.value === 'number' ? hp.value + (hp.temp ?? 0) : null
+}
+
+/** A number (or a word) rising off a token after damage or healing, and a flash round it on a hit. */
+interface Floater { id: string; label: Text; born: number; flash: Graphics | null; r: number }
 
 export class TableEngine {
   private app = new Application()
@@ -229,6 +245,15 @@ export class TableEngine {
   private raf = 0
   private needFit = false
   private activeUntil = 0
+  /** tokens on their way from where they were to where the server put them */
+  private glides = new Map<string, { fx: number; fy: number; tx: number; ty: number; start: number; dur: number }>()
+  private floaters: Floater[] = []
+  private floatLayer = new Container()
+  /** the token under the mouse, for the hover card */
+  private hoverId: string | null = null
+  /** what a token at 0 hit points looks like at this table */
+  private downed = { fade: true, under: true }
+  private grey = (() => { const f = new ColorMatrixFilter(); f.desaturate(); return f })()
 
   constructor(private host: HTMLElement, private hooks: Hooks) {}
 
@@ -243,13 +268,13 @@ export class TableEngine {
     this.fog.setDetail(this.perf.light); this.fog.still = this.perf.light
     this.fog.onExplored = (png) => { if (!this.preview) this.hooks.onExplored(png) }
     this.fog.onDrawn = () => this.poke()
-    this.world.addChild(this.bg, this.fog.nightView, this.settled, this.gridG, this.tileBg, this.drawLayer, this.tokenLayer, this.fxG, this.tileOver, this.tileGm, this.ambientG, this.fog.view, this.revealG, this.pinLayer, this.wallG, this.triggerG, this.others, this.targetLayer, this.ruleG, this.ruleLabel, this.overlay, this.wallPreview, this.strokeG, this.tileSel, this.marquee, this.pickG)
+    this.world.addChild(this.bg, this.fog.nightView, this.settled, this.gridG, this.tileBg, this.drawLayer, this.tokenLayer, this.fxG, this.floatLayer, this.tileOver, this.tileGm, this.ambientG, this.fog.view, this.revealG, this.pinLayer, this.wallG, this.triggerG, this.others, this.targetLayer, this.ruleG, this.ruleLabel, this.overlay, this.wallPreview, this.strokeG, this.tileSel, this.marquee, this.pickG)
     this.ruleLabel.visible = false
     // dark corners and fog banks lie over the map only, not over the empty space around it
     this.overMap.addChild(this.vignette, ...this.banks)
     this.overMap.mask = this.vignetteMask
     this.app.stage.addChild(this.world, this.vignetteMask, this.overMap, this.weatherG, this.glare)
-    for (const n of [this.weatherG, this.vignette, this.glare, this.settled, this.fxG, ...this.banks]) n.eventMode = 'none'
+    for (const n of [this.weatherG, this.vignette, this.glare, this.settled, this.fxG, this.floatLayer, ...this.banks]) n.eventMode = 'none'
     this.weatherG.visible = false
     this.vignette.tint = 0x000000
     this.vignette.visible = false
@@ -262,6 +287,7 @@ export class TableEngine {
     c.addEventListener('pointermove', this.move)
     c.addEventListener('pointerup', this.up)
     c.addEventListener('pointercancel', this.up)
+    c.addEventListener('pointerleave', () => this.setHover(null, { x: 0, y: 0 }))
     c.addEventListener('wheel', this.wheel, { passive: false })
     c.addEventListener('contextmenu', (e) => e.preventDefault())
     // the picture is painted only while something is happening, so an idle table costs nothing
@@ -387,23 +413,28 @@ export class TableEngine {
   }
 
   setTokens(list: Token[]) { this.poke();
+    const old = this.tokens
     this.tokens = new Map(list.map((t) => [t.id, t]))
     if (!this.ready) return
-    for (const [id, v] of this.views) if (!this.tokens.has(id)) { v.box.destroy({ children: true }); this.views.delete(id) }
-    for (const t of list) this.upsert(t)
+    for (const [id, v] of this.views) if (!this.tokens.has(id)) { v.box.destroy({ children: true }); this.views.delete(id); this.glides.delete(id); if (this.hoverId === id) this.setHover(null, { x: 0, y: 0 }) }
+    for (const t of list) this.upsert(t, old.get(t.id))
     this.sortLayer()
     if (this.targets.length) this.drawTargets()
     this.refreshVision()
   }
 
-  upsert(t: Token) { this.poke();
+  upsert(t: Token, prev: Token | undefined = this.tokens.get(t.id)) { this.poke();
     this.tokens.set(t.id, t)
     if (!this.ready) return
     const key = [t.image, t.color, t.name, t.size, t.hidden, t.locked, JSON.stringify(t.data.hp ?? t.data.health ?? null), (t.data.conditions ?? []).join(','), JSON.stringify([t.data.shape, t.data.border, t.data.tint, t.data.flip, t.data.nameplate, t.data.elevation, t.data.aura, t.data.bars, isLightSource(t), isLightSource(t) ? [t.data.light, t.data.obscure] : null])].join('|')
     let v = this.views.get(t.id)
+    const fresh = !v
     if (!v || v.key !== key) {
+      // a token drawn again (its looks changed) stays where it was on screen, so a slide carries on from there
+      const at = v ? { x: v.box.x, y: v.box.y } : null
       v?.box.destroy({ children: true })
       v = { box: new Container(), token: t, key, fx: [], invisible: false }
+      if (at) v.box.position.set(at.x, at.y)
       this.views.set(t.id, v)
       this.tokenLayer.addChild(v.box)
       this.build(v)
@@ -411,11 +442,88 @@ export class TableEngine {
     v.token = t
     if (!this.gmView && this.tokens.size) this.refreshVision()
     // a token the person is dragging is theirs to place; the server's older position must not pull it back
-    if (!(this.drag?.kind === 'tokens' && this.drag.origins?.has(t.id))) this.layout(v)
+    if (!(this.drag?.kind === 'tokens' && this.drag.origins?.has(t.id))) this.layout(v, fresh)
+    if (prev && !fresh) this.floatChange(v, prev, t)
+    // the card of a token that walked away from under the mouse goes with it
+    if (this.hoverId === t.id && prev && (prev.x !== t.x || prev.y !== t.y)) this.setHover(null, { x: 0, y: 0 })
   }
 
+  /** Damage or healing rises off the token as a number, and a hit flashes round it; a word a player is told instead rises in its place. */
+  private floatChange(v: TokenView, prev: Token, t: Token) {
+    if (isLightSource(t)) return
+    const before = hpTotal(prev), after = hpTotal(t)
+    let text = '', color = 0xffffff, hit = false
+    if (before != null && after != null && before !== after) {
+      const d = after - before
+      const valueSame = (prev.data.hp?.value ?? 0) === (t.data.hp?.value ?? 0)
+      text = d > 0 ? `+${d}` : String(d)
+      color = d < 0 ? 0xff5252 : valueSame ? 0x5dade2 : 0x66bb6a
+      hit = d < 0
+    } else if (typeof t.data.health === 'string' && typeof prev.data.health === 'string' && t.data.health !== prev.data.health) {
+      text = t.data.health
+      const worse = (HEALTH_FILL[t.data.health] ?? 0) < (HEALTH_FILL[prev.data.health] ?? 0)
+      color = worse ? 0xffb300 : 0x66bb6a
+      hit = worse
+    }
+    if (!text) return
+    const r = this.px(t) / 2
+    const label = new Text({ text, style: { fontSize: Math.max(16, r * 0.62), fill: color, fontFamily: 'sans-serif', fontWeight: '800', stroke: { color: 0x000000, width: Math.max(4, r * 0.1) } } })
+    label.anchor.set(0.5, 1)
+    const flash = hit ? new Graphics() : null
+    this.floatLayer.addChild(...(flash ? [flash] : []), label)
+    // a token hit many times at once shows the numbers one above the other, not on top of each other
+    const stacked = this.floaters.filter((f) => f.id === t.id && performance.now() - f.born < 400).length
+    this.floaters.push({ id: t.id, label, born: performance.now() + stacked * 150, flash, r })
+    this.placeFloaters(performance.now())
+  }
+
+  private placeFloaters(now: number) {
+    const still = lessMotion()
+    this.floaters = this.floaters.filter((f) => {
+      const v = this.views.get(f.id)
+      const u = (now - f.born) / 1400
+      if (!v || u >= 1 || v.box.destroyed) { f.label.destroy(); f.flash?.destroy(); return false }
+      const shown = u >= 0 && v.box.visible
+      f.label.visible = shown
+      if (f.flash) f.flash.visible = shown
+      if (!shown) return true
+      const rise = still ? 0 : f.r * 1.1 * (1 - (1 - u) ** 2)
+      // never smaller than about 18 pixels on screen, however far out the map is zoomed
+      f.label.scale.set(Math.max(1, 18 / (f.label.style.fontSize as number) / this.world.scale.x))
+      f.label.position.set(v.box.x, v.box.y - f.r - 4 - rise)
+      f.label.alpha = u < 0.55 ? 1 : 1 - (u - 0.55) / 0.45
+      if (f.flash) {
+        f.flash.clear()
+        const w = u * 3.5
+        if (w < 1) f.flash.circle(v.box.x, v.box.y, f.r + 3 + (still ? 0 : w * f.r * 0.35)).stroke({ width: Math.max(3, f.r * 0.12), color: 0xff3b30, alpha: 0.85 * (1 - w) })
+      }
+      return true
+    })
+  }
+
+  /** What a token at 0 hit points looks like here: faded, and under the living. */
+  setDowned(d: { fade: boolean; under: boolean }) {
+    if (d.fade === this.downed.fade && d.under === this.downed.under) return
+    this.poke()
+    this.downed = d
+    if (!this.ready) return
+    for (const v of this.views.values()) this.layout(v, true)
+    this.sortLayer()
+  }
+
+  /** At 0 hit points, as far as this person is told (the numbers, or the word Down). */
+  private isDown(t: Token) {
+    if (isLightSource(t)) return false
+    const hp = t.data.hp as { value?: number; max?: number } | undefined
+    if (hp && (hp.max ?? 0) > 0) return (hp.value ?? 0) <= 0
+    return t.data.health === 'Down'
+  }
+
+  /** Front to back is by z, with the fallen under the living when the table wants them there. */
+  private depth(t: Token) { return t.z + (this.downed.under && this.isDown(t) ? -10000 : 0) }
+
   private sortLayer() {
-    const order = [...this.views.values()].sort((a, b) => a.token.z - b.token.z)
+    const order = [...this.views.values()].sort((a, b) => this.depth(a.token) - this.depth(b.token))
     order.forEach((v, i) => this.tokenLayer.setChildIndex(v.box, i))
   }
 
@@ -656,12 +764,25 @@ export class TableEngine {
     }
   }
 
-  private layout(v: TokenView) {
+  /** Slides are for people who did not ask for less motion and whose machine is not on lighter drawing. */
+  private get motion() { return !this.perf.light && !lessMotion() }
+
+  private layout(v: TokenView, fresh = false) {
     const t = v.token
-    v.box.position.set(t.x, t.y)
+    // a token moved by someone else slides to where it went, so the table can follow the move
+    const d = Math.hypot(t.x - v.box.x, t.y - v.box.y), cell = this.scene?.gridSize ?? 70
+    if (!fresh && this.motion && d > 0.5 && d < cell * GLIDE_CELLS) {
+      const g = this.glides.get(t.id)
+      if (!g || g.tx !== t.x || g.ty !== t.y) this.glides.set(t.id, { fx: v.box.x, fy: v.box.y, tx: t.x, ty: t.y, start: performance.now(), dur: Math.min(420, 90 + (d / cell) * 70) })
+    } else if (!this.glides.has(t.id) || d <= 0.5 || !this.motion || d >= cell * GLIDE_CELLS) {
+      this.glides.delete(t.id)
+      v.box.position.set(t.x, t.y)
+    }
     queueMicrotask(() => this.updateRoofs())
     v.box.rotation = 0
-    v.box.alpha = t.hidden && !isLightSource(t) ? 0.45 : v.invisible ? 0.5 : 1
+    const down = this.downed.fade && this.isDown(t)
+    v.box.alpha = t.hidden && !isLightSource(t) ? 0.45 : v.invisible ? 0.5 : down ? 0.6 : 1
+    v.box.filters = down ? [this.grey] : null
     // the picture turns with the token; the name stays upright
     for (const c of v.box.children) if (!['name', 'sel', 'hp', 'down', 'cond', 'turn', 'aura', 'bar', 'shadow'].includes(c.label)) c.rotation = (t.rotation * Math.PI) / 180
     this.placeShadow(v)
@@ -1328,7 +1449,7 @@ export class TableEngine {
   // ---------- pointer ----------
 
   private hit(p: Pt): Token | null {
-    const order = [...this.views.values()].sort((a, b) => b.token.z - a.token.z)
+    const order = [...this.views.values()].sort((a, b) => this.depth(b.token) - this.depth(a.token))
     for (const v of order) {
       const t = v.token
       if (Math.hypot(p.x - t.x, p.y - t.y) <= this.px(t) / 2 + HIT_PAD) return t
@@ -1342,8 +1463,15 @@ export class TableEngine {
     this.zoomBy(Math.pow(1.0015, -e.deltaY), this.local(e))
   }
 
+  private setHover(id: string | null, at: Pt) {
+    if (id === this.hoverId && !id) return
+    this.hoverId = id
+    this.hooks.onHover?.(id, at)
+  }
+
   private down = (e: PointerEvent) => {
     this.poke()
+    this.setHover(null, { x: e.clientX, y: e.clientY })
     const screen = this.local(e)
     this.app.canvas.setPointerCapture(e.pointerId)
     this.pointers.set(e.pointerId, screen)
@@ -1506,7 +1634,12 @@ export class TableEngine {
       const last = this.wallPoly[this.wallPoly.length - 1], to = this.snapWall(world)
       this.wallPreview.clear().moveTo(last.x, last.y).lineTo(to.x, to.y).stroke({ width: 3 / this.world.scale.x, color: 0xffd23f, alpha: 0.9 })
     }
-    if (now - this.lastCursor > 60 && e.pointerType === 'mouse') { this.lastCursor = now; this.hooks.onCursor(world) }
+    if (now - this.lastCursor > 60 && e.pointerType === 'mouse') {
+      this.lastCursor = now
+      this.hooks.onCursor(world)
+      const over = this.drag ? null : this.hit(world)
+      this.setHover(over && this.views.get(over.id)?.box.visible && !isLightSource(over) ? over.id : null, { x: e.clientX, y: e.clientY })
+    }
     const d = this.drag
     if (!d) return
     if (Math.hypot(screen.x - d.screen.x, screen.y - d.screen.y) > 4) { d.moved = true; clearTimeout(this.longPress) }
@@ -1771,6 +1904,8 @@ export class TableEngine {
     this.lastFrame = now
     if (this.needFit && this.host.clientWidth) this.fit()
     if (this.pings.length) { this.tick(); this.poke() }
+    if (this.glides.size) { this.glide(now); this.poke() }
+    if (this.floaters.length) { this.placeFloaters(now); this.poke() }
     // what moves on its own (weather, a map video, flickering light, effects) is painted at most 30 times a second,
     // so a table nobody is touching does not keep a slow machine at full load; dragging and pings still paint every frame
     let ambient = false
@@ -1892,6 +2027,19 @@ export class TableEngine {
     }
     this.particles = keep
     return any
+  }
+
+  /** Moves sliding tokens a step along their way, easing in at the end. */
+  private glide(now: number) {
+    for (const [id, g] of this.glides) {
+      const v = this.views.get(id)
+      const u = Math.min(1, (now - g.start) / g.dur)
+      if (!v || v.box.destroyed) { this.glides.delete(id); continue }
+      const k = 1 - (1 - u) ** 3
+      v.box.position.set(g.fx + (g.tx - g.fx) * k, g.fy + (g.ty - g.fy) * k)
+      if (u >= 1) { this.glides.delete(id); this.placeShadow(v) }
+    }
+    if (this.targets.length) this.drawTargets()
   }
 
   private tick = () => {

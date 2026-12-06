@@ -168,6 +168,8 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 - **Keys.** **F** fits the view, **R** turns, **H** hides, **L** locks, **T** targets. Change them in the Table panel.
 - **Moving.** Drag a token. It stops at walls, the ruler counts its walking speed, and difficult terrain costs double.
 - **Hidden hit points.** Hide a creature's hit points and players see how hurt it looks, in words and as a bar.
+- **At a glance.** Rest the mouse on a token for its card: hit points, armor class, speed, conditions and how far away it is. Damage and healing rise off a token as numbers, and tokens moved by others slide to where they went.
+- **At 0 hit points.** A fallen token fades and lies under the others; the Table panel can also take fallen creatures out of the fight.
 - **Shared sight.** A token can share what it sees with the whole party.
 
 ### Walls, fog and light

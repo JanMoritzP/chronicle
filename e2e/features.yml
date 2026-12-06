@@ -775,6 +775,15 @@ areas:
       - id: table.map-editor-pro
         name: "Map editor: floor materials, terrain, doors and windows of any width, a catalog of objects to place, select, move, turn and copy"
         files: [web/src/tabletop/mapdoc.ts, web/src/tabletop/mapObjects.ts, web/src/components/MapEditor.tsx, web/src/components/MapEditorPanels.tsx, web/src/tabletop/mapRender.ts, server/src/routes/mapdocs.ts]
+      - id: table.token-feel
+        name: "Tokens moved by others slide to where they went, damage and healing rise off a token as numbers with a flash on a hit, and the words a player is told rise in their place"
+        files: [web/src/tabletop/engine.ts]
+      - id: table.hover-card
+        name: "Resting the mouse on a token shows a card with its hit points (or how hurt it looks), armor class, speed, height, initiative, conditions, effects and how far it is"
+        files: [web/src/components/TokenHover.tsx, web/src/tabletop/engine.ts, web/src/components/Tabletop.tsx]
+      - id: table.downed
+        name: "At 0 hit points a token fades and lies under the others, and a creature nobody plays can leave the fight, each a rule of the table"
+        files: [web/src/tabletop/engine.ts, server/src/table.ts, server/src/tabletop.ts, web/src/components/Tabletop.tsx]
       - id: table.dice3d
         name: "Dice that tumble across the map when someone rolls"
         files: [web/src/components/DiceTray.tsx, web/src/lib/dicefaces.ts]

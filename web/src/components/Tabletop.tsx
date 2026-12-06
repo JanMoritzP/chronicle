@@ -44,6 +44,7 @@ import { HpBar } from './HpBar'
 import { nextName } from '../lib/tokenNames'
 import { DrawingPanel, PinPanel, drawingTitle } from './TableEdits'
 import { TokenMenu } from './TokenMenu'
+import { TokenHover } from './TokenHover'
 import { alignedGrid } from '../tabletop/grid'
 import { chime, titleNotice, turnIsMine } from '../lib/turnNotice'
 import { addHours, useWorldClock } from './WorldClock'
@@ -100,6 +101,7 @@ export function TableView() {
   }, [])
   const [pinAt, setPinAt] = useState<{ x: number; y: number } | null>(null)
   const [tokenMenu, setTokenMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null)
   const pointer = useRef<{ x: number; y: number } | null>(null)
   const lastMoveAt = useRef(0)
   const undoState = useTable((s) => s.undo)
@@ -185,6 +187,7 @@ export function TableView() {
         if (!useTable.getState().selected.includes(id)) useTable.setState({ selected: [id], selectedTile: null, selectedDrawing: null, selectedPin: null })
         setTokenMenu({ id, x: at.x, y: at.y })
       },
+      onHover: (id, at) => setHover(id ? { id, x: at.x, y: at.y } : null),
       onExplored: (png) => { const id = useTable.getState().sceneId; if (id) sendTable({ t: 'fog.save', sceneId: id, mask: png }) },
       colorOf: colorNum,
     })
@@ -198,6 +201,7 @@ export function TableView() {
       }
       const viewer = () => {
         const s = useTable.getState()
+        e.setDowned({ fade: s.settings.downFade !== false, under: s.settings.downUnder !== false })
         e.setViewer({ shared: s.settings.sharedVision, id: s.you?.id ?? '', gm: s.role === 'gm', spectator: s.role === 'spectator', canDoors: s.role === 'player' && s.settings.playersOpenDoors, wallsBlock: s.settings.wallsBlockMovement !== false })
       }
       viewer()
@@ -218,7 +222,7 @@ export function TableView() {
       const turn = () => { const s = useTable.getState(); e.setTurn(s.combat.active ? s.combat.list.find((x) => x.id === s.combat.turn)?.tokenId ?? null : null) }
       turn()
       const unsub = useTable.subscribe((s, prev) => {
-        if (s.role !== prev.role || s.you !== prev.you || s.settings.playersOpenDoors !== prev.settings.playersOpenDoors || s.settings.sharedVision !== prev.settings.sharedVision || s.settings.wallsBlockMovement !== prev.settings.wallsBlockMovement) viewer()
+        if (s.role !== prev.role || s.you !== prev.you || s.settings.playersOpenDoors !== prev.settings.playersOpenDoors || s.settings.sharedVision !== prev.settings.sharedVision || s.settings.wallsBlockMovement !== prev.settings.wallsBlockMovement || s.settings.downFade !== prev.settings.downFade || s.settings.downUnder !== prev.settings.downUnder) viewer()
         if (s.scenes !== prev.scenes || s.sceneId !== prev.sceneId || s.settings.hour !== prev.settings.hour || s.settings.daylight !== prev.settings.daylight) push()
         if (s.combat !== prev.combat || s.tokens !== prev.tokens) turn()
         if (s.drawings !== prev.drawings) e.setDrawings(s.drawings)
@@ -571,6 +575,7 @@ export function TableView() {
       </div>
       <HandoutViewer />
       <TurnNotice />
+      {!tokenMenu && <TokenHover hover={hover} />}
       {tokenMenu && <TokenMenu id={tokenMenu.id} x={tokenMenu.x} y={tokenMenu.y} onClose={() => setTokenMenu(null)} onEdit={() => { setPanel('token'); setPanelOpen(true) }} />}
       <ReadyBanner />
       <ThreatBanner />
@@ -1017,6 +1022,9 @@ function TablePanel() {
     ['showCursors', 'Show everyone’s pointer'],
     ['sharedVision', 'Players see through each other’s tokens'],
     ['healthWords', 'Players see how hurt a creature looks (unhurt, bloodied, near death) when its hit points are hidden'],
+    ['downFade', 'A token at 0 hit points fades'],
+    ['downUnder', 'A token at 0 hit points lies under the others'],
+    ['downOut', 'A creature nobody plays leaves the fight at 0 hit points'],
   ] as const, [])
   return (
     <div className="tt-form">
@@ -1060,7 +1068,7 @@ function TablePanel() {
       {full && (
         <>
           <b><Crosshair size={13} /> Rules of the table</b>
-          {flags.map(([k, label]) => <label key={k} className="tt-check"><input type="checkbox" checked={settings[k] !== false} onChange={(e) => set({ [k]: e.target.checked })} />{label}</label>)}
+          {flags.map(([k, label]) => <label key={k} className="tt-check"><input type="checkbox" checked={!!settings[k]} onChange={(e) => set({ [k]: e.target.checked })} />{label}</label>)}
           <b>Rules the table applies for you</b>
           <p className="muted" style={{ fontSize: 12, margin: 0 }}>All off, so you play by hand until you choose. They apply to tokens linked to a sheet.</p>
           {([['damage', 'Damage types: resistance, vulnerability and immunity'], ['concentration', 'Concentration saves when someone who concentrates is hurt'], ['deathSaves', 'Falling unconscious at 0 hit points, and death saves'], ['attacks', 'Attacks and saves rolled against targets, with the damage applied']] as const).map(([k, label]) => (

@@ -27,6 +27,10 @@ export const settingsSchema = z.object({
   sharedVision: z.boolean().default(false),
   /** Players are told in words how hurt a creature is whose hit points are kept from them ("Bloodied"). */
   healthWords: z.boolean().default(false),
+  /** What happens to a token at 0 hit points: it fades, it goes under the living, and (a creature nobody plays) it leaves the fight. */
+  downFade: z.boolean().default(true),
+  downUnder: z.boolean().default(true),
+  downOut: z.boolean().default(false),
   /** Accounts that may not sit at this table, and accounts that may not talk. */
   banned: z.array(z.string().max(64)).max(50).default([]),
   muted: z.array(z.string().max(64)).max(50).default([]),
@@ -42,7 +46,7 @@ export const settingsSchema = z.object({
 export const settingsPatch = z.object({
   gms: z.array(z.string().max(64)).max(20),
   assistants: z.array(z.string().max(64)).max(20),
-  playersMoveOwn: z.boolean(), playersCreateTokens: z.boolean(), playersEditOwnStats: z.boolean(), playersOpenDoors: z.boolean(), playersDraw: z.boolean(), playersPing: z.boolean(), playersRuler: z.boolean(), wallsBlockMovement: z.boolean(), showCursors: z.boolean(), sharedVision: z.boolean(), healthWords: z.boolean(), banned: z.array(z.string().max(64)).max(50), muted: z.array(z.string().max(64)).max(50),
+  playersMoveOwn: z.boolean(), playersCreateTokens: z.boolean(), playersEditOwnStats: z.boolean(), playersOpenDoors: z.boolean(), playersDraw: z.boolean(), playersPing: z.boolean(), playersRuler: z.boolean(), wallsBlockMovement: z.boolean(), showCursors: z.boolean(), sharedVision: z.boolean(), healthWords: z.boolean(), downFade: z.boolean(), downUnder: z.boolean(), downOut: z.boolean(), banned: z.array(z.string().max(64)).max(50), muted: z.array(z.string().max(64)).max(50),
   automation: z.object({ damage: z.boolean(), concentration: z.boolean(), deathSaves: z.boolean(), attacks: z.boolean() }),
   hour: z.number().int().min(0).max(23),
   daylight: z.array(z.string().max(64)).max(200),

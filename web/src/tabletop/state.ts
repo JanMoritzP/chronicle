@@ -21,6 +21,8 @@ export interface Token {
 export const isLightSource = (t: Pick<Token, 'data'>) => t.data?.lightSource === true || t.data?.editorLight === true
 export interface Settings {
   gms: string[]; assistants?: string[]; playersMoveOwn: boolean; playersCreateTokens: boolean; playersEditOwnStats: boolean; playersOpenDoors: boolean; playersDraw: boolean; playersPing: boolean; playersRuler: boolean; wallsBlockMovement?: boolean; showCursors: boolean; sharedVision: boolean; healthWords?: boolean
+  /** at 0 hit points a token fades, goes under the living, and (a creature nobody plays) leaves the fight */
+  downFade?: boolean; downUnder?: boolean; downOut?: boolean
   banned?: string[]; muted?: string[]
   /** who may sit at this table besides its GMs; everyone when empty */
   seats?: string[]
@@ -55,7 +57,7 @@ export type InlinePart = { t: 'text'; text: string } | { t: 'roll'; roll: RollJs
 export type ChatPart = InlinePart | { t: 'card'; title: string; rows: { label: string; parts: InlinePart[] }[] }
 export interface ChatMsg { id: string; ts: number; userId: string; name: string; kind: 'say' | 'roll' | 'gmroll' | 'blindroll' | 'emote' | 'whisper' | 'ooc'; to: string[]; parts: ChatPart[] }
 
-export const DEFAULT_SETTINGS: Settings = { gms: [], assistants: [], playersMoveOwn: true, playersCreateTokens: false, playersEditOwnStats: true, playersOpenDoors: false, playersDraw: true, playersPing: true, playersRuler: true, wallsBlockMovement: true, showCursors: true, sharedVision: false, healthWords: false, automation: { damage: false, concentration: false, deathSaves: false, attacks: false } }
+export const DEFAULT_SETTINGS: Settings = { gms: [], assistants: [], playersMoveOwn: true, playersCreateTokens: false, playersEditOwnStats: true, playersOpenDoors: false, playersDraw: true, playersPing: true, playersRuler: true, wallsBlockMovement: true, showCursors: true, sharedVision: false, healthWords: false, downFade: true, downUnder: true, downOut: false, automation: { damage: false, concentration: false, deathSaves: false, attacks: false } }
 
 interface TableState {
   conn: Conn

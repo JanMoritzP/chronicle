@@ -2408,3 +2408,10 @@ table.perms.sees .perms-lock { margin-left: 6px; vertical-align: -1px; color: va
 .tt-turn-notice { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 60; background: var(--accent); color: var(--accent-fg, #fff); padding: 8px 18px; border-radius: 999px; box-shadow: var(--shadow, 0 4px 16px rgba(0,0,0,.3)); cursor: pointer; animation: tt-turn-in .25s ease-out; }
 @keyframes tt-turn-in { from { opacity: 0; transform: translate(-50%, -8px) } to { opacity: 1; transform: translate(-50%, 0) } }
 @media (prefers-reduced-motion: reduce) { .tt-turn-notice { animation: none } }
+.tt-hover { position: fixed; z-index: 55; pointer-events: none; min-width: 160px; max-width: 250px; background: var(--panel); color: var(--text, inherit); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; box-shadow: var(--shadow, 0 4px 16px rgba(0,0,0,.3)); font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
+.tt-hover b { font-size: 13px; }
+.tt-hover dl { margin: 0; display: grid; gap: 2px; }
+.tt-hover dl > div { display: flex; justify-content: space-between; gap: 10px; }
+.tt-hover dt { color: var(--muted); }
+.tt-hover dd { margin: 0; font-variant-numeric: tabular-nums; }
+.tt-hover-chips { display: flex; flex-wrap: wrap; gap: 3px; }

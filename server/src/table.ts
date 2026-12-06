@@ -796,7 +796,12 @@ function applyStat(ws: string, userId: string, before: TokenRow, stat: Record<st
   if (notes.length) postChat(ws, userId, before.name, quiet ? 'gmroll' : 'emote', [], [{ t: 'text', text: notes.join(' and ') }])
   if (rolls.length) postChat(ws, userId, before.name, quiet ? 'gmroll' : 'roll', [], rolls)
   emitToken(ws, before, tokenRow(before.id, ws)!)
-  if (dmg > 0 && wasHp > 0 && hpNow === 0) fireEvent(ws, userId, 'down', before)
+  if (dmg > 0 && wasHp > 0 && hpNow === 0) {
+    // a creature nobody plays leaves the fight when the table says so; characters stay in it for their death saves
+    const combat = combatOf(ws)
+    if (settings.downOut && !before.owners.length && combat.list.some((x) => x.tokenId === before.id && !x.done)) saveCombat(ws, withList(combat, combat.list.map((x) => (x.tokenId === before.id ? { ...x, done: true } : x))))
+    fireEvent(ws, userId, 'down', before)
+  }
   if (((before.data.conditions as string[] | undefined) ?? []).includes('Concentrating') && !conditions.includes('Concentrating')) endConcentration(ws, userId, before)
   return { dealt: dmg, effect }
 }
