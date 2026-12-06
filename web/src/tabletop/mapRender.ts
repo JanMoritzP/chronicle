@@ -1,5 +1,6 @@
 import { catalogItem } from './mapObjects'
-import { FOE_COLOURS, floorWalls, isFloor, materialAt, objectLight, openingFits, openingLine, TERRAIN_BY_CH, THEMES, type DocObject, type DocOpening, type MapDoc, type MaterialId } from './mapdoc'
+import { FOE_COLOURS, floorLoops, floorWalls, isFloor, materialAt, objectLight, openingFits, openingLine, TERRAIN_BY_CH, THEMES, type DocObject, type DocOpening, type MapDoc, type MaterialId } from './mapdoc'
+import { loopPoints, regionLoops, type Loop } from './outline'
 
 // Draws a map document: the picture the scene will use, and in the editor the parts only the GM sees (secret doors marked, GM labels, lights).
 // Canvas 2D. Textures are worked out from the cell's position, so a map looks the same every time it is drawn.
@@ -336,9 +337,57 @@ export function catalogThumb(kind: string, size = 44): string {
 
 // ---- walls and openings ------------------------------------------------------------------------------------------------------------------
 
+/** the cells round a cell, the four beside it first */
+const NEAR = [[0, -1], [1, 0], [0, 1], [-1, 0], [-1, -1], [1, -1], [1, 1], [-1, 1]]
+
+const paths = new WeakMap<Loop[], Map<number, Path2D>>()
+/** Loops as a path to fill or clip with, made once for each size of cell. */
+function pathOf(loops: Loop[], px: number) {
+  let m = paths.get(loops)
+  if (!m) paths.set(loops, (m = new Map()))
+  let p = m.get(px)
+  if (!p) {
+    p = new Path2D()
+    for (const l of loops) {
+      loopPoints(l).forEach((q, i) => (i ? p!.lineTo(q.x * px, q.y * px) : p!.moveTo(q.x * px, q.y * px)))
+      p.closePath()
+    }
+    m.set(px, p)
+  }
+  return p
+}
+
+const terrainCache = new WeakMap<string[], { floor: string[]; loops: Map<string, Loop[]> }>()
+/** Each kind of terrain on a map with cut or smooth edges as smooth areas (on the floor, or anywhere outdoors). */
+function terrainLoops(d: MapDoc): Map<string, Loop[]> {
+  const c = terrainCache.get(d.terrain)
+  if (c && c.floor === d.floor) return c.loops
+  const outdoor = THEMES[d.theme].outdoor, kinds = new Set(d.terrain.join('').replace(/\./g, ''))
+  const loops = new Map<string, Loop[]>()
+  for (const ch of kinds) loops.set(ch, regionLoops(d.cols, d.rows, (x, y) => d.terrain[y][x] === ch && (outdoor || d.floor[y][x] !== '0'), 'smooth'))
+  terrainCache.set(d.terrain, { floor: d.floor, loops })
+  return loops
+}
+
+/** The edge of an area of terrain: colour and width (in cells), drawn in order. */
+const TERRAIN_RIM: Partial<Record<string, [string, number][]>> = {
+  water: [['rgba(210,235,250,0.35)', 0.07]],
+  deep: [['rgba(110,170,215,0.45)', 0.08]],
+  lava: [['rgba(255,140,30,0.35)', 0.3], ['rgba(255,215,110,0.7)', 0.06]],
+  pit: [['rgba(0,0,0,0.55)', 0.16]],
+  slick: [['rgba(235,248,255,0.4)', 0.05]],
+  mud: [['rgba(50,34,16,0.35)', 0.08]],
+}
+
 function wallPath(ctx: CanvasRenderingContext2D, d: MapDoc, px: number, rough: boolean) {
   ctx.beginPath()
-  for (const w of floorWalls(d)) {
+  // cut or smooth edges: each wall one line, so its corners are joined
+  if (d.edges && !THEMES[d.theme].outdoor) for (const l of floorLoops(d)) for (const p of l.pieces) {
+    if (p.opening) continue
+    p.pts.forEach((q, i) => (i ? ctx.lineTo(q.x * px, q.y * px) : ctx.moveTo(q.x * px, q.y * px)))
+    if (l.closed) ctx.closePath()
+  }
+  else for (const w of floorWalls(d)) {
     const x1 = w.x1 * px, y1 = w.y1 * px, x2 = w.x2 * px, y2 = w.y2 * px
     ctx.moveTo(x1, y1)
     if (rough) {
@@ -382,8 +431,9 @@ function drawStrips(ctx: CanvasRenderingContext2D, d: MapDoc, px: number, img: H
     ctx.restore()
   }
   for (const s of floorWalls(d)) {
-    // which side of this wall the floor is on: below a wall that runs across, left of one that runs down
-    const floorAfter = s.y1 === s.y2 ? isFloor(d, Math.floor(s.x1), s.y1) : isFloor(d, s.x1 - 1, Math.floor(s.y1))
+    // which side of this wall the floor is on: below a wall that runs across, left of one that runs down; the outline of cut or smooth edges
+    // always has the floor on its right, which is below a wall walked from left to right
+    const floorAfter = d.edges ? true : s.y1 === s.y2 ? isFloor(d, Math.floor(s.x1), s.y1) : isFloor(d, s.x1 - 1, Math.floor(s.y1))
     piece(s.x1, s.y1, s.x2, s.y2, !floorAfter)
   }
   for (const l of d.walls) if (l.kind === 'wall') piece(l.x1, l.y1, l.x2, l.y2, false)
@@ -435,8 +485,18 @@ export function drawMap(ctx: CanvasRenderingContext2D, d: MapDoc, px: number, op
   const cx0 = Math.max(0, Math.floor(v.x0)), cy0 = Math.max(0, Math.floor(v.y0)), cx1 = Math.min(d.cols, Math.ceil(v.x1)), cy1 = Math.min(d.rows, Math.ceil(v.y1))
   ctx.fillStyle = t.bg
   ctx.fillRect(cx0 * px, cy0 * px, (cx1 - cx0) * px, (cy1 - cy0) * px)
+  // cut or smooth edges: the floor is drawn a cell beyond its squares and clipped to its outline, which cuts some squares and reaches into others
+  const shaped = !!d.edges && !t.outdoor
+  const clip = shaped ? pathOf(floorLoops(d), px) : null
+  const materialHere = (x: number, y: number): MaterialId | null => {
+    const m = materialAt(d, x, y)
+    if (m || !shaped) return m
+    for (const [dx, dy] of NEAR) { const n = materialAt(d, x + dx, y + dy); if (n) return n }
+    return null
+  }
 
   if (!hide.has('floor')) {
+    if (clip) { ctx.save(); ctx.clip(clip) }
     // a material the look has a picture for is filled with it, repeated from the map's top left so it runs on from cell to cell; the
     // others (and all of them until the pictures have loaded) are drawn as Chronicle draws them
     const fills = new Map<MaterialId, CanvasPattern | null>()
@@ -446,7 +506,7 @@ export function drawMap(ctx: CanvasRenderingContext2D, d: MapDoc, px: number, op
     }
     const areas = new Map<CanvasPattern, Path2D>()
     for (let y = cy0; y < cy1; y++) for (let x = cx0; x < cx1; x++) {
-      const m = materialAt(d, x, y)
+      const m = materialHere(x, y)
       if (!m) continue
       const f = fillOf(m)
       if (!f) { materialCell(ctx, m, x, y, x * px, y * px, px); continue }
@@ -457,12 +517,29 @@ export function drawMap(ctx: CanvasRenderingContext2D, d: MapDoc, px: number, op
     for (const [f, a] of areas) { ctx.fillStyle = f; ctx.fill(a) }
     if (opts.grid !== false) {
       ctx.strokeStyle = 'rgba(0,0,0,0.16)'; ctx.lineWidth = 1; ctx.beginPath()
-      for (let y = cy0; y < cy1; y++) for (let x = cx0; x < cx1; x++) if (materialAt(d, x, y)) ctx.rect(x * px + 0.5, y * px + 0.5, px, px)
+      for (let y = cy0; y < cy1; y++) for (let x = cx0; x < cx1; x++) if (materialHere(x, y)) ctx.rect(x * px + 0.5, y * px + 0.5, px, px)
       ctx.stroke()
     }
+    if (clip) ctx.restore()
   }
   if (!hide.has('terrain')) {
-    for (let y = cy0; y < cy1; y++) for (let x = cx0; x < cx1; x++) {
+    if (d.edges) {
+      // each kind of terrain as one smooth area, with an edge of its own: a shore, a glow of lava, the lip of a pit
+      if (clip) { ctx.save(); ctx.clip(clip) }
+      for (const [ch, loops] of terrainLoops(d)) {
+        const tr = TERRAIN_BY_CH.get(ch)
+        if (!tr) continue
+        const area = pathOf(loops, px)
+        ctx.save(); ctx.clip(area)
+        for (let y = cy0; y < cy1; y++) for (let x = cx0; x < cx1; x++) {
+          if (d.terrain[y][x] === ch || NEAR.some(([dx, dy]) => d.terrain[y + dy]?.[x + dx] === ch)) terrainCell(ctx, tr.id, x, y, x * px, y * px, px)
+        }
+        ctx.restore()
+        const rim = TERRAIN_RIM[tr.id]
+        if (rim) for (const [colour, w] of rim) { ctx.strokeStyle = colour; ctx.lineWidth = Math.max(1, px * w); ctx.stroke(area) }
+      }
+      if (clip) ctx.restore()
+    } else for (let y = cy0; y < cy1; y++) for (let x = cx0; x < cx1; x++) {
       const tr = TERRAIN_BY_CH.get(d.terrain[y][x])
       if (tr) terrainCell(ctx, tr.id, x, y, x * px, y * px, px)
     }
@@ -474,6 +551,12 @@ export function drawMap(ctx: CanvasRenderingContext2D, d: MapDoc, px: number, op
   if (!hide.has('walls')) {
     const wallW = Math.max(3, px * 0.18)
     ctx.lineCap = 'round'; ctx.lineJoin = 'round'
+    if (clip) {
+      // the floor darkens towards the walls, so rooms have depth
+      ctx.save(); ctx.clip(clip); wallPath(ctx, d, px, false)
+      for (const [a, w] of [[0.07, 1.1], [0.08, 0.65], [0.1, 0.35]]) { ctx.strokeStyle = `rgba(0,0,0,${a})`; ctx.lineWidth = px * w; ctx.stroke() }
+      ctx.restore()
+    }
     // a soft shadow cast onto the floor, then the wall, then a lighter top edge
     const strip = d.look?.wall ? pictureFor(d.look.wall.image, opts.onLoad) : null
     if (strip && d.look?.wall) {

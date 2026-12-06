@@ -879,6 +879,9 @@ check('and reads it back as it was saved', JSON.stringify((await call('GET', mdU
 const mdKinds = { ...mdDoc, doors: [{ x: 2, y: 1, side: 'n', kind: 'window' }, { x: 1, y: 2, side: 'w', kind: 'secret' }] }
 check('a map keeps its windows and secret doors', (await call('PUT', mdUrl, { doc: mdKinds }, gmCookie)).status === 200 && JSON.stringify((await call('GET', mdUrl, null, gmCookie)).data.doc.doors) === JSON.stringify(mdKinds.doors))
 check('but not a kind of opening that does not exist', (await call('PUT', mdUrl, { doc: { ...mdDoc, doors: [{ x: 2, y: 1, side: 'n', kind: 'lava' }] } }, gmCookie)).status === 400)
+const mdV2 = { v: 2, cols: 6, rows: 5, floor: ['000000', '011100', '011110', '001110', '000000'], terrain: ['......', '......', '..w...', '......', '......'], openings: [], walls: [], objects: [], lights: [], labels: [], theme: 'cave', edges: 'smooth' }
+check('a map keeps its smooth or cut edges', (await call('PUT', mdUrl, { doc: mdV2 }, gmCookie)).status === 200 && (await call('GET', mdUrl, null, gmCookie)).data.doc.edges === 'smooth')
+check('but not edges of a kind that does not exist', (await call('PUT', mdUrl, { doc: { ...mdV2, edges: 'wobbly' } }, gmCookie)).status === 400)
 check('the map the other checks use is saved again', (await call('PUT', mdUrl, { doc: mdDoc }, gmCookie)).status === 200)
 const mdDiag = { ...mdDoc, diag: [{ x1: 1, y1: 1, x2: 4, y2: 3 }], props: [...mdDoc.props, { x: 3, y: 3, kind: 'picture', turn: 0, image: '/api/uploads/abc-123', size: 2 }] }
 check('a map keeps diagonal walls and pictures of its own', (await call('PUT', mdUrl, { doc: mdDiag }, gmCookie)).status === 200 && JSON.stringify((await call('GET', mdUrl, null, gmCookie)).data.doc.diag) === JSON.stringify(mdDiag.diag))

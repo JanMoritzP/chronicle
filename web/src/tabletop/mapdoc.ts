@@ -4,6 +4,7 @@
 // without a browser (scripts/test-mapdoc.ts).
 
 import { catalogItem, OLD_PROPS } from './mapObjects'
+import { regionLoops, type Edges, type Loop } from './outline'
 
 export const MIN_SIDE = 5
 export const MAX_SIDE = 150
@@ -128,6 +129,8 @@ export interface MapDoc {
   theme: ThemeId
   /** floors and walls from pictures; without one the theme's own are drawn */
   look?: MapLook
+  /** how the edge of the floor runs: square along the grid (none), steps and narrow turns cut at 45 degrees, or smooth curves (outline.ts) */
+  edges?: Edges
 }
 
 export const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
@@ -307,6 +310,15 @@ export interface DocWall { x1: number; y1: number; x2: number; y2: number; kind:
 /** Where floor meets no floor, as runs of edges joined into single lines (in cells), leaving out the edges an opening covers. Indoor maps only. */
 export function floorWalls(d: MapDoc): DocWall[] {
   if (THEMES[d.theme].outdoor) return []
+  if (d.edges) {
+    const out: DocWall[] = []
+    for (const l of floorLoops(d)) for (const p of l.pieces) {
+      if (p.opening) continue
+      const pts = l.closed ? [...p.pts, p.pts[0]] : p.pts
+      for (let i = 1; i < pts.length; i++) out.push({ x1: pts[i - 1].x, y1: pts[i - 1].y, x2: pts[i].x, y2: pts[i].y, kind: 'wall' })
+    }
+    return out
+  }
   const covered = new Set(d.openings.flatMap(openingEdges))
   const out: DocWall[] = []
   for (let y = 0; y <= d.rows; y++) {
@@ -328,6 +340,17 @@ export function floorWalls(d: MapDoc): DocWall[] {
     flush(d.rows)
   }
   return out
+}
+
+const loopCache = new WeakMap<string[], { openings: DocOpening[]; edges: Edges | undefined; loops: Loop[] }>()
+/** The loops round the floor (on their right), with its edges cut or smooth as the map says; worked out once for each floor. */
+export function floorLoops(d: MapDoc): Loop[] {
+  const c = loopCache.get(d.floor)
+  if (c && c.openings === d.openings && c.edges === d.edges) return c.loops
+  const fixed = new Set(d.openings.filter((o) => openingFits(d, o)).flatMap(openingEdges))
+  const loops = regionLoops(d.cols, d.rows, (x, y) => d.floor[y][x] !== '0', d.edges, fixed)
+  loopCache.set(d.floor, { openings: d.openings, edges: d.edges, loops })
+  return loops
 }
 
 /** The ends of an opening, in cells. */
@@ -659,7 +682,7 @@ export function cleanDoc(raw: unknown): MapDoc | null {
       ...(Number.isInteger(f.room) && f.room > 0 && f.room < 1000 ? { room: f.room } : {}),
     })).slice(0, LIMITS.foes)
   const look = cleanLook(d.look)
-  return { v: 2, cols, rows, floor: d.floor, terrain, openings, walls, objects, lights, labels, foes, theme, ...(look ? { look } : {}) }
+  return { v: 2, cols, rows, floor: d.floor, terrain, openings, walls, objects, lights, labels, foes, theme, ...(look ? { look } : {}), ...(d.edges === 'cut' || d.edges === 'smooth' ? { edges: d.edges } : {}) }
 }
 
 /** A catalog object placed at a point, at the catalog's size. */

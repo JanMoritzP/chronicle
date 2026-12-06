@@ -742,6 +742,9 @@ areas:
       - id: table.dungeon-generator
         name: "Dungeon generator: kinds of dungeon, exactly the rooms asked for, doors where corridors meet rooms, numbered rooms with roles, furnished from chosen libraries with a chosen amount and content"
         files: [web/src/tabletop/dungeon.ts, web/src/tabletop/dress.ts, web/src/tabletop/assets.ts, web/src/components/DungeonPanel.tsx]
+      - id: table.map-edges
+        name: "Maps whose edges are not blocks: steps and bends cut at an angle, caves, pools and lava in smooth curves, the same lines as walls on the table, chosen in the Map tab and used by generated dungeons, whose formal rooms are laid out round their middle line"
+        files: [web/src/tabletop/outline.ts, web/src/tabletop/mapdoc.ts, web/src/tabletop/mapRender.ts, web/src/tabletop/dress.ts, web/src/components/MapEditor.tsx]
       - id: table.dungeon-workflow
         name: "Dungeon generator: a map made as big as the rooms need, the buttons and the rooms at the top of the tab with the settings folded below and summed up, a room of the list shown on the map at a click, and a dungeon nobody changed replaced without asking"
         files: [web/src/components/DungeonPanel.tsx, web/src/components/MapEditor.tsx, web/src/tabletop/dungeon.ts]

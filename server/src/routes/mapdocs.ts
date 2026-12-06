@@ -47,6 +47,8 @@ const v2 = z.object({
     floors: z.record(z.string().regex(/^[a-z]{2,12}$/), z.object({ image: picture, cells: z.number().min(0.25).max(40) })),
     wall: z.object({ image: picture, cells: z.number().min(0.25).max(40), thick: z.number().min(0.1).max(4) }).optional(),
   }).optional(),
+  // the edge of the floor: square (absent), cut at 45 degrees, or smooth (see web/src/tabletop/outline.ts)
+  edges: z.enum(['cut', 'smooth']).optional(),
 }).refine((d) => d.floor.length === d.rows && d.terrain.length === d.rows && d.floor.every((r) => r.length === d.cols) && d.terrain.every((r) => r.length === d.cols), 'the floor does not match the size')
 
 const doc = z.union([v1, v2])

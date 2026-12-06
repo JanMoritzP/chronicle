@@ -324,10 +324,12 @@ export function dungeonFoes(d: MapDoc, rooms: DungeonRoom[], kind: DungeonKind, 
     const front = fronts.get(room.n)!
     const free = room.cells.filter((c) => !occupied.has(c)).length
     const max = Math.max(1, Math.min(boss ? 10 : 8, Math.floor(free / 2.5)))
-    // the difficulty that fits the room; a room too small for it (or creatures too few) gets an easier fight
+    // the difficulty that fits the room; a room too small for it (or creatures too few, or none of them with space to stand) gets an easier fight
     let made: GenResult | null = null, difficulty = diffs[0].id
-    for (let tier = Math.min(p.tier, diffs.length - 1); tier >= 0 && !made; tier--) {
+    let r: ReturnType<typeof placeInRoom> = { foes: [], left: 0 }
+    for (let tier = Math.min(p.tier, diffs.length - 1); tier >= 0 && !r.foes.length; tier--) {
       difficulty = diffs[tier].id
+      made = null
       // the boss always has a fight: of any creatures when none of the dungeon's own kind fit
       for (const pr of boss && !o.preset && preset !== 'any' ? [preset, 'any'] : [preset]) {
         for (const shape of [...p.shapes, 'any' as Shape]) {
@@ -336,10 +338,9 @@ export function dungeonFoes(d: MapDoc, rooms: DungeonRoom[], kind: DungeonKind, 
         }
         if (made) break
       }
+      if (made) r = placeInRoom(d, room, front, made.monsters, { boss, shape: made.shape, sentries: p.sentries, lurk: p.lurk || kind === 'cave', seed: Math.floor(rand() * 1e9) })
     }
-    if (!made) continue
-    const r = placeInRoom(d, room, front, made.monsters, { boss, shape: made.shape, sentries: p.sentries, lurk: p.lurk || kind === 'cave', seed: Math.floor(rand() * 1e9) })
-    if (!r.foes.length) continue
+    if (!made || !r.foes.length) continue
     if (total + r.foes.length > LIMITS.foes) { notes.push(`A map holds ${LIMITS.foes} creatures: the last rooms have none.`); break }
     total += r.foes.length
     if (r.left) notes.push(`Room ${room.n} had no room for ${r.left} of its creatures.`)

@@ -31,29 +31,31 @@ interface Role {
   dark?: boolean
   /** the door into it */
   door?: OpeningKind
+  /** laid out round its middle line, from the way in to what it faces, in pairs either side (dress.ts) */
+  formal?: boolean
 }
 
 const ROLES = {
   entrance: { name: 'Entrance', steps: [{ fn: 'exit', place: 'corner', n: [1, 1], need: true, alt: 'hatch' }, { fn: 'light-wall', place: 'wall', n: [1, 2] }, { fn: 'storage', place: 'cluster', n: [0, 2] }, { fn: 'banner', place: 'wall', n: [0, 1] }] },
   guard: { name: 'Guard room', steps: [{ fn: 'table', place: 'centre', n: [1, 1], need: true }, { fn: 'seat', place: 'around', n: [2, 4] }, { fn: 'weapons', place: 'wall', n: [0, 1] }, { fn: 'light-wall', place: 'wall', n: [1, 2] }, { fn: 'storage', place: 'cluster', n: [0, 2] }] },
-  barracks: { name: 'Barracks', minArea: 20, floor: 'c', steps: [{ fn: 'bed', place: 'wall', n: [3, 6], need: true, alt: 'bedroll' }, { fn: 'cabinet', place: 'wall', n: [0, 2] }, { fn: 'table', place: 'centre', n: [0, 1] }, { fn: 'seat', place: 'around', n: [0, 3] }, { fn: 'weapons', place: 'wall', n: [0, 1] }, { fn: 'light-wall', place: 'wall', n: [1, 2] }] },
+  barracks: { name: 'Barracks', minArea: 20, floor: 'c', steps: [{ fn: 'bed', place: 'wall', n: [3, 6], need: true, alt: 'bedroll' }, { fn: 'chest', place: 'foot', of: 'bed', n: [0, 4] }, { fn: 'cabinet', place: 'wall', n: [0, 2] }, { fn: 'table', place: 'centre', n: [0, 1] }, { fn: 'seat', place: 'around', n: [0, 3] }, { fn: 'weapons', place: 'wall', n: [0, 1] }, { fn: 'light-wall', place: 'wall', n: [1, 2] }] },
   armory: { name: 'Armory', steps: [{ fn: 'weapons', place: 'wall', n: [2, 4], need: true }, { fn: 'shelf', place: 'wall', n: [0, 2] }, { fn: 'storage', place: 'cluster', n: [1, 3] }, { fn: 'workstation', place: 'wall', n: [0, 1] }, { fn: 'light-wall', place: 'wall', n: [1, 1] }] },
   storeroom: { name: 'Storeroom', dark: true, steps: [{ fn: 'storage', place: 'cluster', n: [4, 9], need: true }, { fn: 'shelf', place: 'wall', n: [1, 3] }, { fn: 'chest', place: 'wall', n: [0, 1], chance: 0.3 }, { fn: 'web', place: 'corner', n: [0, 2] }, { fn: 'debris', place: 'free', n: [0, 1] }] },
   kitchen: { name: 'Kitchen', floor: 'b', steps: [{ fn: 'hearth', place: 'focus', n: [1, 1], need: true, alt: 'fire' }, { fn: 'table', place: 'centre', n: [1, 1] }, { fn: 'seat', place: 'around', n: [0, 2] }, { fn: 'cooking', place: 'free', n: [0, 1] }, { fn: 'shelf', place: 'wall', n: [1, 2] }, { fn: 'storage', place: 'cluster', n: [2, 4] }] },
-  hall: { name: 'Feast hall', minArea: 30, floor: 'c', steps: [{ fn: 'long-table', place: 'centre', n: [1, 2], need: true, alt: 'table' }, { fn: 'seat', place: 'around', n: [4, 10], alt: 'bench' }, { fn: 'hearth', place: 'focus', n: [0, 1] }, { fn: 'banner', place: 'wall', n: [2, 4] }, { fn: 'light-hang', place: 'centre', n: [0, 1] }, { fn: 'light-wall', place: 'wall', n: [1, 3] }] },
-  shrine: { name: 'Shrine', floor: 'h', steps: [{ fn: 'altar', place: 'focus', n: [1, 1], need: true }, { fn: 'candles', place: 'flank', n: [2, 2], alt: 'light-stand' }, { fn: 'statue', place: 'corner', n: [0, 2] }, { fn: 'pews', place: 'rows', n: [0, 3], alt: 'bench' }, { fn: 'runner', place: 'walkway', n: [0, 1] }, { fn: 'banner', place: 'wall', n: [0, 2] }] },
-  temple: { name: 'Temple', minArea: 30, floor: 'h', steps: [{ fn: 'altar', place: 'focus', n: [1, 1], need: true }, { fn: 'light-stand', place: 'flank', n: [2, 2] }, { fn: 'column', place: 'pillars', n: [1, 1] }, { fn: 'pews', place: 'rows', n: [2, 6], alt: 'bench' }, { fn: 'statue', place: 'corner', n: [1, 2] }, { fn: 'runner', place: 'walkway', n: [1, 1] }] },
-  tomb: { name: 'Tomb', dark: true, steps: [{ fn: 'tomb', place: 'rows', n: [2, 6], need: true }, { fn: 'statue', place: 'focus', n: [0, 1] }, { fn: 'candles', place: 'corner', n: [0, 2] }, { fn: 'remains', place: 'free', n: [1, 3] }, { fn: 'web', place: 'corner', n: [1, 2] }] },
+  hall: { name: 'Feast hall', formal: true, minArea: 30, floor: 'c', steps: [{ fn: 'long-table', place: 'centre', n: [1, 2], need: true, alt: 'table' }, { fn: 'seat', place: 'around', n: [4, 10], alt: 'bench' }, { fn: 'hearth', place: 'focus', n: [0, 1] }, { fn: 'banner', place: 'wall', n: [2, 4] }, { fn: 'light-hang', place: 'centre', n: [0, 1] }, { fn: 'light-wall', place: 'wall', n: [1, 3] }] },
+  shrine: { name: 'Shrine', formal: true, floor: 'h', steps: [{ fn: 'altar', place: 'focus', n: [1, 1], need: true }, { fn: 'candles', place: 'flank', n: [2, 2], alt: 'light-stand' }, { fn: 'statue', place: 'corner', n: [0, 2] }, { fn: 'pews', place: 'rows', n: [0, 3], alt: 'bench' }, { fn: 'runner', place: 'walkway', n: [0, 1] }, { fn: 'banner', place: 'wall', n: [0, 2] }] },
+  temple: { name: 'Temple', formal: true, minArea: 30, floor: 'h', steps: [{ fn: 'altar', place: 'focus', n: [1, 1], need: true }, { fn: 'light-stand', place: 'flank', n: [2, 2] }, { fn: 'pews', place: 'rows', n: [2, 6], alt: 'bench' }, { fn: 'column', place: 'pillars', n: [1, 1] }, { fn: 'statue', place: 'corner', n: [1, 2] }, { fn: 'runner', place: 'walkway', n: [1, 1] }] },
+  tomb: { name: 'Tomb', formal: true, dark: true, steps: [{ fn: 'tomb', place: 'rows', n: [2, 6], need: true }, { fn: 'statue', place: 'focus', n: [0, 1] }, { fn: 'candles', place: 'corner', n: [0, 2] }, { fn: 'remains', place: 'free', n: [1, 3] }, { fn: 'web', place: 'corner', n: [1, 2] }] },
   ossuary: { name: 'Ossuary', dark: true, steps: [{ fn: 'remains', place: 'free', n: [4, 8], need: true }, { fn: 'tomb', place: 'wall', n: [0, 1] }, { fn: 'candles', place: 'corner', n: [0, 1] }, { fn: 'web', place: 'corner', n: [0, 2] }] },
   library: { name: 'Library', floor: 'c', steps: [{ fn: 'bookcase', place: 'wall', n: [3, 6], need: true, alt: 'shelf' }, { fn: 'table', place: 'centre', n: [0, 1] }, { fn: 'seat', place: 'around', n: [0, 2] }, { fn: 'rug', place: 'under', n: [0, 1] }, { fn: 'desk', place: 'wall', n: [0, 1] }, { fn: 'lectern', place: 'free', n: [0, 1] }, { fn: 'candles', place: 'free', n: [0, 2] }] },
   laboratory: { name: 'Laboratory', steps: [{ fn: 'alchemy', place: 'centre', n: [1, 2], need: true }, { fn: 'workstation', place: 'wall', n: [1, 2] }, { fn: 'shelf', place: 'wall', n: [1, 3] }, { fn: 'bookcase', place: 'wall', n: [0, 1] }, { fn: 'crystal', place: 'free', n: [0, 2] }, { fn: 'storage', place: 'cluster', n: [1, 3] }] },
-  summoning: { name: 'Summoning chamber', floor: 'h', steps: [{ fn: 'ritual', place: 'centre', n: [1, 1], need: true }, { fn: 'candles', place: 'ring', n: [4, 6], alt: 'light-stand' }, { fn: 'altar', place: 'focus', n: [0, 1] }, { fn: 'remains', place: 'free', n: [0, 2] }, { fn: 'gore', place: 'free', n: [0, 1] }, { fn: 'crystal', place: 'corner', n: [0, 2] }] },
+  summoning: { name: 'Summoning chamber', formal: true, floor: 'h', steps: [{ fn: 'ritual', place: 'centre', n: [1, 1], need: true }, { fn: 'candles', place: 'ring', n: [4, 6], alt: 'light-stand' }, { fn: 'altar', place: 'focus', n: [0, 1] }, { fn: 'remains', place: 'free', n: [0, 2] }, { fn: 'gore', place: 'free', n: [0, 1] }, { fn: 'crystal', place: 'corner', n: [0, 2] }] },
   prison: { name: 'Cells', steps: [{ fn: 'cage', place: 'free', n: [1, 3], need: true, alt: 'restraint' }, { fn: 'restraint', place: 'wall', n: [1, 4] }, { fn: 'remains', place: 'free', n: [0, 2] }, { fn: 'drain', place: 'free', n: [0, 1] }, { fn: 'light-wall', place: 'wall', n: [1, 1] }, { fn: 'gore', place: 'free', n: [0, 1] }] },
   torture: { name: 'Torture chamber', steps: [{ fn: 'torture', place: 'centre', n: [1, 1], need: true, alt: 'restraint' }, { fn: 'restraint', place: 'wall', n: [1, 3] }, { fn: 'gore', place: 'free', n: [1, 2] }, { fn: 'cage', place: 'free', n: [0, 1] }, { fn: 'light-stand', place: 'corner', n: [1, 1] }, { fn: 'table', place: 'wall', n: [0, 1] }] },
   treasury: { name: 'Vault', door: 'door', steps: [{ fn: 'chest', place: 'wall', n: [2, 4], need: true }, { fn: 'hoard', place: 'free', n: [1, 4] }, { fn: 'statue', place: 'corner', n: [0, 2] }, { fn: 'light-stand', place: 'corner', n: [0, 2] }] },
-  throne: { name: 'Throne room', minArea: 30, floor: 'm', door: 'door', steps: [{ fn: 'throne', place: 'focus', n: [1, 1], need: true }, { fn: 'light-stand', place: 'flank', n: [2, 2] }, { fn: 'column', place: 'pillars', n: [1, 1] }, { fn: 'runner', place: 'walkway', n: [1, 1] }, { fn: 'banner', place: 'wall', n: [2, 4] }, { fn: 'hoard', place: 'free', n: [0, 2] }] },
+  throne: { name: 'Throne room', formal: true, minArea: 30, floor: 'm', door: 'door', steps: [{ fn: 'throne', place: 'focus', n: [1, 1], need: true }, { fn: 'light-stand', place: 'flank', n: [2, 2] }, { fn: 'column', place: 'pillars', n: [1, 1] }, { fn: 'runner', place: 'walkway', n: [1, 1] }, { fn: 'banner', place: 'wall', n: [2, 4] }, { fn: 'hoard', place: 'free', n: [0, 2] }] },
   forge: { name: 'Forge', steps: [{ fn: 'smithy', place: 'focus', n: [1, 2], need: true }, { fn: 'workstation', place: 'wall', n: [1, 1] }, { fn: 'storage', place: 'cluster', n: [1, 3] }, { fn: 'weapons', place: 'wall', n: [0, 1] }] },
-  quarters: { name: 'Private quarters', floor: 'c', steps: [{ fn: 'bed', place: 'wall', n: [1, 1], need: true, alt: 'bedroll' }, { fn: 'cabinet', place: 'wall', n: [0, 1] }, { fn: 'desk', place: 'wall', n: [0, 1] }, { fn: 'seat', place: 'around', n: [0, 1] }, { fn: 'chest', place: 'wall', n: [0, 1] }, { fn: 'rug', place: 'under', n: [0, 1] }, { fn: 'hearth', place: 'focus', n: [0, 1] }, { fn: 'candles', place: 'free', n: [0, 1] }] },
+  quarters: { name: 'Private quarters', floor: 'c', steps: [{ fn: 'bed', place: 'wall', n: [1, 1], need: true, alt: 'bedroll' }, { fn: 'chest', place: 'foot', of: 'bed', n: [0, 1] }, { fn: 'cabinet', place: 'beside', of: 'bed', n: [0, 1] }, { fn: 'desk', place: 'wall', n: [0, 1] }, { fn: 'seat', place: 'around', n: [0, 1] }, { fn: 'rug', place: 'under', n: [0, 1] }, { fn: 'hearth', place: 'focus', n: [0, 1] }, { fn: 'candles', place: 'free', n: [0, 1] }] },
   den: { name: 'Lair', dark: true, floor: 'd', terrain: 'blood', steps: [{ fn: 'remains', place: 'free', n: [2, 5], need: true }, { fn: 'hoard', place: 'free', n: [0, 2] }, { fn: 'debris', place: 'free', n: [0, 2] }, { fn: 'gore', place: 'free', n: [0, 2] }] },
   cavern: { name: 'Cavern', dark: true, floor: 'j', terrain: 'puddles', steps: [{ fn: 'rock', place: 'free', n: [2, 5] }, { fn: 'fungus', place: 'free', n: [1, 3] }, { fn: 'puddle', place: 'free', n: [0, 2] }, { fn: 'crystal', place: 'free', n: [0, 2] }] },
   grove: { name: 'Fungus grove', dark: true, floor: 'l', steps: [{ fn: 'fungus', place: 'free', n: [4, 8], need: true }, { fn: 'puddle', place: 'free', n: [0, 2] }, { fn: 'rock', place: 'free', n: [0, 2] }, { fn: 'crystal', place: 'free', n: [0, 1] }] },
@@ -71,12 +73,12 @@ const ROLES = {
   empty: { name: 'Empty room', dark: true, steps: [{ fn: 'debris', place: 'free', n: [0, 2] }, { fn: 'web', place: 'corner', n: [0, 2] }, { fn: 'remains', place: 'free', n: [0, 1] }] },
   // ---- phase 6: more kinds of room ----
   gatehouse: { name: 'Gatehouse', door: 'portcullis', steps: [{ fn: 'exit', place: 'corner', n: [1, 1], need: true, alt: 'hatch' }, { fn: 'weapons', place: 'wall', n: [1, 2] }, { fn: 'table', place: 'centre', n: [0, 1] }, { fn: 'seat', place: 'around', n: [0, 2] }, { fn: 'light-wall', place: 'wall', n: [1, 2] }, { fn: 'banner', place: 'wall', n: [0, 2] }] },
-  foyer: { name: 'Foyer', floor: 'm', steps: [{ fn: 'exit', place: 'corner', n: [1, 1], need: true, alt: 'hatch' }, { fn: 'runner', place: 'walkway', n: [1, 1] }, { fn: 'statue', place: 'flank', n: [0, 2] }, { fn: 'light-hang', place: 'centre', n: [0, 1] }, { fn: 'banner', place: 'wall', n: [1, 2] }, { fn: 'seat', place: 'wall', n: [0, 2], alt: 'bench' }] },
-  gallery: { name: 'Statue gallery', floor: 'h', steps: [{ fn: 'statue', place: 'rows', n: [3, 6], need: true }, { fn: 'column', place: 'pillars', n: [0, 1] }, { fn: 'runner', place: 'walkway', n: [0, 1] }, { fn: 'banner', place: 'wall', n: [1, 3] }, { fn: 'light-stand', place: 'corner', n: [0, 2] }] },
-  ballroom: { name: 'Ballroom', minArea: 36, floor: 'm', steps: [{ fn: 'light-hang', place: 'centre', n: [1, 2], need: true, alt: 'light-stand' }, { fn: 'column', place: 'pillars', n: [1, 1] }, { fn: 'seat', place: 'wall', n: [3, 6], alt: 'bench' }, { fn: 'banner', place: 'wall', n: [2, 4] }, { fn: 'rug', place: 'under', n: [0, 1] }] },
-  dining: { name: 'Dining room', floor: 'c', steps: [{ fn: 'long-table', place: 'centre', n: [1, 1], need: true, alt: 'table' }, { fn: 'seat', place: 'around', n: [4, 8] }, { fn: 'hearth', place: 'focus', n: [0, 1] }, { fn: 'light-hang', place: 'centre', n: [0, 1] }, { fn: 'cabinet', place: 'wall', n: [0, 2] }, { fn: 'rug', place: 'under', n: [0, 1] }] },
-  bedroom: { name: 'Bedchamber', floor: 'i', steps: [{ fn: 'bed', place: 'wall', n: [1, 1], need: true }, { fn: 'cabinet', place: 'wall', n: [1, 2] }, { fn: 'rug', place: 'under', n: [0, 1] }, { fn: 'desk', place: 'wall', n: [0, 1] }, { fn: 'seat', place: 'around', n: [0, 1] }, { fn: 'chest', place: 'wall', n: [0, 1] }, { fn: 'hearth', place: 'focus', n: [0, 1] }, { fn: 'candles', place: 'free', n: [0, 2] }] },
-  servants: { name: "Servants' quarters", floor: 'c', steps: [{ fn: 'bed', place: 'wall', n: [2, 4], need: true, alt: 'bedroll' }, { fn: 'cabinet', place: 'wall', n: [0, 1] }, { fn: 'table', place: 'centre', n: [0, 1] }, { fn: 'seat', place: 'around', n: [0, 2] }, { fn: 'storage', place: 'cluster', n: [0, 2] }] },
+  foyer: { name: 'Foyer', formal: true, floor: 'm', steps: [{ fn: 'exit', place: 'corner', n: [1, 1], need: true, alt: 'hatch' }, { fn: 'runner', place: 'walkway', n: [1, 1] }, { fn: 'statue', place: 'flank', n: [0, 2] }, { fn: 'light-hang', place: 'centre', n: [0, 1] }, { fn: 'banner', place: 'wall', n: [1, 2] }, { fn: 'seat', place: 'wall', n: [0, 2], alt: 'bench' }] },
+  gallery: { name: 'Statue gallery', formal: true, floor: 'h', steps: [{ fn: 'statue', place: 'rows', n: [3, 6], need: true }, { fn: 'column', place: 'pillars', n: [0, 1] }, { fn: 'runner', place: 'walkway', n: [0, 1] }, { fn: 'banner', place: 'wall', n: [1, 3] }, { fn: 'light-stand', place: 'corner', n: [0, 2] }] },
+  ballroom: { name: 'Ballroom', formal: true, minArea: 36, floor: 'm', steps: [{ fn: 'light-hang', place: 'centre', n: [1, 2], need: true, alt: 'light-stand' }, { fn: 'column', place: 'pillars', n: [1, 1] }, { fn: 'seat', place: 'wall', n: [3, 6], alt: 'bench' }, { fn: 'banner', place: 'wall', n: [2, 4] }, { fn: 'rug', place: 'under', n: [0, 1] }] },
+  dining: { name: 'Dining room', formal: true, floor: 'c', steps: [{ fn: 'long-table', place: 'centre', n: [1, 1], need: true, alt: 'table' }, { fn: 'seat', place: 'around', n: [4, 8] }, { fn: 'hearth', place: 'focus', n: [0, 1] }, { fn: 'light-hang', place: 'centre', n: [0, 1] }, { fn: 'cabinet', place: 'wall', n: [0, 2] }, { fn: 'rug', place: 'under', n: [0, 1] }] },
+  bedroom: { name: 'Bedchamber', floor: 'i', steps: [{ fn: 'bed', place: 'wall', n: [1, 1], need: true }, { fn: 'chest', place: 'foot', of: 'bed', n: [0, 1] }, { fn: 'cabinet', place: 'beside', of: 'bed', n: [1, 2] }, { fn: 'rug', place: 'under', n: [0, 1] }, { fn: 'desk', place: 'wall', n: [0, 1] }, { fn: 'seat', place: 'around', n: [0, 1] }, { fn: 'hearth', place: 'focus', n: [0, 1] }, { fn: 'candles', place: 'free', n: [0, 2] }] },
+  servants: { name: "Servants' quarters", floor: 'c', steps: [{ fn: 'bed', place: 'wall', n: [2, 4], need: true, alt: 'bedroll' }, { fn: 'cabinet', place: 'beside', of: 'bed', n: [0, 2] }, { fn: 'table', place: 'centre', n: [0, 1] }, { fn: 'seat', place: 'around', n: [0, 2] }, { fn: 'storage', place: 'cluster', n: [0, 2] }] },
   brewery: { name: 'Brewery', floor: 'c', steps: [{ fn: 'storage', place: 'cluster', n: [4, 8], need: true }, { fn: 'cooking', place: 'focus', n: [1, 2], alt: 'alchemy' }, { fn: 'workstation', place: 'wall', n: [0, 1] }, { fn: 'counter', place: 'wall', n: [0, 1] }, { fn: 'shelf', place: 'wall', n: [0, 2] }, { fn: 'light-wall', place: 'wall', n: [1, 1] }] },
   mine: { name: 'Mine gallery', dark: true, floor: 'j', terrain: 'rubble', steps: [{ fn: 'rock', place: 'free', n: [2, 4], need: true }, { fn: 'cart', place: 'free', n: [0, 1] }, { fn: 'debris', place: 'free', n: [1, 2] }, { fn: 'storage', place: 'cluster', n: [0, 2] }, { fn: 'light-wall', place: 'wall', n: [0, 2] }, { fn: 'crystal', place: 'free', n: [0, 1] }] },
   depot: { name: 'Ore depot', floor: 'd', steps: [{ fn: 'cart', place: 'free', n: [1, 2], need: true, alt: 'storage' }, { fn: 'storage', place: 'cluster', n: [2, 5] }, { fn: 'rock', place: 'free', n: [1, 3] }, { fn: 'workstation', place: 'wall', n: [0, 1] }, { fn: 'light-stand', place: 'corner', n: [1, 1] }] },
@@ -84,12 +86,12 @@ const ROLES = {
   yard: { name: 'Exercise yard', floor: 'g', steps: [{ fn: 'drain', place: 'centre', n: [1, 1], need: true, alt: 'debris' }, { fn: 'restraint', place: 'wall', n: [0, 2] }, { fn: 'bench', place: 'wall', n: [0, 2] }, { fn: 'puddle', place: 'free', n: [0, 2] }] },
   warden: { name: "Warden's office", floor: 'c', steps: [{ fn: 'desk', place: 'focus', n: [1, 1], need: true, alt: 'table' }, { fn: 'seat', place: 'around', n: [1, 2] }, { fn: 'cabinet', place: 'wall', n: [1, 2] }, { fn: 'chest', place: 'wall', n: [0, 1] }, { fn: 'weapons', place: 'wall', n: [0, 1] }, { fn: 'light-wall', place: 'wall', n: [1, 1] }] },
   mess: { name: 'Mess hall', minArea: 24, floor: 'c', steps: [{ fn: 'long-table', place: 'centre', n: [1, 2], need: true, alt: 'table' }, { fn: 'bench', place: 'around', n: [2, 6], alt: 'seat' }, { fn: 'counter', place: 'wall', n: [0, 1] }, { fn: 'cooking', place: 'free', n: [0, 1] }, { fn: 'storage', place: 'cluster', n: [1, 2] }, { fn: 'light-wall', place: 'wall', n: [1, 2] }] },
-  antechamber: { name: 'Antechamber', floor: 'h', door: 'door', steps: [{ fn: 'statue', place: 'flank', n: [2, 2], need: true }, { fn: 'light-stand', place: 'corner', n: [1, 2] }, { fn: 'runner', place: 'walkway', n: [0, 1] }, { fn: 'column', place: 'pillars', n: [0, 1] }, { fn: 'remains', place: 'free', n: [0, 1] }] },
-  burial: { name: 'Burial chamber', dark: true, floor: 'h', door: 'door', steps: [{ fn: 'tomb', place: 'focus', n: [1, 1], need: true }, { fn: 'statue', place: 'flank', n: [0, 2] }, { fn: 'hoard', place: 'free', n: [1, 3] }, { fn: 'candles', place: 'corner', n: [0, 2] }, { fn: 'chest', place: 'wall', n: [0, 2] }, { fn: 'web', place: 'corner', n: [0, 2] }] },
-  offerings: { name: 'Hall of offerings', floor: 'h', steps: [{ fn: 'altar', place: 'focus', n: [1, 1], need: true }, { fn: 'hoard', place: 'free', n: [1, 3] }, { fn: 'candles', place: 'flank', n: [1, 2], alt: 'light-stand' }, { fn: 'statue', place: 'corner', n: [0, 2] }, { fn: 'chest', place: 'wall', n: [0, 1] }] },
+  antechamber: { name: 'Antechamber', formal: true, floor: 'h', door: 'door', steps: [{ fn: 'statue', place: 'flank', n: [2, 2], need: true }, { fn: 'light-stand', place: 'corner', n: [1, 2] }, { fn: 'runner', place: 'walkway', n: [0, 1] }, { fn: 'column', place: 'pillars', n: [0, 1] }, { fn: 'remains', place: 'free', n: [0, 1] }] },
+  burial: { name: 'Burial chamber', formal: true, dark: true, floor: 'h', door: 'door', steps: [{ fn: 'tomb', place: 'focus', n: [1, 1], need: true }, { fn: 'statue', place: 'flank', n: [0, 2] }, { fn: 'hoard', place: 'free', n: [1, 3] }, { fn: 'candles', place: 'corner', n: [0, 2] }, { fn: 'chest', place: 'wall', n: [0, 2] }, { fn: 'web', place: 'corner', n: [0, 2] }] },
+  offerings: { name: 'Hall of offerings', formal: true, floor: 'h', steps: [{ fn: 'altar', place: 'focus', n: [1, 1], need: true }, { fn: 'hoard', place: 'free', n: [1, 3] }, { fn: 'candles', place: 'flank', n: [1, 2], alt: 'light-stand' }, { fn: 'statue', place: 'corner', n: [0, 2] }, { fn: 'chest', place: 'wall', n: [0, 1] }] },
   traphall: { name: 'Trapped hall', dark: true, terrain: 'pit', steps: [{ fn: 'column', place: 'pillars', n: [1, 1], need: true, alt: 'statue' }, { fn: 'statue', place: 'wall', n: [0, 2] }, { fn: 'remains', place: 'free', n: [1, 3] }, { fn: 'debris', place: 'free', n: [0, 2] }, { fn: 'web', place: 'corner', n: [0, 2] }] },
-  observatory: { name: 'Observatory', floor: 'h', steps: [{ fn: 'crystal', place: 'centre', n: [1, 1], need: true, alt: 'ritual' }, { fn: 'desk', place: 'wall', n: [1, 1] }, { fn: 'lectern', place: 'free', n: [0, 1] }, { fn: 'bookcase', place: 'wall', n: [1, 2] }, { fn: 'candles', place: 'free', n: [0, 2] }, { fn: 'rug', place: 'under', n: [0, 1] }] },
-  scriptorium: { name: 'Scriptorium', floor: 'c', steps: [{ fn: 'desk', place: 'rows', n: [2, 4], need: true, alt: 'table' }, { fn: 'seat', place: 'around', n: [1, 3] }, { fn: 'bookcase', place: 'wall', n: [1, 3] }, { fn: 'lectern', place: 'focus', n: [0, 1] }, { fn: 'candles', place: 'free', n: [1, 2] }] },
+  observatory: { name: 'Observatory', formal: true, floor: 'h', steps: [{ fn: 'crystal', place: 'centre', n: [1, 1], need: true, alt: 'ritual' }, { fn: 'desk', place: 'wall', n: [1, 1] }, { fn: 'lectern', place: 'free', n: [0, 1] }, { fn: 'bookcase', place: 'wall', n: [1, 2] }, { fn: 'candles', place: 'free', n: [0, 2] }, { fn: 'rug', place: 'under', n: [0, 1] }] },
+  scriptorium: { name: 'Scriptorium', formal: true, floor: 'c', steps: [{ fn: 'desk', place: 'rows', n: [2, 4], need: true, alt: 'table' }, { fn: 'seat', place: 'around', n: [1, 3] }, { fn: 'bookcase', place: 'wall', n: [1, 3] }, { fn: 'lectern', place: 'focus', n: [0, 1] }, { fn: 'candles', place: 'free', n: [1, 2] }] },
   dock: { name: 'Hidden dock', dark: true, floor: 'c', terrain: 'pool', steps: [{ fn: 'storage', place: 'cluster', n: [3, 6], need: true }, { fn: 'cart', place: 'free', n: [0, 1] }, { fn: 'chest', place: 'wall', n: [0, 1] }, { fn: 'light-stand', place: 'corner', n: [1, 1] }, { fn: 'restraint', place: 'wall', n: [0, 1] }] },
   hoardroom: { name: 'Hoard chamber', minArea: 30, dark: true, floor: 'j', steps: [{ fn: 'hoard', place: 'free', n: [4, 9], need: true }, { fn: 'chest', place: 'free', n: [1, 3] }, { fn: 'remains', place: 'free', n: [1, 3] }, { fn: 'statue', place: 'corner', n: [0, 1] }, { fn: 'rock', place: 'free', n: [0, 2] }] },
   bonefield: { name: 'Field of bones', dark: true, floor: 'd', terrain: 'blood', steps: [{ fn: 'remains', place: 'free', n: [5, 10], need: true }, { fn: 'rock', place: 'free', n: [0, 2] }, { fn: 'gore', place: 'free', n: [0, 2] }, { fn: 'debris', place: 'free', n: [0, 2] }] },
@@ -98,14 +100,14 @@ const ROLES = {
   slavepens: { name: 'Slave pens', dark: true, floor: 'd', steps: [{ fn: 'cage', place: 'wall', n: [2, 4], need: true, alt: 'restraint' }, { fn: 'restraint', place: 'wall', n: [1, 3] }, { fn: 'bedroll', place: 'free', n: [0, 3] }, { fn: 'drain', place: 'free', n: [0, 1] }, { fn: 'remains', place: 'free', n: [0, 2] }] },
   midden: { name: 'Midden', dark: true, floor: 'd', terrain: 'rubble', steps: [{ fn: 'debris', place: 'free', n: [3, 6], need: true }, { fn: 'remains', place: 'free', n: [1, 3] }, { fn: 'storage', place: 'cluster', n: [0, 2] }, { fn: 'gore', place: 'free', n: [0, 1] }, { fn: 'puddle', place: 'free', n: [0, 1] }] },
   court: { name: 'Overgrown court', floor: 'l', terrain: 'brush', steps: [{ fn: 'statue', place: 'centre', n: [0, 1], alt: 'water-feature' }, { fn: 'tree', place: 'corner', n: [0, 2] }, { fn: 'rock', place: 'free', n: [1, 2] }, { fn: 'vegetation', place: 'free', n: [3, 6], need: true }, { fn: 'debris', place: 'free', n: [1, 2] }] },
-  greathall: { name: 'Great hall', minArea: 40, floor: 'c', steps: [{ fn: 'long-table', place: 'centre', n: [1, 2], need: true, alt: 'table' }, { fn: 'bench', place: 'around', n: [4, 8], alt: 'seat' }, { fn: 'hearth', place: 'focus', n: [1, 1], alt: 'fire' }, { fn: 'column', place: 'pillars', n: [1, 1] }, { fn: 'banner', place: 'wall', n: [2, 4] }, { fn: 'light-wall', place: 'wall', n: [2, 4] }] },
+  greathall: { name: 'Great hall', formal: true, minArea: 40, floor: 'c', steps: [{ fn: 'long-table', place: 'centre', n: [1, 2], need: true, alt: 'table' }, { fn: 'bench', place: 'around', n: [4, 8], alt: 'seat' }, { fn: 'hearth', place: 'focus', n: [1, 1], alt: 'fire' }, { fn: 'column', place: 'pillars', n: [1, 1] }, { fn: 'banner', place: 'wall', n: [2, 4] }, { fn: 'light-wall', place: 'wall', n: [2, 4] }] },
   kennel: { name: 'Kennels', dark: true, floor: 'd', steps: [{ fn: 'cage', place: 'wall', n: [2, 4], need: true, alt: 'restraint' }, { fn: 'hay', place: 'free', n: [1, 2] }, { fn: 'trough', place: 'wall', n: [0, 1] }, { fn: 'remains', place: 'free', n: [1, 2] }] },
   frozenhall: { name: 'Frozen hall', dark: true, floor: 'k', terrain: 'ice', steps: [{ fn: 'statue', place: 'free', n: [1, 3], need: true, alt: 'rock' }, { fn: 'crystal', place: 'free', n: [1, 3] }, { fn: 'remains', place: 'free', n: [0, 2] }, { fn: 'rock', place: 'free', n: [0, 2] }] },
   flooded: { name: 'Flooded chamber', dark: true, terrain: 'flooded', steps: [{ fn: 'debris', place: 'free', n: [1, 3], need: true }, { fn: 'column', place: 'pillars', n: [0, 1] }, { fn: 'statue', place: 'corner', n: [0, 1] }, { fn: 'remains', place: 'free', n: [0, 1] }] },
   broodpool: { name: 'Brine pool', minArea: 24, dark: true, floor: 'l', terrain: 'pool', steps: [{ fn: 'crystal', place: 'ring', n: [3, 5], need: true, alt: 'candles' }, { fn: 'remains', place: 'free', n: [1, 3] }, { fn: 'restraint', place: 'wall', n: [0, 2] }, { fn: 'fungus', place: 'free', n: [0, 2] }] },
   elemforge: { name: 'Elemental forge', terrain: 'lava', steps: [{ fn: 'smithy', place: 'focus', n: [1, 2], need: true }, { fn: 'fire', place: 'free', n: [1, 2] }, { fn: 'workstation', place: 'wall', n: [1, 2] }, { fn: 'crystal', place: 'free', n: [0, 2] }, { fn: 'storage', place: 'cluster', n: [0, 2] }] },
   stable: { name: 'Stables', floor: 'd', steps: [{ fn: 'hay', place: 'free', n: [2, 4], need: true }, { fn: 'trough', place: 'wall', n: [1, 2] }, { fn: 'cart', place: 'free', n: [0, 1] }, { fn: 'storage', place: 'cluster', n: [0, 2] }, { fn: 'light-wall', place: 'wall', n: [0, 1] }] },
-  trophy: { name: 'Trophy hall', floor: 'c', steps: [{ fn: 'weapons', place: 'wall', n: [2, 4], need: true }, { fn: 'banner', place: 'wall', n: [1, 3] }, { fn: 'statue', place: 'corner', n: [0, 2] }, { fn: 'remains', place: 'wall', n: [1, 2] }, { fn: 'rug', place: 'under', n: [0, 1] }, { fn: 'light-stand', place: 'flank', n: [0, 2] }] },
+  trophy: { name: 'Trophy hall', formal: true, floor: 'c', steps: [{ fn: 'weapons', place: 'wall', n: [2, 4], need: true }, { fn: 'banner', place: 'wall', n: [1, 3] }, { fn: 'statue', place: 'corner', n: [0, 2] }, { fn: 'remains', place: 'wall', n: [1, 2] }, { fn: 'rug', place: 'under', n: [0, 1] }, { fn: 'light-stand', place: 'flank', n: [0, 2] }] },
   baths: { name: 'Baths', floor: 'b', terrain: 'pool', steps: [{ fn: 'column', place: 'pillars', n: [0, 1] }, { fn: 'bench', place: 'wall', n: [1, 3], need: true, alt: 'seat' }, { fn: 'statue', place: 'corner', n: [0, 2] }, { fn: 'light-stand', place: 'corner', n: [1, 2] }] },
   garden: { name: 'Indoor garden', floor: 'e', steps: [{ fn: 'water-feature', place: 'centre', n: [0, 1] }, { fn: 'tree', place: 'corner', n: [0, 2] }, { fn: 'bench', place: 'wall', n: [0, 2] }, { fn: 'statue', place: 'wall', n: [0, 1] }, { fn: 'vegetation', place: 'free', n: [3, 6], need: true }] },
   warroom: { name: 'War room', floor: 'c', steps: [{ fn: 'table', place: 'centre', n: [1, 1], need: true }, { fn: 'seat', place: 'around', n: [2, 6] }, { fn: 'banner', place: 'wall', n: [1, 3] }, { fn: 'desk', place: 'wall', n: [0, 1] }, { fn: 'weapons', place: 'wall', n: [0, 1] }, { fn: 'light-hang', place: 'centre', n: [0, 1] }] },
@@ -1055,40 +1057,59 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
     const set = new Set(r.cells)
     const doors = (doorsOf.get(i) ?? []).map((d) => ({ x: (d.cell % cols) + DX[d.dir], y: Math.floor(d.cell / cols) + DY[d.dir], dir: d.dir }))
     const shape = { cols, has: (x: number, y: number) => x >= 0 && y >= 0 && x < cols && y < rows && set.has(y * cols + x), x: r.x, y: r.y, w: r.w, h: r.h, doors }
-    const f = new Furnisher(shape, R)
-    // one look per kind of thing in a room: all its chairs alike
-    const chosen = new Map<DressFn, MapAsset>()
-    const asset = (fn: DressFn) => {
-      if (chosen.has(fn)) return chosen.get(fn)!
-      const list = byFn.get(fn)
-      if (!list?.length) return null
-      // pictures from packs before the plain drawings, when both are chosen
-      const pics = list.filter((a) => a.kind === 'image')
-      const pool = pics.length && R() < 0.85 ? pics : list
-      const a = pool[Math.floor(R() * pool.length)]
-      chosen.set(fn, a)
-      return a
+    // what fits this room: a centrepiece leaves room to walk round it, a thing by the wall fits along it
+    const fitsRoom = (a: MapAsset, place: string) => {
+      const m = place === 'centre' || place === 'rows' ? 2 : 0.5
+      return Math.max(a.w, a.h) <= Math.max(r.w, r.h) - m && Math.min(a.w, a.h) <= Math.min(r.w, r.h) - m
     }
-    if (intensity !== 'bare') {
+    // the room is furnished a few times over, and the one where most of what it asked for found a place is kept
+    const furnish = (k: number) => {
+      const A = rng(((opts.seed * 31 + i * 7919) ^ 0xd2e55) + k * 0x3c6ef372)
+      const f = new Furnisher(shape, A, !!ro.formal)
+      // one look per kind of thing in a room: all its chairs alike
+      const chosen = new Map<DressFn, MapAsset>()
+      const lacks: string[] = []
+      let score = 0
+      // the pictures to try for a thing: from packs before the plain drawings when both are chosen, those that fit the room first
+      const candidates = (list: MapAsset[], place: string) => {
+        const pics = list.filter((a) => a.kind === 'image')
+        const pool = shuffle(pics.length && A() < 0.85 ? pics : list, A)
+        return [...pool.filter((a) => fitsRoom(a, place)), ...pool.filter((a) => !fitsRoom(a, place)).sort((p, q) => p.w * p.h - q.w * q.h)].slice(0, 4)
+      }
+      if (intensity === 'bare') return { f, lacks, score }
       let budget = Math.max(2, Math.round(r.cells.length * cap))
       // a big room has more along its walls and on its floor than a small one of the same kind (its centrepiece stays one)
       const roomy = Math.min(3, Math.max(1, r.cells.length / 30))
       for (const step of ro.steps) {
         if (!groupOn(step.fn)) continue
-        if (step.chance !== undefined && R() > step.chance * (intensity === 'lavish' ? 1.6 : 1)) continue
-        let want = Math.round((step.n[0] + R() * (step.n[1] - step.n[0])) * mult * (SPREAD.has(step.place) ? roomy : 1))
-        if (intensity === 'lavish' && step.n[0] === 0 && step.n[1] > 0 && R() < 0.5) want = Math.max(want, 1)
-        if (intensity === 'sparse' && !step.need && R() < 0.35) want = 0
+        if (step.chance !== undefined && A() > step.chance * (intensity === 'lavish' ? 1.6 : 1)) continue
+        let want = Math.round((step.n[0] + A() * (step.n[1] - step.n[0])) * mult * (SPREAD.has(step.place) ? roomy : 1))
+        if (intensity === 'lavish' && step.n[0] === 0 && step.n[1] > 0 && A() < 0.5) want = Math.max(want, 1)
+        if (intensity === 'sparse' && !step.need && A() < 0.35) want = 0
         if (step.need) want = Math.max(1, want)
         if (!step.need) want = Math.min(want, budget)
         if (want <= 0) continue
-        let fn = step.fn, a = asset(fn)
-        if (!a && step.alt && groupOn(step.alt)) { fn = step.alt; a = asset(fn) }
-        if (!a) { missing.add(FUNCTIONS[step.fn].name); continue }
-        const placed = f.place({ ...step, fn }, a, want)
-        if (FUNCTIONS[fn].group !== 'structure' && !['floor', 'top'].includes(a.layer ?? 'object')) budget -= placed
+        let fn = step.fn
+        if (!byFn.get(fn)?.length && step.alt && groupOn(step.alt)) fn = step.alt
+        const list = byFn.get(fn)
+        if (!list?.length) { lacks.push(FUNCTIONS[step.fn].name); if (step.need) score -= 6; continue }
+        // a thing that does not fit is tried smaller
+        let placed = 0, used: MapAsset | null = null
+        for (const a of chosen.has(fn) ? [chosen.get(fn)!] : candidates(list, step.place)) {
+          placed = f.place({ ...step, fn }, a, want)
+          if (placed) { used = a; break }
+        }
+        if (!used) { if (step.need) score -= 6; continue }
+        chosen.set(fn, used)
+        score += Math.min(placed, want) + (step.need ? 4 : 0)
+        if (FUNCTIONS[fn].group !== 'structure' && !['floor', 'top'].includes(used.layer ?? 'object')) budget -= placed
       }
+      return { f, lacks, score }
     }
+    let best = furnish(0)
+    if (intensity !== 'bare') for (let k = 1; k < 3; k++) { const t = furnish(k); if (t.score > best.score) best = t }
+    const f = best.f
+    for (const l of best.lacks) missing.add(l)
     const objs = f.objects()
     // without light sources the dungeon is dark: glowing crystals and circles too
     if (!opts.content.lights) for (const o of objs) if (objectLight(o)) o.lit = false
@@ -1193,6 +1214,7 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
   const doc: MapDoc = {
     v: 2, cols, rows, theme, floor: floor.map((r) => r.join('')), terrain: terrain.map((r) => r.join('')),
     openings, walls: [], objects: objects.slice(0, 2000), lights, labels: labels.slice(0, 300), foes: [], ...(opts.look ? { look: opts.look } : {}),
+    edges: cave ? 'smooth' : 'cut',
   }
   return { doc, rooms: summary.sort((a, b) => a.n - b.n), missing: [...missing].sort(), notes }
 }

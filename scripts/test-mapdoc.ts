@@ -2,7 +2,9 @@ import { defaultOptions, generateDungeon } from '../web/src/tabletop/dungeon'
 import {
   cellsBetween, cleanDoc, copyItems, deleteItems, emptyDoc, floodFill, isFloor, itemAt, itemsIn, materialAt, moveItems, newObject, openingFromDrag, paintBrush, paintCorridor,
   paintEllipse, paintPolygon, paintRect, pasteItems, placeOpening, resizeDoc, rotateItems, scaleItems, tableLights, terrainAreas, terrainAt, wallSegments, type MapDoc,
+  floorWalls,
 } from '../web/src/tabletop/mapdoc'
+import { regionLoops } from '../web/src/tabletop/outline'
 import { CATALOG, CATEGORIES, searchCatalog } from '../web/src/tabletop/mapObjects'
 
 let failed = 0
@@ -131,6 +133,29 @@ check('an old map is read: floor, theme, doors one cell wide and secret ones', u
 check('its props become objects in the middle of their cells, turned the same', up.objects.length === 3 && up.objects[0].x === 2.5 && up.objects[0].rot === 90 && up.objects[1].kind === 'fire-pit' && up.objects[2].kind === 'image' && up.objects[2].w === 3)
 check('its diagonal walls are walls, its lights sit in the middle of their cells', up.walls.length === 1 && up.walls[0].kind === 'wall' && up.lights[0].x === 3.5)
 check('and it plays as before: the old pillar makes no walls, the old fire no light', wallSegments(up, 10).length === wallSegments({ ...up, objects: [] }, 10).length && tableLights(up, 10, 5).length === 1)
+
+// edges cut at an angle, or smooth
+{
+  const ends = (d: MapDoc) => { const m = new Map<string, number>(); for (const w of floorWalls(d)) for (const k of [`${w.x1},${w.y1}`, `${w.x2},${w.y2}`]) m.set(k, (m.get(k) ?? 0) + 1); return m }
+  const closed = (d: MapDoc) => [...ends(d).values()].every((n) => n % 2 === 0)
+  const diag = (d: MapDoc) => floorWalls(d).filter((w) => w.x1 !== w.x2 && w.y1 !== w.y2)
+  const bend = paintCorridor(emptyDoc(12, 12), 2, 2, 6, 6, 1, '1')
+  const cutBend = diag({ ...bend, edges: 'cut' })
+  check('square edges run along the grid', diag(bend).length === 0)
+  check('a corridor bends at 45 degrees: its outer corner cut and its inner corner filled', cutBend.length === 2 && cutBend.every((w) => Math.abs(w.x2 - w.x1) === Math.abs(w.y2 - w.y1)))
+  check('a room keeps its square corners', diag({ ...paintRect(emptyDoc(12, 12), 2, 2, 6, 4, '1'), edges: 'cut' }).length === 0)
+  const stairs: MapDoc = { ...emptyDoc(12, 12), floor: Array.from({ length: 12 }, (_, y) => (y >= 1 && y < 10 ? '1'.repeat(y + 1).padEnd(12, '0') : '0'.repeat(12))), edges: 'cut' }
+  check('a stepped edge becomes one straight diagonal', diag(stairs).length === 1 && diag(stairs)[0].x2 - diag(stairs)[0].x1 >= 7)
+  const cave: MapDoc = { ...paintBrush(paintBrush(emptyDoc(20, 20), 7, 8, 7, '1'), 12, 11, 5, '1'), edges: 'smooth' }
+  check('smooth edges are many short lines', floorWalls(cave).length > 16 && diag(cave).length > floorWalls(cave).length / 2)
+  check('cut and smooth walls close all round', closed({ ...bend, edges: 'cut' }) && closed(stairs) && closed(cave) && closed({ ...cave, edges: 'cut' }))
+  const door = { id: 'd1', x: 6, y: 2, side: 'n' as const, len: 1, kind: 'door' as const }
+  const withDoor: MapDoc = { ...bend, edges: 'cut', openings: [door] }
+  check('a doorway is never cut away: walls meet both its ends', diag(withDoor).length === 0 && ends(withDoor).has('6,2') && ends(withDoor).has('7,2'))
+  check('two cells touching at a corner stay two rooms', regionLoops(4, 4, (x, y) => (x === 1 && y === 1) || (x === 2 && y === 2), 'cut').length === 2)
+  check('the edges are kept with the map, and nothing else is', cleanDoc(json({ ...bend, edges: 'smooth' }))?.edges === 'smooth' && cleanDoc(json({ ...bend, edges: 'wobbly' }))?.edges === undefined && !('edges' in cleanDoc(json(bend))!))
+  check('the table gets the same walls as the picture', wallSegments({ ...bend, edges: 'cut' }, 10).filter((w) => w.x1 !== w.x2 && w.y1 !== w.y2).length === 2)
+}
 
 // the catalog
 check('every object has a name, a known category, tags and a size', CATALOG.every((c) => c.name && (CATEGORIES as readonly string[]).includes(c.category) && c.tags.length >= 2 && c.w > 0 && c.h > 0))

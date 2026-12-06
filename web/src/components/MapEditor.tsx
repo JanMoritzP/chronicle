@@ -713,6 +713,15 @@ export function MapEditor({ scene, wsId, onClose }: { scene: Scene; wsId: string
                 <Select className="input" value={doc.theme} onChange={(v) => commit({ ...doc, theme: v as ThemeId })} title="Look of the map">{Object.entries(THEMES).map(([k, t]) => <option key={k} value={k}>{t.name}</option>)}</Select>
               </label>
               <p className="muted tt-hint">{THEMES[doc.theme].outdoor ? 'Outdoors the ground is everywhere and only the walls you draw are walls. Paint floor for roads, paths and clearings.' : 'Indoors the walls are where the floor ends.'}</p>
+              <label className="sv-mini">Edges
+                <Select className="input" title="How the edges of floor and terrain run" value={doc.edges ?? 'square'}
+                  onChange={(v) => { const { edges: _, ...rest } = doc; commit(v === 'cut' || v === 'smooth' ? { ...rest, edges: v } : rest) }}>
+                  <option value="square">Square, along the grid</option>
+                  <option value="cut">Steps and bends cut at an angle</option>
+                  <option value="smooth">Smooth curves, for caves</option>
+                </Select>
+              </label>
+              <p className="muted tt-hint">{doc.edges ? 'Walls on the table follow the same lines. Water, lava and other terrain get round edges. Doorways stay as they are.' : 'Every wall runs along the grid.'}</p>
               {(doc.look || (looks && (looks.floors.length > 0 || looks.walls.length > 0))) && (
                 <label className="sv-mini">Floors and walls
                   <Select className="input" title="Floors and walls of the map" value={doc.look ? (Object.entries(DUNGEON_KINDS).find(([, k]) => k.name === doc.look!.name)?.[0] ?? 'own-look') : ''}

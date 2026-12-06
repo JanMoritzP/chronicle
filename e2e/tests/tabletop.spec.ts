@@ -2102,6 +2102,35 @@ test('the dungeon generator: rooms as asked, the same rooms bare or furnished, a
   await expect(editor).toContainText(`${floor} cells of floor`)
 })
 
+test('maps with edges cut at an angle or smooth: generated dungeons have them, and the Map tab changes them', { tag: '@feature:table.map-edges' }, async ({ app }) => {
+  await openTable(app)
+  await makeScene(app, 'Grotto')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Scene', exact: true }).click()
+  await app.getByRole('button', { name: 'Open the map editor' }).click()
+  const editor = app.getByRole('dialog', { name: 'Map editor' })
+  await editor.getByRole('tab', { name: 'Dungeon' }).click()
+  // a cave comes out in smooth curves
+  await editor.getByTitle('Kind of dungeon').click()
+  await app.getByRole('option', { name: 'Cave lair', exact: true }).click()
+  const smooth = app.waitForRequest((r) => r.url().includes('/map-doc') && r.method() === 'PUT' && (r.postData() ?? '').includes('"edges":"smooth"'))
+  await editor.getByRole('button', { name: 'Generate a dungeon' }).click()
+  await smooth
+  await editor.getByRole('tab', { name: 'Map' }).click()
+  const edges = editor.getByTitle('How the edges of floor and terrain run')
+  await expect(edges).toContainText('Smooth curves')
+  await expect(editor).toContainText('Walls on the table follow the same lines')
+  // cut at an angle, then square along the grid
+  const cut = app.waitForRequest((r) => r.url().includes('/map-doc') && r.method() === 'PUT' && (r.postData() ?? '').includes('"edges":"cut"'))
+  await edges.click()
+  await app.getByRole('option', { name: 'Steps and bends cut at an angle' }).click()
+  await cut
+  const square = app.waitForRequest((r) => r.url().includes('/map-doc') && r.method() === 'PUT' && !(r.postData() ?? '').includes('"edges"'))
+  await edges.click()
+  await app.getByRole('option', { name: 'Square, along the grid' }).click()
+  await square
+  await expect(editor).toContainText('Every wall runs along the grid')
+})
+
 test('the dungeon generator: rooms a dungeon must have, found by searching, from and to, and 0 is never', { tag: '@feature:table.dungeon-rooms' }, async ({ app }) => {
   await openTable(app)
   await makeScene(app, 'Archive')
@@ -2127,15 +2156,15 @@ test('the dungeon generator: rooms a dungeon must have, found by searching, from
   await editor.getByRole('button', { name: 'Generate a dungeon' }).click()
   const rooms = editor.locator('.me-result li')
   await expect(rooms).toHaveCount(6)
-  await expect(rooms.filter({ hasText: /^Library$/ })).toHaveCount(2)
-  await expect(rooms.filter({ hasText: /^Cells$/ })).toHaveCount(0)
+  await expect(rooms.filter({ hasText: /^Library(:|$)/ })).toHaveCount(2)
+  await expect(rooms.filter({ hasText: /^Cells(:|$)/ })).toHaveCount(0)
   // asking for more than there are rooms makes more rooms
   await editor.getByLabel('Most: Library').fill('6')
   await editor.getByLabel('Fewest: Library').fill('6')
   await expect(editor).toContainText('It may get up to 9 rooms to fit them.')
   await editor.getByRole('button', { name: 'Same seed again' }).click()
   await expect(rooms).toHaveCount(9)
-  await expect(rooms.filter({ hasText: /^Library$/ })).toHaveCount(6)
+  await expect(rooms.filter({ hasText: /^Library(:|$)/ })).toHaveCount(6)
   await expect(editor.locator('.me-result')).toContainText('9 rooms instead of 6')
   // taken out again: back to chance
   await editor.getByRole('button', { name: 'Leave out: Library' }).click()

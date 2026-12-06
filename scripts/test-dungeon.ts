@@ -1,8 +1,9 @@
 // The dungeon generator and the asset vocabulary it dresses rooms with.
 // Run: npx esbuild scripts/test-dungeon.ts --bundle --platform=node --format=esm --outfile=<temp>/test-dungeon.mjs && node <temp>/test-dungeon.mjs
 import { BUILT_IN_LIBRARY, classify, coverage, picturesLibrary, sizeIn, type AssetLibrary } from '../web/src/tabletop/assets'
-import { defaultOptions, DUNGEON_KINDS, fitSize, generateDungeon, kindDefaults, labelsOverlap, resolveCounts, ROOM_TYPES, searchRooms, type DungeonKind, type DungeonOptions, type DungeonRoom, type RoleId } from '../web/src/tabletop/dungeon'
-import { cleanDoc, floorWalls, objectBlocks, objectLight, type MapDoc } from '../web/src/tabletop/mapdoc'
+import { defaultOptions, rng, DUNGEON_KINDS, fitSize, generateDungeon, kindDefaults, labelsOverlap, resolveCounts, ROOM_TYPES, searchRooms, type DungeonKind, type DungeonOptions, type DungeonRoom, type RoleId } from '../web/src/tabletop/dungeon'
+import { cleanDoc, floorWalls, objectBlocks, objectLight, openingLine, type MapDoc } from '../web/src/tabletop/mapdoc'
+import { Furnisher, type Dir, type RoomShape } from '../web/src/tabletop/dress'
 
 let failed = 0
 const check = (name: string, ok: boolean, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} ${extra}`); if (!ok) failed++ }
@@ -290,6 +291,67 @@ check('every kind of room is furnished from the built-in drawings', ROOM_TYPES.e
   check('caverns are uneven: not boxes, and not the same either side', cavern.every((r) => r.cells.length < r.w * r.h * 0.95) && cavern.filter(lopsided).length >= cavern.length / 2)
   const things = (r: ReturnType<typeof generateDungeon>) => r.rooms.reduce((s2, x) => s2 + x.objects, 0) / r.rooms.length
   check('a big room holds more than a small one of the same kind', things(generateDungeon(80, 60, opts(7, { rooms: 5 }))) > things(generateDungeon(36, 26, opts(7, { rooms: 5 }))) * 1.8)
+}
+
+// ---- edges that are not blocks ----
+{
+  const open: string[] = [], doorsCut: string[] = []
+  let cut = 0, smooth = 0
+  for (const k of Object.keys(DUNGEON_KINDS) as DungeonKind[]) for (const s2 of SEEDS.slice(0, 3)) {
+    const { doc } = generateDungeon(48, 36, opts(s2, { kind: k, rooms: 8 }))
+    if (doc.edges === ((DUNGEON_KINDS[k] as { shape?: string }).shape === 'cave' ? 'smooth' : 'cut')) (doc.edges === 'smooth' ? smooth++ : cut++)
+    const walls = floorWalls(doc), ends = new Map<string, number>()
+    for (const w of walls) for (const p of [`${w.x1},${w.y1}`, `${w.x2},${w.y2}`]) ends.set(p, (ends.get(p) ?? 0) + 1)
+    if ([...ends.values()].some((n) => n % 2)) open.push(`${k}/${s2}`)
+    // a door stands in its doorway as before: both its ends are on a wall
+    const onWall = (x: number, y: number) => walls.some((w) => Math.abs((w.x2 - w.x1) * (y - w.y1) - (w.y2 - w.y1) * (x - w.x1)) < 1e-6 && x >= Math.min(w.x1, w.x2) - 1e-6 && x <= Math.max(w.x1, w.x2) + 1e-6 && y >= Math.min(w.y1, w.y2) - 1e-6 && y <= Math.max(w.y1, w.y2) + 1e-6)
+    for (const o of doc.openings) { const l = openingLine(o); if (!onWall(l.x1, l.y1) || !onWall(l.x2, l.y2)) { doorsCut.push(`${k}/${s2}`); break } }
+  }
+  const kinds = Object.keys(DUNGEON_KINDS).length * 3
+  check('built dungeons have their steps and bends cut, caves smooth edges', cut + smooth === kinds && smooth > 0 && cut > 0, `${cut} + ${smooth} of ${kinds}`)
+  check('their walls close all round', open.length === 0, open.slice(0, 4).join(', '))
+  check('doors stay in their doorways', doorsCut.length === 0, doorsCut.slice(0, 4).join(', '))
+}
+
+// ---- rooms planned as a whole ----
+{
+  const lib = (id: string) => BUILT_IN_LIBRARY.assets.find((a) => a.kind === id)!
+  // a hall ten wide and twelve deep, the way in at the bottom, off to one side
+  const hall = (doorX: number): RoomShape => ({ cols: 30, has: (x, y) => x >= 2 && x < 12 && y >= 2 && y < 14, x: 2, y: 2, w: 10, h: 12, doors: [{ x: doorX, y: 13, dir: 0 as Dir }] })
+  const furnish = (room: RoomShape, formal: boolean) => {
+    const f = new Furnisher(room, rng(5), formal)
+    f.place({ fn: 'altar', place: 'focus', n: [1, 1] }, lib('altar'), 1)
+    f.place({ fn: 'candles', place: 'flank', n: [2, 2] }, lib('candles') ?? lib('brazier'), 2)
+    f.place({ fn: 'pews', place: 'rows', n: [4, 4] }, lib('pews'), 4)
+    f.place({ fn: 'runner', place: 'walkway', n: [1, 1] }, lib('runner'), 1)
+    f.place({ fn: 'banner', place: 'wall', n: [2, 2] }, lib('banner'), 2)
+    return f.placed
+  }
+  const formal = furnish(hall(4), true), mid = 7
+  const of = (fn: string) => formal.filter((p) => p.fn === fn)
+  const mirrored = (fn: string) => of(fn).every((p) => of(fn).some((q) => Math.abs(q.o.x - (2 * mid - p.o.x)) < 0.05 && Math.abs(q.o.y - p.o.y) < 0.05))
+  check('a formal room faces the wall opposite the way in, the altar on its middle line', of('altar').length === 1 && Math.abs(of('altar')[0].o.x - mid) < 0.05 && of('altar')[0].o.y < 4)
+  check('even when the door is off to one side', Math.abs(furnish(hall(9), true).find((p) => p.fn === 'altar')!.o.x - mid) < 0.05)
+  check('the carpet runs up the middle to the altar', of('runner').length === 1 && Math.abs(of('runner')[0].o.x - mid) < 0.05 && of('runner')[0].box.y0 >= of('altar')[0].box.y1)
+  check('pews stand in pairs either side of it, facing the altar', of('pews').length >= 4 && of('pews').length % 2 === 0 && mirrored('pews') && of('pews').every((p) => p.o.rot === 180))
+  check('what hangs on the walls hangs in pairs', of('banner').length >= 2 && mirrored('banner'))
+  check('nothing stands in the aisle', formal.filter((p) => p.layer === 'object').every((p) => p.box.x1 <= mid - 0.4 || p.box.x0 >= mid + 0.4 || p.fn === 'altar'))
+  // a bed with its chest at its foot, a desk with its chair in front
+  const bedroom: RoomShape = { cols: 30, has: (x, y) => x >= 2 && x < 8 && y >= 2 && y < 7, x: 2, y: 2, w: 6, h: 5, doors: [{ x: 4, y: 6, dir: 0 as Dir }] }
+  const f = new Furnisher(bedroom, rng(3))
+  f.place({ fn: 'bed', place: 'wall', n: [1, 1] }, lib('bed'), 1)
+  f.place({ fn: 'chest', place: 'foot', of: 'bed', n: [1, 1] }, lib('chest'), 1)
+  f.place({ fn: 'desk', place: 'wall', n: [1, 1] }, lib('desk'), 1)
+  f.place({ fn: 'seat', place: 'around', n: [1, 1] }, lib('chair'), 1)
+  const bed = f.placed.find((p) => p.fn === 'bed')!, chest = f.placed.find((p) => p.fn === 'chest'), desk = f.placed.find((p) => p.fn === 'desk')!, seat = f.placed.find((p) => p.fn === 'seat')
+  const front = (p: typeof bed) => { const r = (p.o.rot * Math.PI) / 180; return { x: -Math.sin(r), y: Math.cos(r) } }
+  const ahead = (a: typeof bed, b: typeof bed) => { const v = front(a); return (b.o.x - a.o.x) * v.x + (b.o.y - a.o.y) * v.y }
+  check('a chest stands at the foot of the bed', !!chest && ahead(bed, chest) > bed.o.h / 2 && Math.abs((chest.o.x - bed.o.x) * front(bed).y - (chest.o.y - bed.o.y) * front(bed).x) < 0.05)
+  check("a desk's chair is in front of it, facing it", !!seat && ahead(desk, seat) > desk.o.h / 2 && (seat.o.rot - desk.o.rot + 360) % 360 === 180)
+  // a picture too big for the room is passed over for one that fits
+  const tables: AssetLibrary = { id: 'pack', name: 'Tables', assets: ['Table 12x10', 'Table 2x1', 'Chair'].map((n, i) => picturesLibrary([{ url: `/api/asset-packs/pack/t${i}.webp`, filename: n, tags: [] }]).assets[0]) }
+  const guarded = SEEDS.slice(0, 6).map((s2) => generateDungeon(40, 28, opts(s2, { libraries: [tables], required: [{ role: 'guard', count: 2 }] })).doc)
+  check('a table too big for the room is passed over for one that fits', guarded.every((d) => d.objects.some((o) => o.image === '/api/asset-packs/pack/t1.webp') && !d.objects.some((o) => o.image === '/api/asset-packs/pack/t0.webp')))
 }
 
 // ---- every kind, and fast enough ----
