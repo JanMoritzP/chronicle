@@ -1345,9 +1345,13 @@ async function handle(c: Conn, m: ClientMessage) {
         let crit = false
         let verdict = ''
         let missed = false
+        // cover the attacker saw on the map (or chose): more armor class, and more on a Dexterity save
+        const coverKind = m.cover?.[id]
+        const cover = coverKind === 'half' ? 2 : coverKind === 'three' ? 5 : 0
+        const coverText = coverKind === 'half' ? ' with half cover' : coverKind === 'three' ? ' with three-quarters cover' : coverKind === 'full' ? ' behind full cover' : ''
         if (m.attack) {
           const tm = modsOf(effectsOf(target.data))
-          const ac = typeof target.data.ac === 'number' ? target.data.ac + tm.ac : undefined
+          const ac = typeof target.data.ac === 'number' ? target.data.ac + tm.ac + cover : undefined
           // exhaustion: 2 less a level (2024), or disadvantage from level 3 (2014), which cancels advantage
           const ex = exhaustionRoll(exhaustionOf(from.data.conditions), system)
           const mode = ex.disadvantage ? (m.attack.mode === 'adv' ? undefined : 'dis') : m.attack.mode
@@ -1363,7 +1367,8 @@ async function handle(c: Conn, m: ClientMessage) {
         }
         if (m.save) {
           const ex = exhaustionRoll(exhaustionOf(target.data.conditions), system)
-          const line = `/r 1d20${bonusText(saveBonusOf(tsheet, m.save.ability))}${modsOf(effectsOf(target.data)).save}${ex.minus ? `-${ex.minus}` : ''}${ex.disadvantage ? ' dis' : ''} ${target.name}, ${m.save.ability.toUpperCase()} save dc ${m.save.dc}`
+          const fromCover = m.save.ability === 'dex' ? cover : 0
+          const line = `/r 1d20${bonusText(saveBonusOf(tsheet, m.save.ability) + fromCover)}${modsOf(effectsOf(target.data)).save}${ex.minus ? `-${ex.minus}` : ''}${ex.disadvantage ? ' dis' : ''} ${target.name}, ${m.save.ability.toUpperCase()} save dc ${m.save.dc}`
           const parsed = parseChat(line, undefined, system)
           if ('error' in parsed || parsed.parts[0].t !== 'roll') continue
           const roll = parsed.parts[0].roll
@@ -1427,7 +1432,7 @@ async function handle(c: Conn, m: ClientMessage) {
         }
         if (mm?.name === 'Nick') notes.push('Nick: the light weapon\'s extra attack is part of the Attack action')
         postChat(ws, c.user.id, from.name, kind, [], parts)
-        postChat(ws, c.user.id, from.name, quiet ? 'gmroll' : 'emote', [], [{ t: 'text', text: `${verdict}${dealt.length ? ` for ${dealt.join(' and ')}` : ''}${notes.length ? `. ${notes.join('. ')}` : ''}` }])
+        postChat(ws, c.user.id, from.name, quiet ? 'gmroll' : 'emote', [], [{ t: 'text', text: `${verdict}${coverText}${dealt.length ? ` for ${dealt.join(' and ')}` : ''}${notes.length ? `. ${notes.join('. ')}` : ''}` }])
       }
       return
     }

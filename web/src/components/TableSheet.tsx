@@ -4,6 +4,8 @@ import { Select } from './Select'
 import { useRules } from '../lib/pack'
 import { ABILITIES, FEATURE_GROUPS, PF_SKILLS, multipleAttack, pfLore, pfPerception, pfSave, pfSkill, pfStrike, SKILLS, abilityMod, armorClass, crText, initiativeAdvantage, initiativeBonus, isCharacter, passivePerception, rollsIn, saveBonus, sheetOf, signed, skillBonus, skillRoll, speedText, usesLeft, usesOf, checkBonus, characterSpeedText, proficiency, type AttackData, type Sheet } from '../lib/sheet'
 import { attackAbilityMod, MASTERY_TEXT } from '../lib/derived'
+import { confirmDialog } from '../lib/dialog'
+import { COVER_AC, COVER_NAME, rangeIn, rangeVerdict, type Cover } from '../tabletop/cover'
 
 // The sheet of a creature as a table card: every number that can be rolled is a button.
 // Click rolls it, Shift-click with advantage, Ctrl-click with disadvantage. The roll goes to the table chat.
@@ -133,7 +135,19 @@ export interface AttackKit {
   /** spell areas drawn on the scene, and which tokens stand inside one */
   templates: { id: string; label: string }[]
   inside: (templateId: string) => string[]
-  send: (targets: string[], a: { label: string; attack?: { bonus: number; mode?: 'adv' | 'dis' }; damage?: { expr: string; type?: string }[]; save?: { ability: string; dc: number; half: boolean }; mastery?: { name: string; mod: number; dc?: number } }) => void
+  /** how far away a target is, in the scene's unit, and the cover it has from this token; null when it cannot be told */
+  aim: (targetId: string) => { distance: number; unit: string; cover: Cover } | null
+  send: (targets: string[], a: { label: string; attack?: { bonus: number; mode?: 'adv' | 'dis' }; damage?: { expr: string; type?: string }[]; save?: { ability: string; dc: number; half: boolean }; mastery?: { name: string; mod: number; dc?: number }; cover?: Record<string, Cover> }) => void
+}
+
+/** The cover each target gets: what the map says, or for a single target what the attacker chose instead. */
+function coversFor(attack: AttackKit, targets: string[], chosen: Cover | '', single: string): Record<string, Cover> {
+  const out: Record<string, Cover> = {}
+  for (const id of targets) {
+    const c = id === single && chosen ? chosen : attack.aim(id)?.cover ?? 'none'
+    if (c !== 'none') out[id] = c
+  }
+  return out
 }
 
 /** A 2024 weapon's mastery for the table to apply: its ability modifier (Graze) and, for Topple, the save DC. */
@@ -147,7 +161,12 @@ function masteryOf(sheet: Sheet, a: AttackData | undefined): { mastery?: { name:
 export function SheetCard({ sheet, roll, onPatch, attack }: { sheet: Sheet; roll: RollFn; /** changes a field of the sheet by path (only given where the person may edit it) */ onPatch?: (patch: Record<string, unknown>) => void; /** when the table rolls attacks against targets */ attack?: AttackKit }) {
   const drag = useDraggableRolls()
   const [target, setTarget] = useState('')
+  const [cover, setCover] = useState<Cover | ''>('')
+  useEffect(() => setCover(''), [target])
   const an = useRules().abilities
+  const single = attack && target && target !== '*' && !target.startsWith('tpl:') ? target : ''
+  const aim = attack && single ? attack.aim(single) : null
+  const coverNow: Cover = cover || aim?.cover || 'none'
   if (sheet.ruleset === 'pf2e' && sheet.pf2e) return <Pf2eCard sheet={sheet} roll={roll} />
   const slots = sheet.spellcasting?.slots ?? []
   const bonus = (n: number) => `${n >= 0 ? '+' : '-'}${Math.abs(n)}`
@@ -163,6 +182,12 @@ export function SheetCard({ sheet, roll, onPatch, attack }: { sheet: Sheet; roll
             {attack.templates.map((t) => <option key={t.id} value={`tpl:${t.id}`}>Everyone in {t.label}</option>)}
             {attack.targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </Select>
+          {aim && <span className="muted" aria-label="Distance to the target">{Number.isInteger(aim.distance) ? aim.distance : aim.distance.toFixed(1)} {aim.unit} away</span>}
+          {single && (
+            <Select className="input" value={coverNow} onChange={(v) => setCover(v as Cover)} title={aim?.cover && aim.cover !== 'none' ? `The map gives ${COVER_NAME[aim.cover].toLowerCase()}` : 'Cover of the target'}>
+              {(Object.keys(COVER_NAME) as Cover[]).map((c) => <option key={c} value={c}>{COVER_NAME[c]}{COVER_AC[c] ? ` (+${COVER_AC[c]} AC)` : ''}{c === aim?.cover && c !== 'none' ? ', from the map' : ''}</option>)}
+            </Select>
+          )}
         </div>
       )}
       <div className="tt-sheet-facts">
@@ -243,15 +268,30 @@ export function SheetCard({ sheet, roll, onPatch, attack }: { sheet: Sheet; roll
                     {r.attack != null && <button className="tt-roll" onClick={(e) => check(e, r.attack!, `${f.name}, attack`)}>To hit {signed(r.attack)}</button>}
                     {r.damage.map((d, j) => <button key={j} className="tt-roll" onClick={() => roll(d.expr, `${f.name}, ${d.type ? `${d.type} damage` : 'damage'}`)}>{d.expr}{d.type ? ` ${d.type}` : ''}</button>)}
                     {r.extra.map((d) => <button key={d.name} className="tt-roll" aria-label={`${f.name}, ${d.name} ${d.expr}`} onClick={() => roll(d.expr, `${f.name}, ${d.name}${d.type ? `, ${d.type} damage` : ''}`)}>{d.name} {d.expr}</button>)}
-                    {attack && target && (r.attack != null || r.save) && (
-                      <button className="btn sm primary" aria-label={`Use ${f.name} on the target`} onClick={(e) => attack.send(target === '*' ? attack.selected : target.startsWith('tpl:') ? attack.inside(target.slice(4)) : [target], {
-                        label: f.name,
-                        ...(r.attack != null ? { attack: { bonus: r.attack, ...(e.shiftKey ? { mode: 'adv' as const } : e.ctrlKey || e.metaKey ? { mode: 'dis' as const } : {}) } } : {}),
-                        ...(r.attack == null && r.save ? { save: { ability: r.save.ability.slice(0, 3).toLowerCase(), dc: r.save.dc, half: /half as much|half damage/i.test(f.text) } } : {}),
-                        damage: r.damage.map((d) => ({ expr: d.expr, ...(d.type ? { type: d.type } : {}) })),
-                        ...(r.attack != null ? masteryOf(sheet, f.attack) : {}),
-                      })}>Roll on target</button>
-                    )}
+                    {attack && target && (r.attack != null || r.save) && (() => {
+                      // range is checked for an attack roll on one target: long range rolls with disadvantage, out of range asks first
+                      const far = r.attack != null && aim ? rangeVerdict(aim.distance, rangeIn(`${f.text} ${f.attack?.note ?? ''}`), aim.unit) : null
+                      const use = async (e: React.MouseEvent) => {
+                        const keys = { adv: e.shiftKey, dis: e.ctrlKey || e.metaKey || far === 'long' }
+                        if (far === 'out' && !(await confirmDialog(`The target is ${Math.round(aim!.distance * 10) / 10} ${aim!.unit} away, beyond the reach of ${f.name}.`, { title: 'Out of range', okLabel: 'Roll anyway' }))) return
+                        if (coverNow === 'full' && single && !(await confirmDialog('The target is behind full cover and cannot be targeted directly.', { title: 'Full cover', okLabel: 'Roll anyway' }))) return
+                        const targets = target === '*' ? attack.selected : target.startsWith('tpl:') ? attack.inside(target.slice(4)) : [target]
+                        const mode = keys.adv && !keys.dis ? 'adv' as const : keys.dis && !keys.adv ? 'dis' as const : undefined
+                        attack.send(targets, {
+                          label: f.name,
+                          ...(r.attack != null ? { attack: { bonus: r.attack, ...(mode ? { mode } : {}) } } : {}),
+                          ...(r.attack == null && r.save ? { save: { ability: r.save.ability.slice(0, 3).toLowerCase(), dc: r.save.dc, half: /half as much|half damage/i.test(f.text) } } : {}),
+                          damage: r.damage.map((d) => ({ expr: d.expr, ...(d.type ? { type: d.type } : {}) })),
+                          ...(r.attack != null ? masteryOf(sheet, f.attack) : {}),
+                          cover: coversFor(attack, targets, cover, single),
+                        })
+                      }
+                      return (
+                        <button className="btn sm primary" aria-label={`Use ${f.name} on the target`} title={far === 'long' ? 'At long range: rolled with disadvantage' : far === 'out' ? 'Out of range' : undefined} onClick={(e) => void use(e)}>
+                          {far === 'long' ? 'Roll on target, long range' : far === 'out' ? 'Roll on target, out of range' : 'Roll on target'}
+                        </button>
+                      )
+                    })()}
                   </div>
                 )}
               </details>

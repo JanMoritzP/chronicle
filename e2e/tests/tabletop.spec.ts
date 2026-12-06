@@ -3461,3 +3461,63 @@ test('walls are picked in a box and changed together, cut and joined, and a lamp
   await tokenTab.click()
   await expect(app.getByRole('button', { name: 'Put it out' })).toBeVisible()
 })
+
+test('an attack shows how far the target is and its cover from the walls, rolls at long range with disadvantage and asks before one out of range', { tag: '@feature:table.cover-range' }, async ({ app, makePage }) => {
+  const sheet = {
+    v: 1, ruleset: '5e', name: 'Scout', size: 'Medium', type: 'humanoid', alignment: '',
+    abilities: { str: 10, dex: 14, con: 10, int: 10, wis: 10, cha: 10 }, ac: { value: 13, note: '' }, hp: { max: 11, formula: '' },
+    speed: { walk: 30 }, saves: {}, skills: {}, senses: {}, vulnerabilities: '', resistances: '', immunities: '', conditionImmunities: '', languages: '',
+    features: { traits: [], actions: [
+      { name: 'Dagger', text: 'Melee Weapon Attack: +60 to hit, reach 5 ft., one target. Hit: 4 (1d4 + 2) piercing damage.' },
+      { name: 'Shortbow', text: 'Ranged Weapon Attack: +60 to hit, range 20/40 ft., one target. Hit: 5 (1d6 + 2) piercing damage.' },
+    ], bonus: [], reactions: [], legendary: [] },
+  }
+  await makePage('Scout', { props: { type: 'monster', sheet } })
+  await app.reload()
+  await openTable(app)
+  await makeScene(app, 'Butts')
+  await makeToken(app, 'Straw man')
+  await app.getByLabel('Armor class').fill('10')
+  await app.getByLabel('Armor class').press('Enter')
+  await makeToken(app, 'Scout 1')
+  await app.getByRole('button', { name: 'Link a page' }).click()
+  await app.getByPlaceholder('Find a monster or character…').fill('Scout')
+  await app.getByPlaceholder('Find a monster or character…').press('Enter')
+  await expect(app.locator('.tt-sheet')).toContainText('Medium humanoid')
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Table', exact: true }).click()
+  await app.getByLabel('Attacks and saves rolled against targets, with the damage applied').click()
+  await app.locator('.tt-tabs').getByRole('button', { name: 'Token', exact: true }).click()
+  await expect(async () => {
+    await app.getByTitle('Target of attacks').click()
+    await expect(app.getByRole('option', { name: 'Straw man' })).toBeVisible({ timeout: 1500 })
+  }).toPass()
+  await app.getByRole('option', { name: 'Straw man' }).click()
+  const away = app.getByLabel('Distance to the target')
+  await expect(away).toContainText('ft away')
+  // walk the scout away until the target is 30 ft off: past the bow's normal range, inside its long range
+  const feet = async () => Number((await away.innerText()).split(' ')[0])
+  const start = await feet()
+  for (let i = 0; i < 12 && (await feet()) < 30; i++) {
+    await app.keyboard.press((await feet()) >= start ? 'ArrowRight' : 'ArrowLeft')
+    await app.waitForTimeout(150)
+  }
+  await expect.poll(feet).toBeGreaterThanOrEqual(25)
+  await expect.poll(feet).toBeLessThanOrEqual(40)
+  const sheetCard = app.locator('.tt-sheet')
+  await sheetCard.getByText('Shortbow').click()
+  await expect(app.getByRole('button', { name: 'Use Shortbow on the target' })).toHaveText('Roll on target, long range')
+  await sheetCard.getByText('Dagger').click()
+  await expect(app.getByRole('button', { name: 'Use Dagger on the target' })).toHaveText('Roll on target, out of range')
+  await app.getByRole('button', { name: 'Use Dagger on the target' }).click()
+  await expect(app.getByRole('dialog')).toContainText('beyond the reach of Dagger')
+  await app.getByRole('button', { name: 'Cancel' }).click()
+
+  // the bow at long range is rolled with disadvantage, and cover chosen by hand raises the armor class
+  await app.getByTitle(/Cover of the target|from the map|The map gives/).click()
+  await app.getByRole('option', { name: /^Three-quarters cover/ }).click()
+  await app.getByRole('button', { name: 'Use Shortbow on the target' }).click()
+  await app.locator('.tt-tabs').getByRole('button', { name: /Chat/ }).click()
+  const chat = app.getByRole('list', { name: 'Chat' })
+  await expect(chat).toContainText('Shortbow, attack on Straw man')
+  await expect(chat).toContainText('with three-quarters cover')
+})

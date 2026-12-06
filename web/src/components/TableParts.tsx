@@ -1,9 +1,10 @@
 import { Heart, Link2, Shield, Swords, Unlink } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api'
-import { heightOf, inTemplate } from '../tabletop/grid'
+import { heightOf, inTemplate, tokenDistance } from '../tabletop/grid'
+import { coverOf } from '../tabletop/cover'
 import { useStore } from '../store'
-import { sendTable, useTable, type ChatMsg, type Combatant, type RollJson, type Token } from '../tabletop/state'
+import { isLightSource, sendTable, useTable, type ChatMsg, type Combatant, type RollJson, type Token } from '../tabletop/state'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { PagePicker } from './PagePicker'
 import { MacroBar, addToSessionNotes, draftRecap, saveMessageAsMacro } from './TableMacros'
@@ -254,6 +255,7 @@ export function TokenSheet({ token }: { token: Token }) {
   const auto = useTable((s) => s.settings.automation)
   const tokens = useTable((s) => s.tokens)
   const selected = useTable((s) => s.selected)
+  const walls = useTable((s) => s.walls)
   const drawings = useTable((s) => s.drawings)
   const scene = useTable((s) => s.scenes.find((x) => x.id === s.sceneId))
   const narrow = useNarrow()
@@ -274,6 +276,13 @@ export function TokenSheet({ token }: { token: Token }) {
       const g = scene?.gridSize ?? 70, px = (units: number) => (units / (scene?.dist ?? 5)) * g
       const base = heightOf(tokens.find((t) => t.id === d.tokenId) ?? { data: {} })
       return tokens.filter((t) => inTemplate(d.kind as 'cone', d.points[0], d.points[d.points.length - 1], t, g, px(heightOf(t) - base))).map((t) => t.id)
+    },
+    aim: (id) => {
+      const t = tokens.find((x) => x.id === id)
+      if (!t || !scene || t.sceneId !== token.sceneId) return null
+      const body = (x: typeof t) => ({ id: x.id, x: x.x, y: x.y, size: x.size, height: heightOf(x) })
+      const others = tokens.filter((x) => x.sceneId === token.sceneId && !x.hidden && !isLightSource(x)).map(body)
+      return { distance: tokenDistance(token, t, scene), unit: scene.unit, cover: coverOf(body(token), body(t), walls, others, scene.gridSize) }
     },
     send: (targets, a) => sendTable({ t: 'attack', from: token.id, targets, ...a }),
   } : undefined
