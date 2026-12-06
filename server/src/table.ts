@@ -625,6 +625,42 @@ function sendJukebox(ws: string, fade = 0) {
 // ---------- time of day ----------
 
 /** Sets the darkness of the scenes that follow the time of day to what the hour says, and tells everyone. */
+// ---------- lights that switch by themselves ----------
+
+/** What switches a light: a door (lit while it is open, or while it is shut), or the hour of the day at the table (lit from one hour to another). */
+type LightSwitch = { by: 'door'; wall: string; when: 'open' | 'shut' } | { by: 'hours'; from: number; to: number }
+const switchOf = (t: TokenRow): LightSwitch | null => {
+  const s = t.data.switch as LightSwitch | undefined
+  if (s?.by === 'door' && typeof s.wall === 'string') return s
+  if (s?.by === 'hours' && Number.isInteger(s.from) && Number.isInteger(s.to)) return s
+  return null
+}
+const lightOff = (t: TokenRow) => !!(t.data.light as { off?: boolean } | undefined)?.off
+function setLightOff(ws: string, t: TokenRow, off: boolean) {
+  const light = t.data.light as Record<string, unknown> | undefined
+  if (!light || lightOff(t) === off) return
+  db.prepare('UPDATE tokens SET data = ?, updated_at = ? WHERE id = ?').run(JSON.stringify({ ...t.data, light: { ...light, off } }), now(), t.id)
+  emitToken(ws, t, tokenRow(t.id, ws)!)
+}
+/** Lit between two hours of the day, round midnight too (18 to 6 is the night). */
+export const litAt = (hour: number, from: number, to: number) => (from === to ? true : from < to ? hour >= from && hour < to : hour >= from || hour < to)
+/** Sets the lights of the scenes of a table that follow a door or the hour as they should be now; only the scene given, if one is. */
+function switchLights(ws: string, sceneId?: string) {
+  const hour = stateOf(ws).settings.hour
+  const rows = (sceneId
+    ? db.prepare('SELECT * FROM tokens WHERE scene_id = ? AND workspace_id = ?').all(sceneId, W(ws))
+    : db.prepare('SELECT * FROM tokens WHERE workspace_id = ? AND scene_id IN (SELECT id FROM scenes WHERE workspace_id = ? AND table_id IS ?)').all(W(ws), W(ws), T(ws))) as TokenDb[]
+  for (const t of rows.map(tokenJson)) {
+    const sw = switchOf(t)
+    if (!sw || !t.data.light) continue
+    if (sw.by === 'hours') setLightOff(ws, t, !litAt(hour, sw.from, sw.to))
+    else {
+      const door = db.prepare('SELECT open FROM scene_walls WHERE id = ? AND scene_id = ?').get(sw.wall, t.sceneId) as { open: number } | undefined
+      if (door) setLightOff(ws, t, sw.when === 'open' ? !door.open : !!door.open)
+    }
+  }
+}
+
 function applyDaylight(ws: string, s: TableSettings) {
   const dark = darknessAt(s.hour)
   for (const id of s.daylight) {
@@ -641,7 +677,7 @@ function applyDaylight(ws: string, s: TableSettings) {
 // ---------- triggers ----------
 
 interface TriggerDb { id: string; scene_id: string | null; name: string; event: string; x: number; y: number; radius: number; action: string; arg: string; once: number; fired: number; shape: string; behaviours: string; terrain: number; no_weather: number }
-type Behaviour = { on: 'enter' | 'leave' | 'turn' | 'round' | 'down'; do: 'say' | 'handout' | 'play' | 'stop' | 'travel' | 'teleport' | 'damage' | 'condition'; arg: string; once: boolean; fired?: boolean }
+type Behaviour = { on: 'enter' | 'leave' | 'turn' | 'round' | 'down'; do: 'say' | 'handout' | 'play' | 'stop' | 'travel' | 'teleport' | 'damage' | 'condition' | 'light'; arg: string; once: boolean; fired?: boolean }
 type Pt2 = { x: number; y: number }
 /** The regions (triggers) of a table: those on its scenes, and those on no scene (which go off at any table of the world). */
 const triggerRows = (ws: string) => db.prepare(
@@ -738,6 +774,12 @@ function fireTrigger(ws: string, userId: string, t: TriggerDb, i: number, who?: 
   } else if (b.do === 'travel') {
     const dest = travelArg(b.arg)
     if (who && dest) travelToken(ws, who, dest)
+  } else if (b.do === 'light') {
+    // a light of the world is lit, put out, or turned the other way: "id|on", "id|off", "id|toggle"
+    const [lid, how] = b.arg.split('|')
+    const l = lid ? tokenRow(lid, ws) : undefined
+    const light = l?.data.light as { off?: boolean } | undefined
+    if (l && light) setLightOff(ws, l, how === 'on' ? false : how === 'off' ? true : !light.off)
   } else if (b.do === 'play') {
     if (db.prepare('SELECT 1 FROM tracks WHERE id = ? AND workspace_id = ?').get(b.arg, W(ws))) {
       playingOf(ws).add(b.arg)
@@ -1245,6 +1287,8 @@ async function handle(c: Conn, m: ClientMessage) {
       db.prepare(`UPDATE tokens SET ${cols.map((k) => `${TOKEN_COLUMNS[k]} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(...cols.map(val), now(), m.id)
       emitToken(ws, before, tokenRow(m.id, ws)!)
       if (patch.owners) ownersChanged(ws, before.owners, patch.owners)
+      // a light given a switch is set as the door or the hour says straight away
+      if (gm && patch.data && JSON.stringify(patch.data.switch ?? null) !== JSON.stringify(before.data.switch ?? null)) switchLights(ws, before.sceneId)
       return
     }
     case 'token.light': {
@@ -1630,6 +1674,7 @@ async function handle(c: Conn, m: ClientMessage) {
         if ((b.do === 'say' || b.do === 'condition') && !b.arg.trim()) return nack(c, m, b.do === 'say' ? 'Write what is said.' : 'Name the condition.')
         if (b.do === 'travel') { const d = travelArg(b.arg); if (!d || !sceneRow(d.scene, ws)) return nack(c, m, 'Choose a scene of this world to go to.') }
         if (b.do === 'teleport' && !/^-?\d{1,6}\|-?\d{1,6}$/.test(b.arg)) return nack(c, m, 'Choose where on the scene the token goes.')
+        if (b.do === 'light') { const [id, how] = b.arg.split('|'); if (!['on', 'off', 'toggle'].includes(how ?? '') || !db.prepare('SELECT 1 FROM tokens WHERE id = ? AND workspace_id = ?').get(id, W(ws))) return nack(c, m, 'Choose a light of this scene.') }
         if (b.do === 'damage' && !parseRoll(b.arg.trim().split(/\s+/)[0] ?? '')) return nack(c, m, 'Write the damage as dice, like 2d6 fire.')
       }
       const first = list[0]
@@ -1771,7 +1816,9 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!cols.length) return
       remember(c, 'scene_walls', [m.id], undefined, cols)
       db.prepare(`UPDATE scene_walls SET ${cols.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...cols.map((k) => { const v = (m.patch as Record<string, unknown>)[k]; return typeof v === 'boolean' ? (v ? 1 : 0) : (v as string | number) }), m.id)
-      return sendWalls(ws, w.s)
+      sendWalls(ws, w.s)
+      if ('open' in m.patch) switchLights(ws, w.s)
+      return
     }
     case 'wall.delete': {
       if (!gm) return nack(c, m, 'only the GM can do that')
@@ -1787,6 +1834,53 @@ async function handle(c: Conn, m: ClientMessage) {
       for (const s of scenes) sendWalls(ws, s)
       return
     }
+    case 'wall.bulk': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      const rows = rowsOf('scene_walls', m.ids).filter((r) => r.workspace_id === W(ws))
+      const cols = Object.keys(m.patch)
+      if (!rows.length || !cols.length) return
+      remember(c, 'scene_walls', rows.map((r) => String(r.id)), undefined, cols)
+      const put = db.prepare(`UPDATE scene_walls SET ${cols.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
+      const vals = cols.map((k) => { const v = (m.patch as Record<string, unknown>)[k]; return typeof v === 'boolean' ? (v ? 1 : 0) : (v as string | number) })
+      db.transaction(() => { for (const r of rows) put.run(...vals, r.id as string) })()
+      for (const sid of new Set(rows.map((r) => String(r.scene_id)))) { sendWalls(ws, sid); if ('open' in m.patch) switchLights(ws, sid) }
+      return
+    }
+    case 'wall.split': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      const w = rowsOf('scene_walls', [m.id]).find((r) => r.workspace_id === W(ws)) as unknown as (WallDb & { id: string; scene_id: string; workspace_id: string; locked: number }) | undefined
+      if (!w) return nack(c, m, 'no such wall')
+      // the point is taken onto the wall, and must leave some of it on both sides
+      const dx = w.x2 - w.x1, dy = w.y2 - w.y1, len2 = dx * dx + dy * dy
+      const t = len2 ? ((m.x - w.x1) * dx + (m.y - w.y1) * dy) / len2 : 0
+      if (t <= 0.02 || t >= 0.98) return nack(c, m, 'Cut the wall somewhere along it, not at its ends.')
+      const x = w.x1 + dx * t, y = w.y1 + dy * t
+      const nid = uid()
+      remember(c, 'scene_walls', [w.id, nid], [w as unknown as Record<string, unknown>])
+      db.transaction(() => {
+        db.prepare('UPDATE scene_walls SET x2 = ?, y2 = ? WHERE id = ?').run(x, y, w.id)
+        db.prepare('INSERT INTO scene_walls(id,scene_id,workspace_id,x1,y1,x2,y2,kind,top,open,locked) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(nid, w.scene_id, W(ws), x, y, w.x2, w.y2, w.kind, w.top ?? 0, w.open ? 1 : 0, w.locked ? 1 : 0)
+      })()
+      return sendWalls(ws, w.scene_id)
+    }
+    case 'wall.join': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      type Row = WallDb & { id: string; scene_id: string; workspace_id: string }
+      const all = rowsOf('scene_walls', m.ids).filter((r) => r.workspace_id === W(ws)) as unknown as Row[]
+      const a = all.find((r) => r.id === m.ids[0]), b = all.find((r) => r.id === m.ids[1])
+      if (!a || !b || a.id === b.id || a.scene_id !== b.scene_id) return nack(c, m, 'Choose two walls of one scene.')
+      const ends = (r: Row) => [{ x: r.x1, y: r.y1 }, { x: r.x2, y: r.y2 }]
+      let pair: [{ x: number; y: number }, { x: number; y: number }] | null = null
+      for (const [i, p] of ends(a).entries()) for (const [j, q] of ends(b).entries()) if (Math.hypot(p.x - q.x, p.y - q.y) < 1) pair = [ends(a)[1 - i], ends(b)[1 - j]]
+      if (!pair) return nack(c, m, 'Only walls that meet at an end can be made one.')
+      const nid = uid()
+      remember(c, 'scene_walls', [a.id, b.id, nid], [a, b] as unknown as Record<string, unknown>[])
+      db.transaction(() => {
+        db.prepare('DELETE FROM scene_walls WHERE id IN (?, ?)').run(a.id, b.id)
+        db.prepare('INSERT INTO scene_walls(id,scene_id,workspace_id,x1,y1,x2,y2,kind,top) VALUES(?,?,?,?,?,?,?,?,?)').run(nid, a.scene_id, W(ws), pair![0].x, pair![0].y, pair![1].x, pair![1].y, a.kind, a.top ?? 0)
+      })()
+      return sendWalls(ws, a.scene_id)
+    }
     case 'door.toggle': {
       if (!gm && !(c.role === 'player' && settings.playersOpenDoors)) return nack(c, m, 'not allowed')
       const w = db.prepare('SELECT scene_id AS s, kind, open FROM scene_walls WHERE id = ? AND workspace_id = ?').get(m.id, W(ws)) as { s: string; kind: string; open: number } | undefined
@@ -1794,7 +1888,8 @@ async function handle(c: Conn, m: ClientMessage) {
       if (w.kind === 'secret' && !gm) return nack(c, m, 'not allowed')
       if (!gm && db.prepare('SELECT locked FROM scene_walls WHERE id = ?').get(m.id) && (db.prepare('SELECT locked FROM scene_walls WHERE id = ?').get(m.id) as { locked: number }).locked) return nack(c, m, 'The door is locked.')
       db.prepare('UPDATE scene_walls SET open = ? WHERE id = ?').run(w.open ? 0 : 1, m.id)
-      return sendWalls(ws, w.s)
+      sendWalls(ws, w.s)
+      return switchLights(ws, w.s)
     }
     case 'door.lock': {
       if (!gm) return nack(c, m, 'only the GM can do that')
@@ -2290,6 +2385,7 @@ async function handle(c: Conn, m: ClientMessage) {
       if (m.patch.seats) for (const x of inWorld(ws)) if (!seated(next, x)) x.socket.close(CLOSE_UNSEATED, 'no seat')
       if (m.patch.seats) for (const x of allOf(ws)) send(x, { t: 'tables' })
       if (m.patch.hour !== undefined || m.patch.daylight !== undefined) applyDaylight(ws, next)
+      if (m.patch.hour !== undefined) switchLights(ws)
       for (const x of inWorld(ws)) {
         const was = x.role
         x.role = roleAt(x.user, x.wr, next, plays(ws, x.user.id, x.wr))

@@ -227,7 +227,7 @@ const wallTop = z.number().min(0).max(99999)
 /** One thing that happens in a region: when (a player's token comes in or goes out, a turn starts there, a round begins, a token goes down) and what. */
 export const behaviour = z.object({
   on: z.enum(['enter', 'leave', 'turn', 'round', 'down']),
-  do: z.enum(['say', 'handout', 'play', 'stop', 'travel', 'teleport', 'damage', 'condition']),
+  do: z.enum(['say', 'handout', 'play', 'stop', 'travel', 'teleport', 'damage', 'condition', 'light']),
   arg: z.string().max(300),
   once: z.boolean(),
 })
@@ -296,6 +296,12 @@ export const clientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('wall.add'), sceneId: id, walls: z.array(wall).min(1).max(200) }),
   z.object({ t: z.literal('wall.update'), id, patch: wallPatch }),
   z.object({ t: z.literal('wall.delete'), ids: z.array(id).min(1).max(200) }),
+  /** the same change to many walls at once: their kind, their height, open or shut */
+  z.object({ t: z.literal('wall.bulk'), ids: z.array(id).min(1).max(1000), patch: wallPatch.pick({ kind: true, top: true, open: true }) }),
+  /** a wall cut in two at a point on it */
+  z.object({ t: z.literal('wall.split'), id, x: coord, y: coord }),
+  /** two walls that meet made into one, from the far end of the first to the far end of the second */
+  z.object({ t: z.literal('wall.join'), ids: z.tuple([id, id]) }),
   z.object({ t: z.literal('door.toggle'), id }),
   /** a locked door stays shut for the players until the GM unlocks it */
   z.object({ t: z.literal('door.lock'), id, locked: z.boolean() }),

@@ -1919,6 +1919,72 @@ check('deleting the active scene moves the table to another', gone?.active === c
   gm.send({ t: 'token.delete', ids: toks.map((t) => t.id) })
 }
 
+// walls cut, joined and changed together; lights switched by a door, the hour or a region
+{
+  const sceneNow = [...gm.msgs].reverse().find((m) => (m.t === 'view' || m.t === 'snapshot') && m.sceneId)?.sceneId
+  const wallsNow = async (k, test) => (await gm.until((m, i) => i >= k && m.t === 'walls' && test(m.walls)))?.walls
+  let k = gm.mark()
+  gm.send({ t: 'wall.add', sceneId: sceneNow, walls: [{ x1: 2000, y1: 2000, x2: 2400, y2: 2000 }, { x1: 2400, y1: 2000, x2: 2400, y2: 2400 }, { x1: 2000, y1: 2100, x2: 2000, y2: 2300, kind: 'door' }] })
+  let ws1 = await wallsNow(k, (ws) => ws.some((w) => w.x1 === 2000 && w.y1 === 2000))
+  const a = ws1.find((w) => w.x1 === 2000 && w.y1 === 2000), b = ws1.find((w) => w.x1 === 2400 && w.y1 === 2000), door = ws1.find((w) => w.x1 === 2000 && w.y1 === 2100)
+  k = gm.mark()
+  gm.send({ t: 'wall.bulk', ids: [a.id, b.id], patch: { top: 5 } })
+  check('several walls are made low at once', !!(await wallsNow(k, (ws) => ws.find((w) => w.id === a.id)?.top === 5 && ws.find((w) => w.id === b.id)?.top === 5)))
+  k = gm.mark()
+  gm.send({ t: 'wall.split', id: a.id, x: 2200, y: 2003 })
+  ws1 = await wallsNow(k, (ws) => ws.find((w) => w.id === a.id)?.x2 === 2200)
+  const half = ws1?.find((w) => w.x1 === 2200 && w.y1 === 2000 && w.x2 === 2400)
+  check('a wall is cut in two where it is clicked, both halves keeping its height', !!half && half.top === 5)
+  gm.send({ t: 'wall.split', id: a.id, x: 2000, y: 2000, op: 'badcut' })
+  check('but not at its very end', !!(await gm.until((m) => m.t === 'nack' && m.op === 'badcut')))
+  k = gm.mark()
+  gm.send({ t: 'wall.join', ids: [a.id, half.id] })
+  check('two walls that meet are made one', !!(await wallsNow(k, (ws) => !ws.some((w) => w.id === a.id || w.id === half.id) && ws.some((w) => w.x1 === 2000 && w.x2 === 2400 && w.y1 === 2000))))
+  gm.send({ t: 'wall.join', ids: [b.id, door.id], op: 'badjoin' })
+  check('walls that do not meet are not joined', !!(await gm.until((m) => m.t === 'nack' && m.op === 'badjoin')))
+  pa.send({ t: 'wall.bulk', ids: [b.id], patch: { top: 1 }, op: 'pbulk' })
+  check('players change no walls', !!(await pa.until((m) => m.t === 'nack' && m.op === 'pbulk')))
+
+  // a lamp behind the door, a street lamp that follows the hour
+  k = gm.mark()
+  gm.send({ t: 'token.add', sceneId: sceneNow, token: { name: 'Hall lamp', x: 2100, y: 2200, data: { lightSource: true, light: { bright: 10, dim: 20 } } } })
+  gm.send({ t: 'token.add', sceneId: sceneNow, token: { name: 'Street lamp', x: 2300, y: 2200, data: { lightSource: true, light: { bright: 10, dim: 20 } } } })
+  const lamp = (await gm.until((m, i) => i >= k && m.t === 'token' && m.token.name === 'Hall lamp')).token
+  const street = (await gm.until((m, i) => i >= k && m.t === 'token' && m.token.name === 'Street lamp')).token
+  const lit = (id, off) => gm.until((m, i) => i >= k && m.t === 'token' && m.token.id === id && !!m.token.data.light?.off === off)
+  k = gm.mark()
+  gm.send({ t: 'token.update', id: lamp.id, patch: { data: { ...lamp.data, switch: { by: 'door', wall: door.id, when: 'open' } } } })
+  check('a lamp that follows a shut door goes out', !!(await lit(lamp.id, true)))
+  k = gm.mark()
+  gm.send({ t: 'door.toggle', id: door.id })
+  check('and lights when the door opens', !!(await lit(lamp.id, false)))
+  gm.send({ t: 'settings.set', patch: { hour: 12 } })
+  await sleep(100)
+  k = gm.mark()
+  gm.send({ t: 'token.update', id: street.id, patch: { data: { ...street.data, switch: { by: 'hours', from: 18, to: 6 } } } })
+  check('a street lamp lit from dusk to dawn is out at noon', !!(await lit(street.id, true)))
+  k = gm.mark()
+  gm.send({ t: 'settings.set', patch: { hour: 22 } })
+  check('and lit at night', !!(await lit(street.id, false)))
+  gm.send({ t: 'settings.set', patch: { hour: 12 } })
+
+  // a region that lights the hall lamp when someone steps on the switch
+  gm.send({ t: 'door.toggle', id: door.id })
+  await sleep(150)
+  gm.send({ t: 'trigger.save', name: 'Lever', scene: sceneNow, x: 0, y: 0, radius: 1, shape: [{ x: 2500, y: 2500 }, { x: 2700, y: 2500 }, { x: 2700, y: 2700 }, { x: 2500, y: 2700 }], behaviours: [{ on: 'enter', do: 'light', arg: `${lamp.id}|on`, once: false }] })
+  gm.send({ t: 'trigger.save', name: 'Bad lever', scene: sceneNow, x: 0, y: 0, radius: 1, behaviours: [{ on: 'enter', do: 'light', arg: 'nothing|on', once: false }], op: 'badlever' })
+  check('a region lights only a light of this world', !!(await gm.until((m) => m.t === 'nack' && m.op === 'badlever')))
+  gm.send({ t: 'token.add', sceneId: sceneNow, token: { name: 'Lever puller', x: 2400, y: 2800, owners: [alice.id] } })
+  const puller = (await gm.until((m) => m.t === 'token' && m.token.name === 'Lever puller')).token
+  await sleep(150)
+  k = gm.mark()
+  gm.send({ t: 'token.move', moves: [{ id: puller.id, x: 2600, y: 2600 }] })
+  check('stepping into a region can light a lamp', !!(await lit(lamp.id, false)))
+  for (const t of trigs(gm)) gm.send({ t: 'trigger.delete', id: t.id })
+  gm.send({ t: 'token.delete', ids: [lamp.id, street.id, puller.id] })
+  gm.send({ t: 'wall.delete', ids: gm.msgs.filter((m) => m.t === 'walls').at(-1).walls.filter((w) => w.x1 >= 2000 && w.y1 >= 2000).map((w) => w.id) })
+}
+
 for (const c of [gm, gm2, pa, pb, sp]) c.sock.close()
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await call('DELETE', `/api/workspaces/${ws2}`, null, gmCookie)

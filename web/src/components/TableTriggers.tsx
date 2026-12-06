@@ -1,6 +1,6 @@
 import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { sendTable, useTable, type Behaviour, type Scene, type Trigger } from '../tabletop/state'
+import { isLightSource, sendTable, useTable, type Behaviour, type Scene, type Trigger } from '../tabletop/state'
 import { Select } from './Select'
 
 // Regions: places on a scene (an outline clicked on the map, or a circle) where things happen by themselves, and what the place is
@@ -14,7 +14,7 @@ const EVENTS: Record<Behaviour['on'], string> = {
 }
 const ACTIONS: Record<Behaviour['do'], string> = {
   say: 'Say something at the table', handout: 'Show a handout to everyone', play: 'Play a track', stop: 'Stop a track',
-  travel: 'Take the token to another scene (stairs)', teleport: 'Take the token to another place on this scene', damage: 'Hurt the token', condition: 'Give the token a condition',
+  travel: 'Take the token to another scene (stairs)', teleport: 'Take the token to another place on this scene', damage: 'Hurt the token', condition: 'Give the token a condition', light: 'Light a light or put it out',
 }
 /** Events that need the region to have a place on the map. */
 const PLACED = new Set<Behaviour['on']>(['enter', 'leave', 'turn'])
@@ -149,6 +149,7 @@ function StepArg({ b, scene, set, pick }: { b: Behaviour; scene: Scene; set: (ar
   const handouts = useTable((s) => s.handouts)
   const tracks = useTable((s) => s.jukebox.tracks)
   const scenes = useTable((s) => s.scenes)
+  const tokens = useTable((s) => s.tokens)
   const [col, row] = [b.arg.split('|')[1] ?? '1', b.arg.split('|')[2] ?? '1']
   const setTravel = (to: string, c: string, r: string) => set(to ? `${to}|${c.replace(/\D/g, '').slice(0, 4) || '0'}|${r.replace(/\D/g, '').slice(0, 4) || '0'}` : '')
   if (b.do === 'say') return <textarea className="input" aria-label="What is said" rows={2} maxLength={300} placeholder="{name} hears a click." value={b.arg} onChange={(e) => set(e.target.value)} />
@@ -166,6 +167,21 @@ function StepArg({ b, scene, set, pick }: { b: Behaviour; scene: Scene; set: (ar
       {tracks.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
     </Select>
   )
+  if (b.do === 'light') {
+    const [lid, how] = [b.arg.split('|')[0] ?? '', b.arg.split('|')[1] ?? 'toggle']
+    const lights = tokens.filter((t) => isLightSource(t) && t.data.light)
+    return (
+      <div className="tt-row">
+        <Select className="input" value={lid} onChange={(v) => set(v ? `${v}|${how}` : '')} title="Light">
+          <option value="">Choose a light on this scene</option>
+          {lights.map((t, i) => <option key={t.id} value={t.id}>{t.name || `Light ${i + 1}`}</option>)}
+        </Select>
+        <Select className="input" value={how} onChange={(v) => lid && set(`${lid}|${v}`)} title="What happens to it">
+          <option value="on">Light it</option><option value="off">Put it out</option><option value="toggle">Turn it the other way</option>
+        </Select>
+      </div>
+    )
+  }
   if (b.do === 'teleport') return (
     <div className="tt-row">
       <button className="btn sm" onClick={() => { const p = pick(); if (p) set(`${p.x}|${p.y}`) }}>To where the selected token stands</button>

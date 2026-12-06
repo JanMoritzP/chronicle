@@ -126,6 +126,51 @@ function AreaFields({ token, area, unit }: { token: Token; area: AreaData; unit:
   )
 }
 
+type Switch = { by: 'door'; wall: string; when: 'open' | 'shut' } | { by: 'hours'; from: number; to: number }
+const HOURS = Array.from({ length: 24 }, (_, h) => h)
+
+/** What lights and puts out a placed light by itself: a door of the scene (a lamp that shows when the door opens) or the hour (street lamps at dusk). */
+function LightSwitchFields({ token }: { token: Token }) {
+  const doors = useTable((s) => s.walls).filter((w) => w.kind === 'door' || w.kind === 'secret')
+  const sw = token.data.switch as Switch | undefined
+  const save = (next: Switch | null) => {
+    const data = { ...token.data }
+    if (next) data.switch = next
+    else delete data.switch
+    sendTable({ t: 'token.update', id: token.id, patch: { data } })
+  }
+  const by = sw?.by ?? ''
+  return (
+    <div className="tt-light">
+      <label>Switched by
+        <Select className="input" value={by} title="What lights it and puts it out" onChange={(v) => save(v === 'door' ? (doors[0] ? { by: 'door', wall: doors[0].id, when: 'open' } : null) : v === 'hours' ? { by: 'hours', from: 18, to: 6 } : null)}>
+          <option value="">Only by hand</option>
+          <option value="door" disabled={!doors.length}>A door{doors.length ? '' : ' (this scene has none)'}</option>
+          <option value="hours">The hour of the day</option>
+        </Select>
+      </label>
+      {sw?.by === 'door' && (
+        <div className="tt-row">
+          <Select className="input" value={sw.wall} title="Which door" onChange={(v) => save({ ...sw, wall: v })}>
+            {!doors.some((d) => d.id === sw.wall) && <option value={sw.wall}>A door that is gone</option>}
+            {doors.map((d, i) => <option key={d.id} value={d.id}>{d.kind === 'secret' ? 'Secret door' : 'Door'} {i + 1}{d.open ? ', open now' : ''}</option>)}
+          </Select>
+          <Select className="input" value={sw.when} title="When it is lit" onChange={(v) => save({ ...sw, when: v === 'shut' ? 'shut' : 'open' })}>
+            <option value="open">Lit while it is open</option><option value="shut">Lit while it is shut</option>
+          </Select>
+        </div>
+      )}
+      {sw?.by === 'hours' && (
+        <div className="tt-row">
+          <label>Lit from<Select className="input" value={String(sw.from)} onChange={(v) => save({ ...sw, from: Number(v) })}>{HOURS.map((h) => <option key={h} value={String(h)}>{String(h).padStart(2, '0')}:00</option>)}</Select></label>
+          <label>until<Select className="input" value={String(sw.to)} onChange={(v) => save({ ...sw, to: Number(v) })}>{HOURS.map((h) => <option key={h} value={String(h)}>{String(h).padStart(2, '0')}:00</option>)}</Select></label>
+        </div>
+      )}
+      {sw && <p className="muted tt-hint">{sw.by === 'door' ? 'The light follows the door when it opens or shuts.' : 'The light follows the time of day, set under the Scene tab.'} It can still be switched by hand until the next change.</p>}
+    </div>
+  )
+}
+
 /** The panel of a light the GM placed (or an area of fog or darkness): a name, the light itself, and a way to remove it. Players never see the lamp, only its light. */
 export function LightSourcePanel({ token }: { token: Token }) {
   const unit = useTable((s) => s.scenes.find((x) => x.id === s.sceneId)?.unit ?? 'ft')
@@ -138,6 +183,7 @@ export function LightSourcePanel({ token }: { token: Token }) {
       <p className="muted tt-hint">{area ? 'An area that blocks sight. Players see the cloud where their eyes reach it, never the marker.' : 'A light on the map. Players see its light, never the lamp.'} Drag it to move it.</p>
       <label>Name<input className="input" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== token.name && sendTable({ t: 'token.update', id: token.id, patch: { name: name.trim() } })} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} /></label>
       {area ? <AreaFields token={token} area={area} unit={unit} /> : <LightFields token={token} unit={unit} />}
+      {!area && token.data.light && <LightSwitchFields token={token} />}
       <button className="btn sm danger" onClick={async () => { if (await confirmDialog(`“${token.name || `This ${what}`}” is taken off the map.`, { title: `Remove ${what}`, okLabel: 'Remove', danger: true })) sendTable({ t: 'token.delete', ids: [token.id] }) }}><Trash2 size={13} /> Remove {what}</button>
     </div>
   )

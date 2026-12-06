@@ -166,6 +166,7 @@ export function TableView() {
       onForget: (r) => { const id = useTable.getState().sceneId; if (id) sendTable({ t: 'fog.forget', sceneId: id, x: r.x, y: r.y, w: Math.max(5, r.w), h: Math.max(5, r.h), ...(r.shape ? { shape: r.shape } : {}) }) },
       onNotice: (text) => { void alertDialog(text) },
       onUnreveal: (id) => { sendTable({ t: 'fog.unreveal', id }) },
+      onWallSelect: (ids, at) => setWallPick({ ids, at }),
       onWallMove: (updates) => { for (const u of updates) sendTable({ t: 'wall.update', id: u.id, patch: u.patch }) },
       onDoor: (id) => { sendTable({ t: 'door.toggle', id }) },
       onDraw: (d) => { const id = useTable.getState().sceneId; if (id && d.points.length) sendTable({ t: 'draw.add', sceneId: id, kind: d.kind, points: d.points, color: d.color, width: d.width, ...(d.fill ? { fill: d.fill } : {}), gmOnly: gmOnlyRef.current && useTable.getState().role === 'gm', ...(tempRef.current ? { temp: true } : {}), ...(terrainRef.current && useTable.getState().role === 'gm' && TERRAIN_KINDS.has(d.kind) ? { terrain: true } : {}) }) },
@@ -273,8 +274,12 @@ export function TableView() {
     terrainRef.current = draw.terrain
     engine.current?.setDrawStyle({ kind: draw.kind, color: draw.color, width: draw.width, fill: draw.fill ? draw.color + Math.round((draw.opacity / 100) * 255).toString(16).padStart(2, '0') : '' })
   }, [draw, gmOnly])
+  const allWalls = useTable((s) => s.walls)
   const [wallKind, setWallKind] = useState<'wall' | 'door' | 'secret' | 'window' | 'oneway' | 'terrain'>('wall')
-  const [wallShape, setWallShape] = useState<'line' | 'rect'>('line')
+  const [wallShape, setWallShape] = useState<'line' | 'rect' | 'select'>('line')
+  /** walls picked with Select, and where the last one was clicked */
+  const [wallPick, setWallPick] = useState<{ ids: string[]; at: { x: number; y: number } | null }>({ ids: [], at: null })
+  const picked = useMemo(() => allWalls.filter((w) => wallPick.ids.includes(w.id)), [allWalls, wallPick.ids])
   const [fogShape, setFogShape] = useState<FogShape>('rect')
   // how high new walls are (0: up to the ceiling), read when a wall is made
   const [wallHeight, setWallHeight] = useState(0)
@@ -311,7 +316,7 @@ export function TableView() {
   useEffect(() => { engine.current?.setPreview(previewing ? { users: previewing.users, tokens: previewing.tokens } : null) }, [previewing?.key, previewing?.users.join(), previewing?.tokens.join(), sceneId])
   useEffect(() => { engine.current?.setTool(tool) }, [tool])
   useEffect(() => { engine.current?.setWallKind(wallKind) }, [wallKind])
-  useEffect(() => { engine.current?.setWallShape(wallShape) }, [wallShape])
+  useEffect(() => { engine.current?.setWallShape(wallShape); if (wallShape !== 'select') setWallPick({ ids: [], at: null }) }, [wallShape])
   useEffect(() => { engine.current?.setFogShape(fogShape, brushCells) }, [fogShape, brushCells])
 
   const tokens = useTable((s) => s.tokens)
@@ -368,6 +373,7 @@ export function TableView() {
     }
     else if (pressed(e, keys, 'fit')) engine.current?.fit()
     else if (pressed(e, keys, 'rotate') && sel.length) for (const t of sel) sendTable({ t: 'token.update', id: t.id, patch: { rotation: (t.rotation + 45) % 360 } })
+    else if (gm && (e.key === 'Delete' || e.key === 'Backspace') && tool === 'wall' && picked.length) { e.preventDefault(); sendTable({ t: 'wall.delete', ids: picked.map((w) => w.id).slice(0, 200) }); setWallPick({ ids: [], at: null }); engine.current?.setWallSelection([]) }
     else if (gm && (e.key === 'Delete' || e.key === 'Backspace') && st.selectedTile && !sel.length) { e.preventDefault(); sendTable({ t: 'tile.delete', ids: [st.selectedTile] }) }
     else if (gm && (e.key === 'Delete' || e.key === 'Backspace') && sel.length) { e.preventDefault(); sendTable({ t: 'token.delete', ids: sel.map((t) => t.id) }) }
     else if (gm && pressed(e, keys, 'hide') && sel.length) for (const t of sel) sendTable({ t: 'token.update', id: t.id, patch: { hidden: !t.hidden } })
@@ -583,14 +589,16 @@ export function TableView() {
               {gm && tool === 'wall' && (
                 <>
                   <span className="seg tt-kinds" role="group" aria-label="Kind of wall">
-                    {(['wall', 'door', 'secret', 'window', 'oneway', 'terrain'] as const).map((k) => <button key={k} className={wallKind === k ? 'on' : ''} title={WALL_HINTS[k]} onClick={() => setWallKind(k)}>{k === 'wall' ? 'Wall' : k === 'door' ? 'Door' : k === 'secret' ? 'Secret door' : k === 'window' ? 'Window' : k === 'oneway' ? 'One-way' : 'Terrain'}</button>)}
+                    {(['wall', 'door', 'secret', 'window', 'oneway', 'terrain'] as const).map((k) => <button key={k} className={(wallShape === 'select' && picked.length ? picked.every((w) => w.kind === k) : wallKind === k) ? 'on' : ''} title={wallShape === 'select' && picked.length ? `Make the picked walls: ${WALL_HINTS[k]}` : WALL_HINTS[k]} onClick={() => { setWallKind(k); if (wallShape === 'select' && picked.length) sendTable({ t: 'wall.bulk', ids: picked.map((w) => w.id), patch: { kind: k } }) }}>{k === 'wall' ? 'Wall' : k === 'door' ? 'Door' : k === 'secret' ? 'Secret door' : k === 'window' ? 'Window' : k === 'oneway' ? 'One-way' : 'Terrain'}</button>)}
                   </span>
                   <span className="seg tt-kinds" role="group" aria-label="Shape of wall drawing">
                     <button className={wallShape === 'line' ? 'on' : ''} onClick={() => setWallShape('line')}>Lines</button>
                     <button className={wallShape === 'rect' ? 'on' : ''} onClick={() => setWallShape('rect')}>Rectangle</button>
+                    <button className={wallShape === 'select' ? 'on' : ''} onClick={() => setWallShape('select')}>Select</button>
                   </span>
-                  <label className="tt-inline" title="A token flying higher than a low wall sees and moves over it. 0: the wall goes up to the ceiling.">Height<input className="input tt-num" type="number" min={0} aria-label="Height of new walls" value={wallHeight || ''} placeholder="full" onChange={(e) => setWallHeight(Math.max(0, Number(e.target.value) || 0))} />{wallHeight > 0 ? scene.unit : ''}</label>
-                  <span className="tt-hint-inline">{wallShape === 'line' ? 'Click to place points, double-click or Enter to finish. Drag an end to move it.' : 'Drag a rectangle: four walls at once.'}</span>
+                  {wallShape !== 'select' && <label className="tt-inline" title="A token flying higher than a low wall sees and moves over it. 0: the wall goes up to the ceiling.">Height<input className="input tt-num" type="number" min={0} aria-label="Height of new walls" value={wallHeight || ''} placeholder="full" onChange={(e) => setWallHeight(Math.max(0, Number(e.target.value) || 0))} />{wallHeight > 0 ? scene.unit : ''}</label>}
+                  {wallShape === 'select' && <WallPickTools pick={picked} at={wallPick.at} unit={scene.unit} onClear={() => { setWallPick({ ids: [], at: null }); engine.current?.setWallSelection([]) }} />}
+                  <span className="tt-hint-inline">{wallShape === 'line' ? 'Click to place points, double-click or Enter to finish. Drag an end to move it.' : wallShape === 'rect' ? 'Drag a rectangle: four walls at once.' : picked.length ? '' : 'Click a wall, Shift-click for more, or drag a box round several.'}</span>
                 </>
               )}
               {gm && tool === 'light' && (
@@ -1261,5 +1269,26 @@ function DaylightControl({ scene }: { scene: Scene }) {
       </div>
       <label className="tt-check"><input type="checkbox" checked={follows} onChange={(e) => set({ daylight: e.target.checked ? [...daylight, scene.id] : daylight.filter((x) => x !== scene.id) })} />This scene follows the time of day</label>
     </div>
+  )
+}
+
+/** What can be done to the walls picked with the wall tool's Select: their height, doors open or shut, cut one in two, make two one, delete. */
+function WallPickTools({ pick, at, unit, onClear }: { pick: import('../tabletop/fog').Wall[]; at: { x: number; y: number } | null; unit: string; onClear: () => void }) {
+  const [top, setTop] = useState('')
+  const same = pick.length && pick.every((w) => (w.top ?? 0) === (pick[0].top ?? 0)) ? pick[0].top ?? 0 : null
+  useEffect(() => setTop(same === null ? '' : same ? String(same) : ''), [pick.map((w) => w.id).join(), same])
+  if (!pick.length) return null
+  const ids = pick.map((w) => w.id)
+  const doors = pick.filter((w) => w.kind === 'door' || w.kind === 'secret')
+  const meet = pick.length === 2 && [[pick[0].x1, pick[0].y1], [pick[0].x2, pick[0].y2]].some(([x, y]) => [[pick[1].x1, pick[1].y1], [pick[1].x2, pick[1].y2]].some(([a, b]) => Math.hypot(a - x, b - y) < 1))
+  return (
+    <>
+      <span className="tt-hint-inline">{pick.length === 1 ? '1 wall' : `${pick.length} walls`}</span>
+      <label className="tt-inline" title="0 or empty: up to the ceiling">Height<input className="input tt-num" type="number" min={0} aria-label="Height of the picked walls" value={top} placeholder={same === null ? 'mixed' : 'full'} onChange={(e) => setTop(e.target.value)} onBlur={() => { const n = Math.max(0, Number(top) || 0); if (n !== same) sendTable({ t: 'wall.bulk', ids, patch: { top: n } }) }} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />{unit}</label>
+      {doors.length > 0 && <button className="btn sm" onClick={() => sendTable({ t: 'wall.bulk', ids: doors.map((w) => w.id), patch: { open: !doors.every((w) => w.open) } })}>{doors.every((w) => w.open) ? 'Shut the doors' : 'Open the doors'}</button>}
+      {pick.length === 1 && at && <button className="btn sm" title="Cut the wall in two where you clicked it" onClick={() => { sendTable({ t: 'wall.split', id: pick[0].id, x: at.x, y: at.y }); onClear() }}>Split</button>}
+      {pick.length === 2 && <button className="btn sm" disabled={!meet} title={meet ? 'Make the two walls one, end to end' : 'Only walls that meet at an end can be made one'} onClick={() => { sendTable({ t: 'wall.join', ids: [pick[0].id, pick[1].id] }); onClear() }}>Join</button>}
+      <button className="btn sm danger" onClick={() => { sendTable({ t: 'wall.delete', ids: ids.slice(0, 200) }); onClear() }}>Delete</button>
+    </>
   )
 }

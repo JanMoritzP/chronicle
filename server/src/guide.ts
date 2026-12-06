@@ -178,10 +178,10 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 
 ### Walls, fog and light
 
-- **Walls, doors and windows.** The wall tool draws walls that stop sight, light and tokens. Doors open and lock, windows let light through, and walls can be one-way. Drag the end of a wall to move it.
+- **Walls, doors and windows.** The wall tool draws walls that stop sight, light and tokens. Doors open and lock, windows let light through, and walls can be one-way. Drag the end of a wall to move it. **Select** in the wall tool picks walls with a click (Shift adds more) or a box dragged round them: change their height or kind, open their doors, cut one in two where it was clicked, join two that meet, or delete them all.
 - **Fog of war and darkness.** Switch them on per scene in the Scene panel. Players see only what their tokens see.
 - **Show part of the map.** The GM's **Show an area** tool marks an area with a rectangle, a shape clicked corner by corner, a brush, or **Room**: one click inside a room shows all of it, up to its walls and doors. **Put the fog back** makes players forget what they explored in an area. The Scene panel forgets the whole map for everyone, or for one player.
-- **Lights.** The light tool places torches, lanterns and coloured lights, fog clouds and magical darkness. A torch in a token's inventory lights the token.
+- **Lights.** The light tool places torches, lanterns and coloured lights, fog clouds and magical darkness. A torch in a token's inventory lights the token. A placed light can be **Switched by** a door (lit while it is open, or while it is shut) or the hour of the day (street lamps from dusk to dawn), and a region can light it or put it out when someone steps in.
 - **Darkvision, blindsight and truesight.** Tokens see by their senses; darkvision is grey.
 - **Show areas to players.** The reveal tool shows a part of the map, and takes it back with a click.
 - **See as a player.** The GM can preview the fog, darkness and secret doors as a player or through one token.
@@ -229,7 +229,7 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 - **Asset packs.** Folders of map pictures on the server (such as Forgotten Adventures) are read in place and used by the map editor and the dungeon generator.
 - **Universal VTT.** Import and export maps with their walls, doors and lights.
 - **Encounters.** The **Encounters** panel builds a fight from the world's creatures and the library, rates its difficulty for the party, generates one of the kind you want, and places it on the scene.
-- **Regions.** Places on a scene, clicked out on the map or a circle, where things happen by themselves. They can fire when a player's token comes in or goes out, when a turn starts there, when a round begins or when a token goes down. Then the region says something, shows a handout, starts or stops a track, hurts the token, gives it a condition, or takes it elsewhere on the scene or to another scene (stairs). A region can also be difficult terrain or keep the rain and snow out.
+- **Regions.** Places on a scene, clicked out on the map or a circle, where things happen by themselves. They can fire when a player's token comes in or goes out, when a turn starts there, when a round begins or when a token goes down. Then the region says something, shows a handout, starts or stops a track, hurts the token, gives it a condition, lights or puts out a light, or takes it elsewhere on the scene or to another scene (stairs). A region can also be difficult terrain or keep the rain and snow out.
 
 ### Handouts, games and sound
 

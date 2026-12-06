@@ -26,6 +26,8 @@ export interface Hooks {
   onWallErase(id: string): void
   /** wall ends were dragged somewhere else */
   onWallMove(updates: { id: string; patch: Partial<Pick<Wall, 'x1' | 'y1' | 'x2' | 'y2'>> }[]): void
+  /** walls picked with the wall tool's Select: their ids, and where the last one was clicked (to cut it there) */
+  onWallSelect?(ids: string[], at: Pt | null): void
   onDoor(id: string): void
   onDoorLock(id: string, locked: boolean): void
   /** the GM showed an area to the players, or took one back */
@@ -222,7 +224,8 @@ export class TableEngine {
   private wallPreview = new Graphics()
   private walls: Wall[] = []
   private wallKind: Wall['kind'] = 'wall'
-  private wallShape: 'line' | 'rect' = 'line'
+  private wallShape: 'line' | 'rect' | 'select' = 'line'
+  private wallSel = new Set<string>()
   private pins: Pin[] = []
   private pinLayer = new Container()
   private pinViews = new Map<string, Container>()
@@ -256,7 +259,7 @@ export class TableEngine {
   setGmLight(on: boolean) { this.gmLight = on; if (this.ready) this.fog.configure(this.scene, this.fogMode) }
   private shared = false
   private isViewer(t: Token) { const p = this.preview; return t.data?.sharedSight === true || (p ? p.tokens.includes(t.id) || t.owners.some((o) => p.users.includes(o)) : this.shared ? t.owners.length > 0 : t.owners.includes(this.me.id)) }
-  private drag: null | { kind: 'pan' | 'tokens' | 'ruler' | 'marquee' | 'draw' | 'tile' | 'wallend' | 'wallrect' | 'revealrect' | 'alignrect' | 'drawmove' | 'pinmove' | 'brush'; /** the drawing being moved */ drawing?: Drawing; /** the pin being moved */ pin?: Pin; start: Pt; screen: Pt; origins?: Map<string, Pt>; lead?: string; /** how far dragged tokens are from where they started, and how far they were when last sent */ off?: Pt; sentOff?: Pt; moved: boolean; sent: number; /** wall ends that move together, and where they went */ ends?: { id: string; end: 1 | 2 }[]; to?: Pt; /** the mouse button that began it */ button?: number } = null
+  private drag: null | { kind: 'pan' | 'tokens' | 'ruler' | 'marquee' | 'draw' | 'tile' | 'wallend' | 'wallrect' | 'wallsel' | 'revealrect' | 'alignrect' | 'drawmove' | 'pinmove' | 'brush'; /** the drawing being moved */ drawing?: Drawing; /** the pin being moved */ pin?: Pin; start: Pt; screen: Pt; origins?: Map<string, Pt>; lead?: string; /** how far dragged tokens are from where they started, and how far they were when last sent */ off?: Pt; sentOff?: Pt; moved: boolean; sent: number; /** wall ends that move together, and where they went */ ends?: { id: string; end: 1 | 2 }[]; to?: Pt; /** the mouse button that began it */ button?: number } = null
   private pointers = new Map<number, Pt>()
   private pinch: null | { dist: number; scale: number } = null
   private longPress: number | undefined
@@ -1009,7 +1012,8 @@ export class TableEngine {
   forgetExplored(areas: Rect[]) { this.poke(); this.forgets = [...this.forgets, ...areas]; if (this.ready && !this.preview) this.fog.forget(areas) }
   setWallKind(kind: Wall['kind']) { this.wallKind = kind }
   /** Walls drawn as lines one after another, or as a rectangle in one drag. */
-  setWallShape(shape: 'line' | 'rect') { this.wallShape = shape }
+  setWallShape(shape: 'line' | 'rect' | 'select') { this.wallShape = shape; if (shape !== 'select' && this.wallSel.size) { this.wallSel.clear(); this.drawWalls() } }
+  setWallSelection(ids: string[]) { this.wallSel = new Set(ids); this.drawWalls() }
   /** Notes pinned to the scene. A pin with a page opens it when clicked. */
   setPins(list: Pin[]) {
     this.poke()
@@ -1469,6 +1473,7 @@ export class TableEngine {
     if (!this.ready) return
     const k = 1 / this.world.scale.x
     const editing = this.tool === 'wall' || this.tool === 'erase'
+    if (this.tool === 'wall' && this.wallSel.size) for (const w of this.walls) if (this.wallSel.has(w.id)) g.moveTo(w.x1, w.y1).lineTo(w.x2, w.y2).stroke({ width: 11 * k, color: 0x29b6f6, alpha: 0.55 })
     for (const w of this.walls) {
       const door = w.kind === 'door' || w.kind === 'secret'
       // players see doors (so they can use them) and nothing else
@@ -1621,6 +1626,18 @@ export class TableEngine {
     if (e.altKey && e.shiftKey && this.me.gm) { this.hooks.onPing(world); this.hooks.onPull(world); return }
     if (e.altKey) return this.hooks.onPing(world)
     const pan = e.button === 1 || e.button === 2
+    if (!pan && this.me.gm && this.tool === 'wall' && this.wallShape === 'select') {
+      // a click picks a wall (Shift adds or takes away), a drag on empty ground picks every wall inside the box
+      const w = this.nearWall(world)
+      if (w) {
+        const next = new Set(e.shiftKey ? this.wallSel : [])
+        if (e.shiftKey && next.has(w.id)) next.delete(w.id); else next.add(w.id)
+        this.wallSel = next
+        this.drawWalls()
+        this.hooks.onWallSelect?.([...next], world)
+      } else this.drag = { kind: 'wallsel', start: world, screen, moved: false, sent: 0, button: e.shiftKey ? 1 : 0 }
+      return
+    }
     if (!pan && this.me.gm && this.tool === 'wall' && this.wallShape === 'rect') {
       const start = this.snapWall(world)
       this.drag = { kind: 'wallrect', start, screen, moved: false, sent: 0 }
@@ -1828,11 +1845,12 @@ export class TableEngine {
         break
       }
       case 'wallrect':
+      case 'wallsel':
       case 'alignrect':
       case 'revealrect': {
         const to = d.kind === 'wallrect' ? this.snapWall(world) : world
         const k = 1 / this.world.scale.x
-        this.wallPreview.clear().rect(Math.min(d.start.x, to.x), Math.min(d.start.y, to.y), Math.abs(to.x - d.start.x), Math.abs(to.y - d.start.y)).stroke({ width: 3 * k, color: d.kind === 'wallrect' ? 0xffd23f : d.kind === 'alignrect' ? 0x29b6f6 : this.fogColour(), alpha: 0.9 })
+        this.wallPreview.clear().rect(Math.min(d.start.x, to.x), Math.min(d.start.y, to.y), Math.abs(to.x - d.start.x), Math.abs(to.y - d.start.y)).stroke({ width: 3 * k, color: d.kind === 'wallrect' ? 0xffd23f : d.kind === 'alignrect' || d.kind === 'wallsel' ? 0x29b6f6 : this.fogColour(), alpha: 0.9 })
         break
       }
       case 'brush': {
@@ -1962,6 +1980,17 @@ export class TableEngine {
       const w = this.toWorld(this.local(e))
       const r = { x: Math.min(d.start.x, w.x), y: Math.min(d.start.y, w.y), w: Math.abs(w.x - d.start.x), h: Math.abs(w.y - d.start.y) }
       if (d.moved && r.w > 4 && r.h > 4) this.hooks.onAlign(r)
+    }
+    if (d.kind === 'wallsel') {
+      this.wallPreview.clear()
+      const w = this.toWorld(this.local(e))
+      const [x0, x1, y0, y1] = [Math.min(d.start.x, w.x), Math.max(d.start.x, w.x), Math.min(d.start.y, w.y), Math.max(d.start.y, w.y)]
+      const inside = (x: number, y: number) => x >= x0 && x <= x1 && y >= y0 && y <= y1
+      const next = new Set(d.button ? this.wallSel : [])
+      if (d.moved) for (const wl of this.walls) if (inside(wl.x1, wl.y1) && inside(wl.x2, wl.y2)) next.add(wl.id)
+      this.wallSel = next
+      this.drawWalls()
+      this.hooks.onWallSelect?.([...next], null)
     }
     if ((d.kind === 'wallrect' || d.kind === 'revealrect')) {
       this.wallPreview.clear()
