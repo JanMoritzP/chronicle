@@ -1,5 +1,5 @@
 import { Color } from 'pixi.js'
-import { BrickWall, ChevronRight, CloudFog, Dices, Eraser, Eye, EyeOff, Focus, Lightbulb, Lock, LockOpen, Map as MapIcon, MapPin, Maximize, MessageSquare, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Plus, Ruler, RotateCw, ScanEye, ScrollText, Settings2, Skull, SquareDashed, Sun, SunDim, Swords, Trash2, UserPlus, ArrowUpToLine, ArrowDownToLine, Grid3x3, UserRound, Users, Ellipsis, Crosshair, X, Undo2, Redo2 } from 'lucide-react'
+import { BrickWall, ChevronRight, CloudFog, Dices, Eraser, Eye, EyeOff, Focus, Lightbulb, Lock, LockOpen, Map as MapIcon, MapPin, Maximize, MessageSquare, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Plus, Ruler, RotateCw, ScanEye, ScrollText, Settings2, Skull, SquareDashed, Sun, SunDim, Swords, Trash2, UserPlus, ArrowUpToLine, ArrowDownToLine, Grid3x3, Images, UserRound, Users, Ellipsis, Crosshair, X, Undo2, Redo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useNarrow } from '../lib/useNarrow'
@@ -18,9 +18,12 @@ import { shownTiles, shownTokens, TilePanel, TilesSection, TokenLayer } from './
 import { HandoutViewer, HandoutsPanel } from './TableHandouts'
 import { AudioPlayer } from './TableAudio'
 import { TriggersSection } from './TableTriggers'
+import { PreloadNext, SceneStrip } from './TableScenes'
+import { LibraryCreatures } from './TableLibrary'
+import { importToWorld } from './Library'
 import { MapEditor } from './MapEditor'
 import { AssetLibrary } from './AssetLibrary'
-import { saveMessageAsMacro } from './TableMacros'
+import { Hotbar, runSlot, saveMessageAsMacro, slotOfKey } from './TableMacros'
 import { partOfDay } from '../lib/daylight'
 import { loadPerf, savePerf, statsText, type Perf } from '../lib/tableperf'
 import { bind, DEFAULT_KEYS, KEY_ACTIONS, loadKeys, pressed, saveKeys, type KeyAction } from '../lib/tablekeys'
@@ -277,6 +280,8 @@ export function TableView() {
   const [lightPreset, setLightPresetState] = useState(() => { try { return localStorage.getItem('tt-light-preset') || 'torch' } catch { return 'torch' } })
   const lightPresetRef = useRef(lightPreset)
   const setLightPreset = (id: string) => { setLightPresetState(id); lightPresetRef.current = id; try { localStorage.setItem('tt-light-preset', id) } catch { /* private window */ } }
+  const [strip, setStripState] = useState(() => { try { return localStorage.getItem('tt-scene-strip') === '1' } catch { return false } })
+  const setStrip = (on: boolean) => { setStripState(on); try { localStorage.setItem('tt-scene-strip', on ? '1' : '0') } catch { /* private mode */ } }
   const [gmLight, setGmLightState] = useState(() => { try { return localStorage.getItem('tt-gm-light') !== '0' } catch { return true } })
   const setGmLight = (on: boolean) => { setGmLightState(on); try { localStorage.setItem('tt-gm-light', on ? '1' : '0') } catch { /* private window */ } }
   useEffect(() => { engine.current?.setGmLight(gmLight) }, [gmLight])
@@ -363,6 +368,7 @@ export function TableView() {
     else if (gm && pressed(e, keys, 'hide') && sel.length) for (const t of sel) sendTable({ t: 'token.update', id: t.id, patch: { hidden: !t.hidden } })
     else if (gm && pressed(e, keys, 'lock') && sel.length) for (const t of sel) sendTable({ t: 'token.update', id: t.id, patch: { locked: !t.locked } })
     else if ((e.ctrlKey || e.metaKey) && e.key === 'a') { e.preventDefault(); useTable.setState({ selected: st.tokens.map((t) => t.id) }) }
+    else if (role !== 'spectator' && !e.ctrlKey && !e.metaKey && !e.altKey && slotOfKey(e.key) >= 0 && runSlot(slotOfKey(e.key))) e.preventDefault()
     else if (e.key.startsWith('Arrow') && sel.length && scene) {
       e.preventDefault()
       const d = e.key === 'ArrowLeft' ? [-1, 0] : e.key === 'ArrowRight' ? [1, 0] : e.key === 'ArrowUp' ? [0, -1] : [0, 1]
@@ -389,7 +395,27 @@ export function TableView() {
 
   // pages dragged from the sidebar become tokens where they are dropped (the GM's); pictures from the computer become tokens, or props with Shift held
   const dropTypes = (e: React.DragEvent) => [...e.dataTransfer.types]
-  const canDrop = (e: React.DragEvent) => !!scene && ((gm && dropTypes(e).includes('page')) || (canAdd && dropTypes(e).includes('Files')))
+  const canDrop = (e: React.DragEvent) => !!scene && ((gm && (dropTypes(e).includes('page') || dropTypes(e).includes('library'))) || (canAdd && dropTypes(e).includes('Files')))
+  /** A creature of the Library on the map: its page in the world (made the first time), then a token of that page. */
+  const fromLibrary = async (key: string, at: { x: number; y: number }, hidden = false) => {
+    if (!scene) return
+    let page = null
+    try { page = await importToWorld(key) } catch (err) { void alertDialog(`That creature could not be brought in from the Library: ${(err as Error).message}`); return }
+    if (!page) { void alertDialog('That creature could not be brought in from the Library.'); return }
+    sendTable({ t: 'token.fromPage', sceneId: scene.id, pageId: page.id, x: at.x, y: at.y, hidden })
+  }
+  const placeRef = useRef(fromLibrary)
+  placeRef.current = fromLibrary
+  useEffect(() => {
+    const on = (e: Event) => {
+      const sc = useTable.getState().scenes.find((x) => x.id === useTable.getState().sceneId)
+      if (!sc) return
+      const c = engine.current?.centre() ?? { x: sc.width / 2, y: sc.height / 2 }
+      void placeRef.current((e as CustomEvent<string>).detail, snap(c, 1, sc))
+    }
+    window.addEventListener('tt-library-place', on)
+    return () => window.removeEventListener('tt-library-place', on)
+  }, [])
   const dropOnMap = async (e: React.DragEvent) => {
     if (!scene || !canDrop(e)) return
     e.preventDefault()
@@ -398,6 +424,8 @@ export function TableView() {
     const p = snap(at, 1, scene)
     const pageId = e.dataTransfer.getData('page')
     if (pageId && gm) { sendTable({ t: 'token.fromPage', sceneId: scene.id, pageId, x: p.x, y: p.y, hidden: e.altKey }); return }
+    const libKey = e.dataTransfer.getData('library')
+    if (libKey && gm) { await fromLibrary(libKey, p, e.altKey); return }
     const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/')).slice(0, 12)
     const asProp = e.shiftKey && gm
     let i = 0
@@ -439,6 +467,7 @@ export function TableView() {
               {[...scenes].sort((a, b) => (a.folder ?? '').localeCompare(b.folder ?? '') || a.sort - b.sort).map((s) => <option key={s.id} value={s.id}>{s.folder ? `${s.folder} › ` : ''}{s.name}{s.id === active ? ' (players are here)' : ''}</option>)}
             </Select>
           : <b className="tt-scene-name ellipsis">{scene?.name ?? 'Waiting for the GM'}</b>}
+        {gm && scenes.length > 0 && <button className={`btn sm square${strip ? ' on' : ''}`} aria-pressed={strip} title={strip ? 'Hide the scene cards' : 'Show every scene as a card: drag to reorder, see who is where'} aria-label="Scene cards" onClick={() => setStrip(!strip)}><Images size={14} /></button>}
         {gm && <button className="btn sm square" title="New scene" aria-label="New scene" onClick={addScene}><Plus size={14} /></button>}
         {gm && scene && scene.id !== active && <button className="btn sm primary" title="Bring every player to this scene" onClick={() => sendTable({ t: 'scene.activate', id: scene.id })}><Users size={13} /> Move players here</button>}
         {gm && scene && scene.id === active && <span className="tt-live" title="The players are on this scene">Players are here</span>}
@@ -477,6 +506,8 @@ export function TableView() {
           : <span className={`tt-conn ${conn}`} title={conn === 'open' ? 'Connected' : 'Reconnecting'}>{conn === 'open' ? '' : conn === 'connecting' ? 'Connecting…' : 'Offline, reconnecting…'}</span>}
         {!narrow && <button className="btn sm square tt-toggle" aria-label={panelOpen ? 'Hide panel' : 'Show panel'} title={panelOpen ? 'Hide the panel' : 'Show the panel'} onClick={() => setPanelOpen(!panelOpen)}>{panelOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}</button>}
       </div>
+      {gm && strip && <SceneStrip />}
+      <PreloadNext />
       {error && <div className="tt-error" role="alert" onClick={() => useTable.setState({ error: '' })}>{error}</div>}
       <div className="tt-main">
         <div className="tt-canvas" ref={host} onDragOver={(e) => { if (canDrop(e)) { e.preventDefault(); e.dataTransfer.dropEffect = dropTypes(e).includes('page') ? 'move' : 'copy' } }} onDrop={(e) => void dropOnMap(e)} onPointerMove={(e) => { pointer.current = { x: e.clientX, y: e.clientY } }}>
@@ -581,6 +612,7 @@ export function TableView() {
           )}
           {stats && <div className="tt-stats-badge" role="status" aria-label="Performance">{stats}</div>}
           <DiceTray />
+          {scene && role !== 'spectator' && <Hotbar taken={Object.values(keys)} />}
           {CALLS && <CallPanel />}
         </div>
         {panelOpen && (
@@ -723,7 +755,8 @@ function TokenPanel({ token, count }: { token: Token | null; count: number }) {
     return (
       <>
         {gm && count > 1 && <button className="btn sm" title="Roll each one's hit points from the dice on its sheet" onClick={() => sendTable({ t: 'token.rollhp', ids: useTable.getState().selected })}>Roll hit points for each</button>}
-        <p className="muted tt-hint">{count > 1 ? `${count} tokens selected. R turns them, arrows move them${gm ? ', Delete removes them' : ''}.` : `Click a token to select it, right-click it for its menu. Alt-click the map to ping. Drag empty ground to move the view, scroll to zoom.${gm ? ' Drag a page from the sidebar onto the map to make a token of it, or a picture from your computer (with Shift: a prop).' : ''}`}</p>
+        <p className="muted tt-hint">{count > 1 ? `${count} tokens selected. R turns them, arrows move them${gm ? ', Delete removes them' : ''}.` : `Click a token to select it, right-click it for its menu. Alt-click the map to ping. Drag empty ground to move the view, scroll to zoom.${gm ? ' Drag a page from the sidebar or a creature from the Library onto the map to make a token of it, or a picture from your computer (with Shift: a prop).' : ''}`}</p>
+        {gm && count === 0 && <LibraryCreatures />}
         {creatures.length > 0 && (
           <ul className="tt-tokens" aria-label="Tokens on this scene">
             {creatures.map((t) => <li key={t.id}><button className="btn ghost sm" onClick={() => useTable.setState({ selected: [t.id] })}><span className="tt-dot" style={{ background: t.color || '#6b7280' }} />{t.name || 'Unnamed'}{t.hidden ? ' (hidden)' : ''}</button></li>)}

@@ -244,12 +244,16 @@ const inWorld = (ws: string) => [...conns].filter((c) => c.ws === ws)
 /** A token as this person may read it (see redact). */
 const shownToken = (c: Conn, t: TokenRow) => redact(c.role, c.user.id, t, !!stateOf(c.ws).settings.healthWords)
 
-function onlineIn(ws: string) {
-  const seen = new Map<string, { id: string; username: string; role: TableRole }>()
-  for (const c of inWorld(ws)) seen.set(c.user.id, { id: c.user.id, username: c.user.username, role: c.role })
+/** Who is at the table; a GM also learns which scene each of them is looking at. */
+function onlineIn(ws: string, gm = false) {
+  const seen = new Map<string, { id: string; username: string; role: TableRole; scene?: string | null }>()
+  for (const c of inWorld(ws)) seen.set(c.user.id, { id: c.user.id, username: c.user.username, role: c.role, ...(gm ? { scene: c.scene } : {}) })
   return [...seen.values()]
 }
-const announce = (ws: string) => { for (const c of inWorld(ws)) send(c, { t: 'online', users: onlineIn(ws) }) }
+const announce = (ws: string) => { for (const c of inWorld(ws)) send(c, { t: 'online', users: onlineIn(ws, c.role === 'gm') }) }
+/** Moving between scenes is announced once the moves of one click are all made. */
+const announcing = new Set<string>()
+const announceSoon = (ws: string) => { if (announcing.has(ws)) return; announcing.add(ws); setTimeout(() => { announcing.delete(ws); announce(ws) }, 50) }
 
 /** The scene this connection is looking at: players follow the table's active scene, the GM may look anywhere. */
 function viewFor(c: Conn, wanted?: string | null) {
@@ -469,6 +473,7 @@ const sceneState = (c: Conn) => ({ regions: regionAreasFor(c.ws, c.scene), pins:
 
 function sendView(c: Conn) {
   send(c, { t: 'view', sceneId: c.scene, tokens: tokensFor(c, c.scene), ...sceneState(c) })
+  announceSoon(c.ws)
 }
 const sendWalls = (ws: string, sceneId: string) => { for (const c of inWorld(ws)) if (c.scene === sceneId) send(c, { t: 'walls', sceneId, walls: wallsFor(c, sceneId) }); scheduleSight(ws, sceneId) }
 const sendLights = (ws: string, sceneId: string) => { const lights = lightsOf(ws, sceneId); for (const c of inWorld(ws)) if (c.scene === sceneId) send(c, { t: 'lights', sceneId, lights }) }
@@ -482,14 +487,19 @@ interface ChatOut { id: string; ts: number; userId: string; name: string; kind: 
 /** A message as a reader sees it: a whisper also says who it was for. */
 const chatJson = (m: ChatOut, _reader: string, gm = false) => { const r = forReader(m, gm); return { id: r.id, ts: r.ts, userId: r.userId, name: r.name, kind: r.kind, to: r.to, parts: r.parts } }
 
-function historyFor(c: Conn) {
-  const rows = db.prepare('SELECT id, user_id, name, ts, kind, to_ids, parts FROM chat_messages WHERE workspace_id = ? AND table_id IS ? ORDER BY ts DESC LIMIT 200').all(W(c.ws), T(c.ws)) as { id: string; user_id: string; name: string; ts: number; kind: Kind; to_ids: string; parts: string }[]
-  return rows
+/**
+ * The chat a reader may see, newest last: the latest hundred, or a hundred before `before` (scrolling back), or those that hold `q`.
+ * `more` says whether there is older chat still.
+ */
+function chatPage(c: Conn, before?: number, q?: string) {
+  const like = q ? `%${q.replace(/[!%_]/g, (x) => `!${x}`)}%` : null
+  const rows = db.prepare(`SELECT id, user_id, name, ts, kind, to_ids, parts FROM chat_messages WHERE workspace_id = ? AND table_id IS ? AND ts < ?${like ? " AND (parts LIKE ? ESCAPE '!' OR name LIKE ? ESCAPE '!')" : ''} ORDER BY ts DESC LIMIT 400`)
+    .all(W(c.ws), T(c.ws), before ?? Number.MAX_SAFE_INTEGER, ...(like ? [like, like] : [])) as { id: string; user_id: string; name: string; ts: number; kind: Kind; to_ids: string; parts: string }[]
+  const mine = rows
     .map((r): ChatOut => ({ id: r.id, ts: r.ts, userId: r.user_id, name: r.name, kind: r.kind, to: parse<string[]>(r.to_ids, []), parts: parse<Part[]>(r.parts, []) }))
     .filter((m) => readable(m, c.user.id, c.role === 'gm'))
-    .slice(0, 100)
-    .reverse()
-    .map((m) => chatJson(m, c.user.id, c.role === 'gm'))
+  const msgs = mine.slice(0, 100).reverse().map((m) => chatJson(m, c.user.id, c.role === 'gm'))
+  return { msgs, more: mine.length > 100 || rows.length === 400 }
 }
 
 interface HandoutDb { id: string; title: string; text: string; image: string; revealed: string; updated_at: number }
@@ -745,9 +755,10 @@ function sendSnapshot(c: Conn) {
   const { active, settings } = stateOf(c.ws)
   send(c, { t: 'call', members: callMembers(c.ws), ice: config.iceServers })
   viewFor(c, c.scene)
+  const chat = chatPage(c)
   send(c, {
     t: 'snapshot', you: { id: c.user.id, username: c.user.username, role: c.role, assistant: c.role === 'gm' && !isFullGm(c.user, c.wr, settings) }, settings, scenes: scenesOf(c.ws, c), active,
-    sceneId: c.scene, tokens: tokensFor(c, c.scene), online: onlineIn(c.ws), members: membersOf(c.ws), chat: historyFor(c), combat: visibleCombat(combatOf(c.ws), c.role === 'gm'), handouts: handoutsFor(c), rolltables: rollTablesFor(c), decks: decksFor(c), jukebox: jukeboxFor(c.ws), ready: readyState(c.ws), ...(c.role === 'gm' ? { triggers: triggerRows(c.ws).map(triggerJson) } : {}), ...sceneState(c),
+    sceneId: c.scene, tokens: tokensFor(c, c.scene), online: onlineIn(c.ws, c.role === 'gm'), members: membersOf(c.ws), chat: chat.msgs, chatMore: chat.more, combat: visibleCombat(combatOf(c.ws), c.role === 'gm'), handouts: handoutsFor(c), rolltables: rollTablesFor(c), decks: decksFor(c), jukebox: jukeboxFor(c.ws), ready: readyState(c.ws), ...(c.role === 'gm' ? { triggers: triggerRows(c.ws).map(triggerJson) } : {}), ...sceneState(c),
   })
 }
 
@@ -1064,6 +1075,15 @@ async function handle(c: Conn, m: ClientMessage) {
         for (const x of inWorld(ws)) if (x.scene === m.id) for (const t of rows) { if (tellable(x, t)) { x.shown.add(t.id); send(x, { t: 'token', token: shownToken(x, t) }) } else if (x.shown.delete(t.id)) send(x, { t: 'token.remove', ids: [t.id] }) }
       }
       scheduleSight(ws, m.id)
+      return
+    }
+    case 'scene.order': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      const mine = new Set(scenesOf(ws).map((x) => x.id))
+      const ids = m.ids.filter((x) => mine.has(x))
+      const put = db.prepare('UPDATE scenes SET sort = ? WHERE id = ?')
+      db.transaction(() => ids.forEach((x, i) => put.run(i + 1, x)))()
+      for (const x of inWorld(ws)) send(x, { t: 'scenes', scenes: scenesOf(ws, x) })
       return
     }
     case 'scene.duplicate': {
@@ -1662,6 +1682,10 @@ async function handle(c: Conn, m: ClientMessage) {
       db.prepare('DELETE FROM chat_messages WHERE workspace_id = ? AND ts < ?').run(W(ws), msg.ts - 90 * 24 * 3600 * 1000)
       for (const x of inWorld(ws)) if (readable(msg, x.user.id, x.role === 'gm')) send(x, { t: 'chat.msg', msg: chatJson(msg, x.user.id, x.role === 'gm') })
       return
+    }
+    case 'chat.older': {
+      const page = chatPage(c, m.before, m.q?.trim() || undefined)
+      return send(c, { t: 'chat.page', ...page, before: m.before ?? null, q: m.q?.trim() ?? '' })
     }
     case 'chat.delete': {
       const row = db.prepare('SELECT user_id FROM chat_messages WHERE id = ? AND workspace_id = ? AND table_id IS ?').get(m.id, W(ws), T(ws)) as { user_id: string } | undefined

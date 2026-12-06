@@ -1152,6 +1152,16 @@ input[type=color] { width: 34px; height: 24px; padding: 0; border: 1px solid var
 .tt { display: flex; flex-direction: column; height: 100%; min-height: 0; outline: none; }
 .tt-bar { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); flex: none; overflow-x: auto; }
 .tt-bar .tt-scene { min-width: 180px; width: auto; }
+.tt-scenestrip { display: flex; gap: 8px; padding: 8px 10px; overflow-x: auto; border-bottom: 1px solid var(--border); flex: none; background: var(--panel); }
+.tt-scenecard { flex: none; width: 132px; display: flex; flex-direction: column; gap: 3px; border: 1px solid var(--border); border-radius: 8px; padding: 4px; background: var(--bg); cursor: grab; position: relative; }
+.tt-scenecard.on { border-color: var(--accent); }
+.tt-scenecard.drop { box-shadow: -3px 0 0 var(--accent); }
+.tt-scenepic { height: 66px; border-radius: 5px; background: var(--bg-hover) center / cover no-repeat; display: flex; align-items: center; justify-content: center; position: relative; font-size: 12px; border: none; padding: 0; }
+.tt-scenebadge { position: absolute; left: 4px; top: 4px; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--accent); color: var(--accent-fg); }
+.tt-scenefoot { display: flex; align-items: center; gap: 4px; font-size: 12px; min-height: 24px; }
+.tt-scenefoot > span { flex: 1; min-width: 0; }
+.tt-scenewho { position: absolute; right: 6px; top: 6px; display: flex; gap: 2px; }
+.tt-scenedot { width: 18px; height: 18px; border-radius: 50%; font-size: 10px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; color: var(--text); background: var(--panel); border: 2px solid var(--border); }
 .tt-sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 4px; }
 .tt .btn.sm { padding: 4px 9px; font-size: 13px; display: inline-flex; align-items: center; gap: 5px; }
 .tt .btn.square { padding: 5px 7px; }
@@ -1216,6 +1226,23 @@ input[type=color] { width: 34px; height: 24px; padding: 0; border: 1px solid var
 .tt-feature summary { cursor: pointer; }
 .tt-feature p { margin: 4px 0; color: var(--muted); }
 .tt-chat { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1; }
+.tt-hotbar-wrap { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 5; max-width: calc(100% - 120px); }
+.tt-hotbar { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow); overflow-x: auto; }
+.tt-slot { position: relative; display: flex; align-items: center; min-width: 44px; }
+.tt-slot > .btn { min-width: 44px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-top: 10px; }
+.tt-slot.empty > .btn { opacity: .55; }
+.tt-slot.drop { outline: 2px solid var(--accent); border-radius: 6px; }
+.tt-slot kbd { position: absolute; left: 3px; top: 1px; font-size: 9px; color: var(--muted); pointer-events: none; z-index: 1; }
+.tt-slot-x { position: absolute; right: -2px; top: -4px; font-size: 11px; line-height: 1; padding: 1px 3px; border-radius: 50%; background: var(--panel); border: 1px solid var(--border); color: var(--muted); opacity: 0; }
+.tt-slot:hover .tt-slot-x, .tt-slot-x:focus-visible { opacity: 1; }
+.tt-slot-pick { position: absolute; bottom: calc(100% + 6px); left: 0; list-style: none; margin: 0; padding: 4px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); max-height: 240px; overflow-y: auto; z-index: 20; min-width: 160px; }
+.tt-libsearch { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.tt-libsearch li[draggable] { cursor: grab; }
+.tt-chat-tools { display: flex; flex-direction: column; gap: 6px; }
+.tt-chat-tools .seg { flex-wrap: wrap; }
+.tt-chat-tools .input { flex: 1; min-width: 0; }
+.tt-older { align-self: center; }
+.tt-pagelink { color: var(--accent); text-decoration: underline; }
 .tt-messages { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; min-height: 160px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .tt-msg.whisper { font-style: italic; }
 .tt-msg.gmroll { opacity: .85; }

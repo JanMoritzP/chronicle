@@ -1,5 +1,5 @@
 import { Heart, Link2, Shield, Swords, Unlink } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { heightOf, inTemplate } from '../tabletop/grid'
 import { useStore } from '../store'
@@ -336,16 +336,36 @@ function RollView({ r }: { r: RollJson }) {
   )
 }
 
+const PAGE_LINK = /\{\{([^{}]{1,80})\}\}/g
+
+/** Text of a message, with {{Page title}} as a link to that page when the reader can open one by that name. */
+export function ChatText({ text }: { text: string }) {
+  const pages = useStore((s) => s.data.pages)
+  const nav = useStore((s) => s.navigate)
+  if (!text.includes('{{')) return <span>{text}</span>
+  const out: ReactNode[] = []
+  let last = 0
+  for (const m of text.matchAll(PAGE_LINK)) {
+    const want = m[1].trim().toLowerCase()
+    const page = pages.find((p) => p.title.toLowerCase() === want)
+    if (m.index > last) out.push(text.slice(last, m.index))
+    out.push(page ? <a key={m.index} href="#" className="tt-pagelink" onClick={(e) => { e.preventDefault(); nav({ type: 'page', id: page.id }, { newTab: true }) }}>{page.title}</a> : m[1])
+    last = m.index + m[0].length
+  }
+  out.push(text.slice(last))
+  return <span>{out}</span>
+}
+
 const KIND_LABEL: Record<ChatMsg['kind'], string> = { say: '', roll: '', emote: '', whisper: 'whispers', gmroll: 'rolls privately', blindroll: 'rolls blind', ooc: 'out of character' }
 
 function Message({ m, you, names }: { m: ChatMsg; you: string | undefined; names: Map<string, string> }) {
-  const parts = m.parts.map((p, i) => p.t === 'text' ? <span key={i}>{p.text}</span> : p.t === 'roll' ? <RollView key={i} r={p.roll} /> : (
+  const parts = m.parts.map((p, i) => p.t === 'text' ? <ChatText key={i} text={p.text} /> : p.t === 'roll' ? <RollView key={i} r={p.roll} /> : (
     <div key={i} className="tt-card" role="group" aria-label={`Card: ${p.title}`}>
       <div className="tt-card-title">{p.title}</div>
       {p.rows.map((r, j) => (
         <div key={j} className="tt-card-row">
           {r.label && <b>{r.label}</b>}
-          <span>{r.parts.map((q, k) => (q.t === 'text' ? <span key={k}>{q.text}</span> : <RollView key={k} r={q.roll} />))}</span>
+          <span>{r.parts.map((q, k) => (q.t === 'text' ? <ChatText key={k} text={q.text} /> : <RollView key={k} r={q.roll} />))}</span>
         </div>
       ))}
     </div>
@@ -374,26 +394,56 @@ function Message({ m, you, names }: { m: ChatMsg; you: string | undefined; names
   )
 }
 
+type ChatTab = 'all' | 'talk' | 'rolls' | 'ooc'
+const CHAT_TABS: { id: ChatTab; label: string }[] = [{ id: 'all', label: 'All' }, { id: 'talk', label: 'In character' }, { id: 'rolls', label: 'Rolls' }, { id: 'ooc', label: 'Out of character' }]
+const hasRoll = (m: ChatMsg) => m.parts.some((p) => p.t === 'roll' || (p.t === 'card' && p.rows.some((r) => r.parts.some((q) => q.t === 'roll'))))
+const inTab = (m: ChatMsg, tab: ChatTab) => tab === 'all' ? true
+  : tab === 'ooc' ? m.kind === 'ooc'
+  : tab === 'rolls' ? m.kind === 'roll' || m.kind === 'gmroll' || m.kind === 'blindroll' || hasRoll(m)
+  : (m.kind === 'say' || m.kind === 'emote' || m.kind === 'whisper') && !hasRoll(m)
+
 export function ChatPanel() {
   const chat = useTable((s) => s.chat)
+  const more = useTable((s) => s.chatMore)
+  const found = useTable((s) => s.chatFound)
   const you = useTable((s) => s.you)
   const members = useTable((s) => s.members)
   const role = useTable((s) => s.role)
   const [text, setText] = useState('')
+  const [tab, setTab] = useState<ChatTab>('all')
+  const [q, setQ] = useState('')
   const end = useRef<HTMLDivElement>(null)
   const names = new Map(members.map((u) => [u.id, u.username]))
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [chat.length])
+  const lastId = chat[chat.length - 1]?.id
+  // only a new message at the end scrolls down; older ones loaded above leave the view where it is
+  useEffect(() => { if (!found) end.current?.scrollIntoView({ block: 'end' }) }, [lastId, found])
   useEffect(() => { useTable.setState({ unread: 0 }) }, [chat.length])
+  useEffect(() => () => useTable.setState({ chatFound: null }), [])
   const send = () => {
     if (!text.trim()) return
     sendTable({ t: 'chat', text })
     setText('')
   }
+  const search = () => { if (q.trim()) sendTable({ t: 'chat.older', q: q.trim() }); else useTable.setState({ chatFound: null }) }
+  const list = (found ? found.msgs : chat).filter((m) => inTab(m, tab))
+  const older = found ? found.more : more
+  const first = (found ? found.msgs : chat)[0]
   return (
     <div className="tt-chat">
-      <ul className="tt-messages" aria-label="Chat" aria-live="polite">
-        {chat.length === 0 && <li className="muted tt-hint">Nothing said yet. Type a message, or /roll 1d20+5. Use /w name to whisper (/w gm reaches the GMs), /gmroll to roll for the GM only and /blindroll to roll where only the GM sees the result.</li>}
-        {chat.map((m) => <Message key={m.id} m={m} you={you?.id} names={names} />)}
+      <div className="tt-chat-tools">
+        <div className="seg" role="group" aria-label="Which messages">
+          {CHAT_TABS.map((t) => <button key={t.id} className={tab === t.id ? 'on' : ''} aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>{t.label}</button>)}
+        </div>
+        <div className="tt-row">
+          <input className="input" value={q} placeholder="Search the chat" aria-label="Search the chat" maxLength={80} onChange={(e) => { setQ(e.target.value); if (!e.target.value) useTable.setState({ chatFound: null }) }} onKeyDown={(e) => e.key === 'Enter' && search()} />
+          {found ? <button className="btn sm" onClick={() => { setQ(''); useTable.setState({ chatFound: null }) }}>Back to the chat</button> : <button className="btn sm" onClick={search}>Search</button>}
+        </div>
+      </div>
+      <ul className="tt-messages" aria-label="Chat" aria-live={found ? 'off' : 'polite'}>
+        {older && first && <li><button className="btn sm ghost tt-older" onClick={() => sendTable({ t: 'chat.older', before: first.ts, ...(found ? { q: found.q } : {}) })}>{found ? 'Older results' : 'Load older messages'}</button></li>}
+        {found && <li className="muted tt-hint">{found.msgs.length ? `Messages with “${found.q}”` : `Nothing in the chat holds “${found.q}”.`}</li>}
+        {!found && chat.length === 0 && <li className="muted tt-hint">Nothing said yet. Type a message, or /roll 1d20+5. Use /w name to whisper (/w gm reaches the GMs), /gmroll to roll for the GM only and /blindroll to roll where only the GM sees the result. Write {'{{'}Page title{'}}'} to link a page.</li>}
+        {list.map((m) => <Message key={m.id} m={m} you={you?.id} names={names} />)}
         <div ref={end} />
       </ul>
       {role !== 'spectator' && <MacroBar />}

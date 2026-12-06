@@ -1809,6 +1809,45 @@ check('deleting the active scene moves the table to another', gone?.active === c
   check('a shape with no points is refused', !!(await gm.until((m) => m.t === 'nack' && m.op === 'badshape')))
 }
 
+// scenes in order, who is where, and the chat further back
+{
+  const before = gm.mark()
+  gm.send({ t: 'scene.create', name: 'Order A' })
+  gm.send({ t: 'scene.create', name: 'Order B' })
+  const a = (await gm.until((m, i) => i >= before && m.t === 'scene' && m.scene.name === 'Order A'))?.scene
+  const b = (await gm.until((m, i) => i >= before && m.t === 'scene' && m.scene.name === 'Order B'))?.scene
+  let k = pa.mark()
+  gm.send({ t: 'scene.order', ids: [b.id, a.id] })
+  const order = await pa.until((m, i) => i >= k && m.t === 'scenes')
+  const ids = order?.scenes.map((x) => x.id) ?? []
+  check('scenes dragged into order stay in it, for everyone', ids.indexOf(b.id) >= 0 && ids.indexOf(b.id) < ids.indexOf(a.id))
+  k = pa.mark()
+  pa.send({ t: 'scene.order', ids: [a.id, b.id], op: 'pord' })
+  check('only the GM orders scenes', !!(await pa.until((m, i) => i >= k && m.t === 'nack' && m.op === 'pord')))
+  k = gm.mark()
+  gm.send({ t: 'scene.send', id: a.id, to: [alice.id] })
+  const on = await gm.until((m, i) => i >= k && m.t === 'online' && m.users.some((u) => u.id === alice.id && u.scene === a.id))
+  check('the GM learns which scene each person is on', !!on)
+  k = pa.mark()
+  await pa.until((m, i) => i >= k && m.t === 'online', 800)
+  check('players are not told where everyone is', !pa.has((m, i) => i >= k && m.t === 'online' && m.users.some((u) => 'scene' in u)))
+  for (let i = 0; i < 3; i++) gm.send({ t: 'chat', text: `needle ${i} in the hay` })
+  await gm.until((m) => m.t === 'chat.msg' && m.msg.parts.some((p) => p.text === 'needle 2 in the hay'))
+  k = gm.mark()
+  gm.send({ t: 'chat.older', q: 'needle 1' })
+  const found = await gm.until((m, i) => i >= k && m.t === 'chat.page')
+  check('a search finds the message that holds the words', found?.msgs.length === 1 && found.q === 'needle 1')
+  k = gm.mark()
+  gm.send({ t: 'chat.older', q: '100%_' })
+  check('a search with % or _ in it finds nothing it should not', (await gm.until((m, i) => i >= k && m.t === 'chat.page'))?.msgs.length === 0)
+  gm.send({ t: 'chat', text: `/w bob${suffix} secret needle` })
+  await pb.until((m) => m.t === 'chat.msg' && m.msg.kind === 'whisper' && JSON.stringify(m.msg.parts).includes('secret needle'))
+  pa.send({ t: 'chat.older', q: 'secret needle' })
+  pb.send({ t: 'chat.older', q: 'secret needle' })
+  check('a search never shows a whisper to someone else', (await pa.until((m) => m.t === 'chat.page' && m.q === 'secret needle'))?.msgs.length === 0)
+  check('it does show it to whom it was for', (await pb.until((m) => m.t === 'chat.page' && m.q === 'secret needle'))?.msgs.length === 1)
+}
+
 for (const c of [gm, gm2, pa, pb, sp]) c.sock.close()
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await call('DELETE', `/api/workspaces/${ws2}`, null, gmCookie)

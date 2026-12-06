@@ -112,10 +112,10 @@ export function MacroBar() {
   return (
     <div className="tt-macros">
       <div className="tt-dicebar" role="group" aria-label="Macros">
-        {list.filter((m) => !m.name.includes('/')).map((m) => <button key={m.id} className="btn sm" title={m.text} onClick={() => void runMacro(m.text)}>{m.name}</button>)}
+        {list.filter((m) => !m.name.includes('/')).map((m) => <button key={m.id} className="btn sm" title={m.text} draggable onDragStart={(e) => e.dataTransfer.setData('macro', m.id)} onClick={() => void runMacro(m.text)}>{m.name}</button>)}
         {[...new Set(list.filter((m) => m.name.includes('/')).map((m) => m.name.split('/')[0].trim()))].map((f) => (
           <details key={f} className="tt-macro-folder"><summary className="btn sm">{f}</summary>
-            {list.filter((m) => m.name.startsWith(f + '/')).map((m) => <button key={m.id} className="btn sm" title={m.text} onClick={() => void runMacro(m.text)}>{m.name.slice(f.length + 1).trim()}</button>)}
+            {list.filter((m) => m.name.startsWith(f + '/')).map((m) => <button key={m.id} className="btn sm" title={m.text} draggable onDragStart={(e) => e.dataTransfer.setData('macro', m.id)} onClick={() => void runMacro(m.text)}>{m.name.slice(f.length + 1).trim()}</button>)}
           </details>
         ))}
         <button className="btn sm ghost" aria-expanded={open} onClick={() => setOpen(!open)}><Pencil size={12} /> Macros</button>
@@ -147,6 +147,89 @@ export function MacroBar() {
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+// ---------- the hotbar ----------
+// Ten slots along the bottom of the map, kept per world in this browser, each holding one macro. Keys 1 to 9 and 0 run them
+// (a number given to another shortcut keeps that meaning).
+
+export interface Slot { id: string; name: string; text: string }
+const hotbarKey = (ws: string) => `tt-hotbar:${ws}`
+export function loadHotbar(ws: string | null): (Slot | null)[] {
+  const out: (Slot | null)[] = Array(10).fill(null)
+  if (!ws) return out
+  try {
+    const saved = JSON.parse(localStorage.getItem(hotbarKey(ws)) ?? '[]')
+    if (Array.isArray(saved)) saved.slice(0, 10).forEach((s, i) => { if (s && typeof s.id === 'string' && typeof s.text === 'string') out[i] = { id: s.id, name: String(s.name ?? ''), text: s.text } })
+  } catch { /* an unreadable hotbar starts empty */ }
+  return out
+}
+function saveHotbar(ws: string, slots: (Slot | null)[]) {
+  try { localStorage.setItem(hotbarKey(ws), JSON.stringify(slots)) } catch { /* not kept */ }
+  window.dispatchEvent(new Event('tt-hotbar'))
+}
+/** The slot a number key stands for: 1 is the first, 0 the tenth. */
+export const slotOfKey = (key: string) => (/^[0-9]$/.test(key) ? (key === '0' ? 9 : Number(key) - 1) : -1)
+/** Runs the macro in a slot; false when the slot is empty. */
+export function runSlot(i: number): boolean {
+  const s = loadHotbar(useStore.getState().wsId)[i]
+  if (!s) return false
+  void runMacro(s.text)
+  return true
+}
+
+export function Hotbar({ taken }: { taken: string[] }) {
+  const wsId = useStore((s) => s.wsId)
+  const [slots, setSlots] = useState(() => loadHotbar(wsId))
+  const [list, setList] = useState<Macro[] | null>(null)
+  const [picking, setPicking] = useState<number | null>(null)
+  const [over, setOver] = useState<number | null>(null)
+  useEffect(() => {
+    const read = () => setSlots(loadHotbar(wsId))
+    read()
+    window.addEventListener('tt-hotbar', read)
+    return () => window.removeEventListener('tt-hotbar', read)
+  }, [wsId])
+  // a macro changed or deleted elsewhere is changed or taken off the bar too
+  useEffect(() => {
+    if (!wsId) return
+    const load = () => api.listMacros(wsId).then((l) => {
+      setList(l)
+      const now = loadHotbar(wsId)
+      const fresh = now.map((s) => { if (!s) return null; const m = l.find((x) => x.id === s.id); return m ? { id: m.id, name: m.name, text: m.text } : null })
+      if (JSON.stringify(fresh) !== JSON.stringify(now)) saveHotbar(wsId, fresh)
+    }).catch(() => setList([]))
+    load()
+    window.addEventListener('tt-macros', load)
+    return () => window.removeEventListener('tt-macros', load)
+  }, [wsId])
+  if (!wsId) return null
+  const put = (i: number, m: Macro | null) => { const next = [...slots]; next[i] = m ? { id: m.id, name: m.name, text: m.text } : null; saveHotbar(wsId, next); setPicking(null) }
+  const label = (i: number) => (i === 9 ? '0' : String(i + 1))
+  if (!slots.some(Boolean) && !list?.length) return null
+  return (
+    <div className="tt-hotbar-wrap">
+      {picking !== null && (
+        <ul className="tt-slot-pick" role="menu" aria-label={`Macros for slot ${label(picking)}`}>
+          {(list ?? []).map((m) => <li key={m.id}><button className="btn ghost sm" role="menuitem" onClick={() => put(picking, m)}>{m.name}</button></li>)}
+          {!list?.length && <li className="muted">No macros yet. Make one under Macros in the chat.</li>}
+        </ul>
+      )}
+    <div className="tt-hotbar" role="toolbar" aria-label="Hotbar">
+      {slots.map((s, i) => (
+        <div key={i} className={`tt-slot${s ? '' : ' empty'}${over === i ? ' drop' : ''}`}
+          onDragOver={(e) => { if ([...e.dataTransfer.types].includes('macro')) { e.preventDefault(); setOver(i) } }} onDragLeave={() => setOver(null)}
+          onDrop={(e) => { e.preventDefault(); setOver(null); const m = list?.find((x) => x.id === e.dataTransfer.getData('macro')); if (m) put(i, m) }}>
+          {!taken.includes(label(i)) && <kbd>{label(i)}</kbd>}
+          {s
+            ? <button className="btn sm" title={`${s.text}${taken.includes(label(i)) ? '' : ` (key ${label(i)})`}`} onClick={() => void runMacro(s.text)} onContextMenu={(e) => { e.preventDefault(); put(i, null) }} aria-label={`Run ${s.name}`}>{s.name.split('/').pop()?.trim()}</button>
+            : <button className="btn sm ghost" aria-label={`Put a macro in slot ${label(i)}`} title="Put a macro here, or drag one here from the chat" onClick={() => setPicking(picking === i ? null : i)}>+</button>}
+          {s && <button className="tt-slot-x" aria-label={`Take ${s.name} off the hotbar`} title="Take it off the hotbar" onClick={() => put(i, null)}>×</button>}
+        </div>
+      ))}
+    </div>
     </div>
   )
 }

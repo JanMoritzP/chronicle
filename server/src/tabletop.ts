@@ -256,6 +256,8 @@ export const clientMessage = z.discriminatedUnion('t', [
   /** some players look at this scene while the rest stay at the table's */
   z.object({ t: z.literal('scene.send'), id, to: z.array(id).max(50) }),
   z.object({ t: z.literal('scene.activate'), id }),
+  /** the scenes of the table in the order the GM dragged them into */
+  z.object({ t: z.literal('scene.order'), ids: z.array(id).min(1).max(200) }),
   z.object({ t: z.literal('token.add'), sceneId: id, token: tokenPatch }),
   /** the GM puts a token of a page on the map (dropped there from the sidebar): from the page's default token if it has one, else from its sheet */
   z.object({ t: z.literal('token.fromPage'), sceneId: id, pageId: id, x: coord, y: coord, hidden: z.boolean().default(false) }),
@@ -285,6 +287,8 @@ export const clientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('chat'), text: z.string().min(1).max(600), as: z.string().max(60).optional() }),
   /** takes a message back: the GM any, others their own */
   z.object({ t: z.literal('chat.delete'), id }),
+  /** a hundred messages from before `before` (scrolling back), or the ones that hold `q` (a search) */
+  z.object({ t: z.literal('chat.older'), before: z.number().int().min(0).optional(), q: z.string().max(80).optional() }),
   z.object({ t: z.literal('wall.add'), sceneId: id, walls: z.array(wall).min(1).max(200) }),
   z.object({ t: z.literal('wall.update'), id, patch: wallPatch }),
   z.object({ t: z.literal('wall.delete'), ids: z.array(id).min(1).max(200) }),

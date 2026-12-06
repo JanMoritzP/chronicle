@@ -72,9 +72,11 @@ function Chips({ value, onChange }: { value: LibraryCategory | null; onChange: (
 }
 
 function HitRow({ h, sources, selected, onClick, onHover }: { h: LibraryHit; sources: Record<string, string>; selected: boolean; onClick: () => void; onHover?: () => void }) {
-  const [key, , name, source, sub] = h.row
+  const [key, category, name, source, sub] = h.row
+  // a creature can be dragged onto a scene of the tabletop
+  const drag = category === 'creature' ? { draggable: true, onDragStart: (e: React.DragEvent) => { e.dataTransfer.setData('library', key); e.dataTransfer.effectAllowed = 'copy' } } : {}
   return (
-    <div key={key} className={`result${selected ? ' sel' : ''}`} role="option" aria-selected={selected} data-active={selected} onMouseEnter={onHover} onClick={onClick}>
+    <div key={key} className={`result${selected ? ' sel' : ''}`} role="option" aria-selected={selected} data-active={selected} onMouseEnter={onHover} onClick={onClick} {...drag}>
       <div className="grow">
         <div className="ellipsis">{h.indices.length ? highlight(name, h.indices).map((p, k) => typeof p === 'string' ? p : <mark key={k}>{p.m}</mark>) : name}</div>
         <div className="sub ellipsis">{sub}</div>

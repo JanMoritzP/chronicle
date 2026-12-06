@@ -981,6 +981,18 @@ areas:
       - id: table.fog-shapes
         name: "Showing a room in one click, a shape or a brush stroke through the fog; putting the fog back over an area; forgetting one player's map"
         files: [web/src/tabletop/reveal.ts, web/src/tabletop/fog.ts, web/src/tabletop/engine.ts, server/src/table.ts]
+      - id: table.scene-strip
+        name: "Scene cards for the GM: each scene with its map, dragged into order, clicked to look at, players moved from it, and who is on which scene; the next map is fetched ahead"
+        files: [web/src/components/TableScenes.tsx, server/src/table.ts]
+      - id: table.chat-history
+        name: "Chat: older messages on asking, a search through all of it, tabs for rolls, talk in character and out of character, and {{Page}} links"
+        files: [web/src/components/TableParts.tsx, server/src/table.ts, web/src/tabletop/state.ts]
+      - id: table.library-drop
+        name: "Creatures of the Library found from the table and dragged or clicked onto the map, made a page of the world the first time"
+        files: [web/src/components/TableLibrary.tsx, web/src/components/Tabletop.tsx, web/src/components/Library.tsx]
+      - id: table.hotbar
+        name: "A hotbar of ten macros on the map, run with the keys 1 to 0"
+        files: [web/src/components/TableMacros.tsx, web/src/components/Tabletop.tsx]
       - id: table.walls-draw
         name: "Drawing walls, doors and windows on the canvas, and the fog a player sees"
         status: planned

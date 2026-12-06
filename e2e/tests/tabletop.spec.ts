@@ -1,6 +1,6 @@
 import { openPage, openTable } from '../lib/ui'
 import { makePng } from '../lib/png'
-import { expect, grantAccess, test } from '../fixtures'
+import { expect, grantAccess, test, unique } from '../fixtures'
 
 
 test('the GM adds a scene and tokens and a player sees them live, hidden ones excepted', { tag: '@feature:table.live' }, async ({ app, as, world }) => {
@@ -3148,4 +3148,145 @@ test('a region is clicked out on the map, is difficult terrain, and does several
   expect(a1.equals(a2)).toBe(true)
   expect(b1.equals(b2)).toBe(false)
   expect(errors).toEqual([])
+})
+
+test('the GM sees every scene as a card, drags them into order and sees who is on which', { tag: '@feature:table.scene-strip' }, async ({ app, as, world }) => {
+  await grantAccess(world.id, 'editor')
+  await app.reload()
+  await openTable(app)
+  await makeScene(app, 'Gate')
+  await app.locator('.tt-bar').getByRole('button', { name: 'Scene cards' }).click()
+  const strip = app.getByRole('list', { name: 'Scenes' })
+  for (const [i, n] of ['Hall', 'Vault'].entries()) {
+    await app.locator('.tt-bar').getByRole('button', { name: 'New scene' }).click()
+    await app.getByPlaceholder('The crypt under the chapel').fill(n)
+    await app.getByRole('button', { name: 'Create' }).click()
+    await expect(strip.getByRole('listitem')).toHaveCount(i + 2)
+  }
+  await expect(strip.getByRole('listitem').first()).toContainText('Gate')
+  // the vault dragged onto the gate goes before it
+  await strip.getByRole('listitem').filter({ hasText: 'Vault' }).dragTo(strip.getByRole('listitem').filter({ hasText: 'Gate' }))
+  await expect(strip.getByRole('listitem').first()).toContainText('Vault')
+  await expect(strip.getByRole('listitem').nth(1)).toContainText('Gate')
+  // the order is kept on the server
+  await app.reload()
+  await openTable(app)
+  await expect(app.getByRole('list', { name: 'Scenes' }).getByRole('listitem').first()).toContainText('Vault')
+  // a card is clicked to look at its scene; the players are brought there from it
+  await app.getByRole('button', { name: 'Look at Hall' }).click()
+  await expect(app.locator('.tt-bar')).toContainText('Hall')
+  await app.getByRole('button', { name: 'Move the players to Hall' }).click()
+  await expect(app.getByRole('list', { name: 'Scenes' }).getByRole('listitem').filter({ hasText: 'Hall' })).toContainText('Players')
+  const { page: player } = await as('editor', world.id)
+  await player.goto('/')
+  await openTable(player)
+  await expect(player.locator('.tt-bar')).toContainText('Hall')
+  await expect(app.getByRole('list', { name: 'Scenes' }).getByRole('listitem').filter({ hasText: 'Hall' }).getByLabel(/On this scene: /)).toBeVisible()
+  // players have no strip
+  await expect(player.getByRole('button', { name: 'Scene cards' })).toHaveCount(0)
+})
+
+test('the chat loads older messages, finds words, shows rolls or talk apart, and links pages by title', { tag: '@feature:table.chat-history' }, async ({ app, makePage }) => {
+  const title = unique('The drowned bell')
+  await makePage(title)
+  await app.reload()
+  await openTable(app)
+  await app.locator('.tt-tabs').getByRole('button', { name: /Chat/ }).click()
+  const box = app.getByLabel('Chat message')
+  for (let i = 1; i <= 104; i++) { await box.fill(`line ${i}`); await box.press('Enter') }
+  await box.fill('/roll 1d20 for the gate')
+  await box.press('Enter')
+  await box.fill(`/ooc pizza is here`)
+  await box.press('Enter')
+  await box.fill(`We ring {{${title}}} at dawn`)
+  await box.press('Enter')
+  const chat = app.getByRole('list', { name: 'Chat' })
+  await expect(chat).toContainText('at dawn')
+  // after a reload only the latest hundred come; the rest are loaded on asking
+  await app.reload()
+  await openTable(app)
+  await app.locator('.tt-tabs').getByRole('button', { name: /Chat/ }).click()
+  await expect(chat).toContainText('at dawn')
+  await expect(chat.getByText('line 3', { exact: true })).toHaveCount(0)
+  await chat.getByRole('button', { name: 'Load older messages' }).click()
+  await expect(chat.getByText('line 3', { exact: true })).toHaveCount(1)
+  await expect(chat.getByRole('button', { name: 'Load older messages' })).toHaveCount(0)
+  // tabs
+  const tabs = app.getByRole('group', { name: 'Which messages' })
+  await tabs.getByRole('button', { name: 'Rolls' }).click()
+  await expect(chat).toContainText('for the gate')
+  await expect(chat).not.toContainText('line 50')
+  await tabs.getByRole('button', { name: 'Out of character' }).click()
+  await expect(chat).toContainText('pizza')
+  await expect(chat).not.toContainText('for the gate')
+  await tabs.getByRole('button', { name: 'All' }).click()
+  // search
+  await app.getByLabel('Search the chat').fill('line 7')
+  await app.getByLabel('Search the chat').press('Enter')
+  await expect(chat).toContainText('Messages with “line 7”')
+  await expect(chat.getByText('line 70', { exact: true })).toBeVisible()
+  await expect(chat).not.toContainText('line 50')
+  await app.getByRole('button', { name: 'Back to the chat' }).click()
+  await expect(chat).toContainText('line 50')
+  // a page named in double braces is a link to it
+  await chat.getByRole('link', { name: title }).click()
+  await expect(app.getByRole('navigation', { name: 'Where this page is' })).toContainText(title)
+})
+
+test('a creature of the Library is found from the table and put on the map, as a page of the world', { tag: '@feature:table.library-drop' }, async ({ app, api }) => {
+  const lib = await api.json<{ id: string }>('post', '/api/library/collections', { name: unique('Marsh beasts') })
+  const name = unique('Fen lurker')
+  const sheet = {
+    v: 1, ruleset: '5e', name, size: 'Medium', type: 'monstrosity', alignment: 'unaligned',
+    abilities: { str: 14, dex: 12, con: 14, int: 3, wis: 10, cha: 5 }, ac: { value: 13, note: '' }, hp: { max: 22, formula: '4d8 + 4' },
+    speed: { walk: 30 }, saves: {}, skills: {}, senses: {}, vulnerabilities: '', resistances: '', immunities: '', conditionImmunities: '', languages: '', cr: 1, xp: 200,
+    features: { traits: [], actions: [{ name: 'Bite', text: 'Melee Weapon Attack: +4 to hit.' }], bonus: [], reactions: [], legendary: [] },
+  }
+  await api.json('put', `/api/library/collections/${lib.id}/entries`, { entry: { category: 'creature', name, sheet } })
+  try {
+    await app.reload()
+    await openTable(app)
+    await makeScene(app, 'Fen')
+    await app.getByLabel('Find a creature in the Library').fill(name.split(' ').slice(0, 2).join(' '))
+    const hits = app.getByRole('list', { name: 'Creatures from the Library' })
+    const key = await hits.getByRole('listitem').first().evaluate((li) => li.getAttribute('data-key'))
+    expect(key).toBeTruthy()
+    await hits.getByRole('button', { name: new RegExp(name) }).click()
+    const tokens = app.getByRole('list', { name: 'Tokens on this scene' })
+    await expect(tokens).toContainText(name)
+    // the token carries the creature's numbers, from the page it was made of
+    await tokens.getByRole('button', { name: new RegExp(name) }).first().click()
+    await expect(app.getByRole('button', { name: 'Open page' })).toBeVisible()
+    await app.locator('.tt-canvas canvas').click({ position: { x: 5, y: 5 } })
+    // dropped on the map, the second one uses the same page
+    const dt = await app.evaluateHandle((k) => { const d = new DataTransfer(); d.setData('library', k!); return d }, key)
+    const c = (await app.locator('.tt-canvas').boundingBox())!
+    await app.locator('.tt-canvas').dispatchEvent('drop', { dataTransfer: dt, clientX: c.x + c.width / 2, clientY: c.y + c.height / 2 })
+    await expect(tokens.getByRole('button', { name: new RegExp(name) })).toHaveCount(2)
+    // one page for both: the sidebar lists it once
+    await expect(app.locator('.sidebar, nav').getByText(name, { exact: true })).toHaveCount(1)
+  } finally {
+    await api.json('delete', `/api/library/collections/${lib.id}`)
+  }
+})
+
+test('macros sit in a hotbar on the map and the number keys run them', { tag: '@feature:table.hotbar' }, async ({ app, api, world }) => {
+  await api.json('post', `/api/workspaces/${world.id}/macros`, { name: 'Torch', text: '/me lights a torch', shared: false })
+  await app.reload()
+  await openTable(app)
+  await makeScene(app, 'Cellar')
+  const bar = app.getByRole('toolbar', { name: 'Hotbar' })
+  await bar.getByRole('button', { name: 'Put a macro in slot 2' }).click()
+  await app.getByRole('menu', { name: 'Macros for slot 2' }).getByRole('menuitem', { name: 'Torch' }).click()
+  await expect(bar.getByRole('button', { name: 'Run Torch' })).toBeVisible()
+  await app.locator('.tt-canvas canvas').click({ position: { x: 5, y: 5 } })
+  await app.keyboard.press('2')
+  await app.locator('.tt-tabs').getByRole('button', { name: /Chat/ }).click()
+  await expect(app.getByRole('list', { name: 'Chat' })).toContainText('lights a torch')
+  // it stays after a reload, and is taken off again
+  await app.reload()
+  await openTable(app)
+  await expect(app.getByRole('toolbar', { name: 'Hotbar' }).getByRole('button', { name: 'Run Torch' })).toBeVisible()
+  await app.getByRole('button', { name: 'Take Torch off the hotbar' }).click()
+  await expect(app.getByRole('toolbar', { name: 'Hotbar' }).getByRole('button', { name: 'Run Torch' })).toHaveCount(0)
 })

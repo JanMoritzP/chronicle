@@ -155,6 +155,7 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 
 - **Scenes.** **+** at the top makes a scene. The **Scene** panel sets its map picture (or a looping video), grid, cell size, lighting, fog of war, weather and notes for the GM.
 - **Scene folders and copies.** Keep scenes in folders, copy a scene, and send some players to another scene while the rest stay.
+- **Scene cards.** The picture button beside the scene list shows every scene as a card with its map. Drag the cards into order, click one to look at it, move the players there from it, and see who is on which scene. The map of the next scene is fetched ahead, so moving on shows it at once.
 - **More than one table.** One world can run several tables, each with its own scenes, chat, combat and settings.
 - **Line up the grid.** The Align tool lines the scene's grid up with a grid drawn in the map picture.
 - **Asset library.** Every picture and sound of the world, searchable by name and tag, with a storage limit.
@@ -166,6 +167,7 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 - **The token menu.** Right-click a token, or press and hold on a phone: damage, heal, target, fight, turn, hide, lock, order, duplicate, delete.
 - **Targets.** **T** puts a ring in your colour round a token for everyone, with its distance.
 - **Keys.** **F** fits the view, **R** turns, **H** hides, **L** locks, **T** targets. Change them in the Table panel.
+- **Creatures from the Library.** With nothing selected, the token panel finds a creature in the Library. Drag it onto the map, or click it to put it in the middle of the view. The first one becomes a page of the world and the next ones use that page. Creatures in the Library view can be dragged onto the map too.
 - **Moving.** Drag a token. It stops at walls, the ruler counts its walking speed, and difficult terrain costs double.
 - **Hidden hit points.** Hide a creature's hit points and players see how hurt it looks, in words and as a bar.
 - **At a glance.** Rest the mouse on a token for its card: hit points, armor class, speed, conditions and how far away it is. Damage and healing rise off a token as numbers, and tokens moved by others slide to where they went.
@@ -204,6 +206,8 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 - **Talking.** \`/me\` for actions, \`/as name\` to speak as someone, \`/ooc\` out of character. A message can be taken back.
 - **Roll cards.** \`/card\` makes a titled card of lines with rolls.
 - **Macros.** Keep chat lines as macros with questions and references to the selected token, in folders, shared by the GM.
+- **Hotbar.** Ten slots along the bottom of the map. Put a macro in one with **+**, or drag it there from the chat, and press **1** to **0** to run it.
+- **Going back in the chat.** **Load older messages** at the top brings back earlier ones, the search finds words anywhere in the chat, and the tabs show only rolls, talk in character or talk out of character. Write \`{{Page title}}\` to link a page.
 - **Into the notes.** Add a chat line to the session page.
 - **Voice and video.** Talk and see each other at the table.
 

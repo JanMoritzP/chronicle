@@ -73,7 +73,8 @@ interface TableState {
   active: string | null
   sceneId: string | null
   tokens: Token[]
-  online: { id: string; username: string; role: TableRole }[]
+  /** who is here; for the GM also the scene each is looking at */
+  online: { id: string; username: string; role: TableRole; scene?: string | null }[]
   members: Who[]
   selected: string[]
   cursors: Record<string, Cursor>
@@ -83,6 +84,10 @@ interface TableState {
   /** how many of the GM's own edits can be taken back and made again; at: when the last new edit was made */
   undo: { undo: number; redo: number; at: number }
   chat: ChatMsg[]
+  /** whether there is older chat to load */
+  chatMore: boolean
+  /** a search through the chat: what was looked for and what holds it */
+  chatFound: { q: string; msgs: ChatMsg[]; more: boolean } | null
   unread: number
   combat: Combat
   drawings: Drawing[]
@@ -125,7 +130,7 @@ interface TableState {
 
 export const useTable = create<TableState>(() => ({
   conn: 'closed', you: null, role: 'spectator', settings: DEFAULT_SETTINGS, scenes: [], active: null, sceneId: null, tokens: [], online: [], members: [],
-  selected: [], cursors: {}, rulers: {}, targets: {}, undo: { undo: 0, redo: 0, at: 0 }, chat: [], unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, selectedDrawing: null, selectedPin: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], regions: { terrain: [], quiet: [] }, shown: null, error: '', tableId: null, tables: [],
+  selected: [], cursors: {}, rulers: {}, targets: {}, undo: { undo: 0, redo: 0, at: 0 }, chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, selectedDrawing: null, selectedPin: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], regions: { terrain: [], quiet: [] }, shown: null, error: '', tableId: null, tables: [],
 }))
 
 type Listener = (m: any) => void
@@ -143,7 +148,7 @@ export function applyMessage(m: any) {
       // after a reconnect the same scene comes back: what the person had selected stays selected
       set((s) => ({
         you: m.you, role: m.you.role, settings: { ...DEFAULT_SETTINGS, ...m.settings }, scenes: m.scenes, active: m.active, sceneId: m.sceneId,
-        handouts: m.handouts ?? [], rolltables: m.rolltables ?? [], decks: m.decks ?? [], jukebox: m.jukebox ?? { tracks: [], playing: [] }, ready: m.ready ?? null, triggers: m.triggers ?? [], tokens: m.tokens, online: m.online, members: m.members ?? [], chat: m.chat ?? [], unread: 0, combat: m.combat ?? NO_COMBAT, drawings: m.drawings ?? [], tiles: m.tiles ?? [], selectedTile: m.sceneId === s.sceneId && (m.tiles ?? []).some((t: Tile) => t.id === s.selectedTile) ? s.selectedTile : null, walls: m.walls ?? [], lights: m.lights ?? [], fog: m.fog ?? null, forgets: m.forgets ?? [], regions: m.regions ?? { terrain: [], quiet: [] },
+        handouts: m.handouts ?? [], rolltables: m.rolltables ?? [], decks: m.decks ?? [], jukebox: m.jukebox ?? { tracks: [], playing: [] }, ready: m.ready ?? null, triggers: m.triggers ?? [], tokens: m.tokens, online: m.online, members: m.members ?? [], chat: m.chat ?? [], chatMore: !!m.chatMore, chatFound: null, unread: 0, combat: m.combat ?? NO_COMBAT, drawings: m.drawings ?? [], tiles: m.tiles ?? [], selectedTile: m.sceneId === s.sceneId && (m.tiles ?? []).some((t: Tile) => t.id === s.selectedTile) ? s.selectedTile : null, walls: m.walls ?? [], lights: m.lights ?? [], fog: m.fog ?? null, forgets: m.forgets ?? [], regions: m.regions ?? { terrain: [], quiet: [] },
         selected: m.sceneId === s.sceneId ? s.selected.filter((id) => m.tokens.some((t: Token) => t.id === id)) : [], cursors: {}, rulers: {}, targets: {},
       }))
       break
@@ -162,6 +167,7 @@ export function applyMessage(m: any) {
     case 'walls': set((s) => (m.sceneId === s.sceneId ? { walls: m.walls } : {})); break
     case 'lights': set((s) => (m.sceneId === s.sceneId ? { lights: m.lights } : {})); break
     case 'fog.reset': set((s) => (m.sceneId === s.sceneId ? { fog: null, forgets: [] } : {})); break
+    case 'scenes': set({ scenes: m.scenes }); break
     case 'scene': set((s) => ({ scenes: upsert(s.scenes, m.scene).sort((a, b) => a.sort - b.sort), ...(m.active ? { active: m.active } : {}) })); break
     case 'scene.remove': set((s) => ({ scenes: s.scenes.filter((x) => x.id !== m.id), active: m.active })); break
     case 'active': set({ active: m.id }); break
@@ -179,8 +185,13 @@ export function applyMessage(m: any) {
       const { [m.user]: _gone, ...rest } = s.rulers
       return { rulers: m.points ? { ...rest, [m.user]: { user: m.user, name: m.name, points: m.points } } : rest }
     }); break
-    case 'chat.msg': set((s) => ({ chat: [...s.chat.slice(-299), m.msg], unread: m.msg.userId === s.you?.id ? s.unread : s.unread + 1 })); break
-    case 'chat.remove': set((s) => ({ chat: s.chat.filter((x) => x.id !== m.id) })); break
+    case 'chat.page': set((s) => {
+      if (m.q) return { chatFound: { q: m.q, msgs: m.before && s.chatFound?.q === m.q ? [...m.msgs, ...(s.chatFound?.msgs ?? [])] : m.msgs, more: m.more } }
+      const have = new Set(s.chat.map((x) => x.id))
+      return { chat: [...m.msgs.filter((x: ChatMsg) => !have.has(x.id)), ...s.chat], chatMore: m.more }
+    }); break
+    case 'chat.msg': set((s) => ({ chat: [...s.chat.slice(-1999), m.msg], unread: m.msg.userId === s.you?.id ? s.unread : s.unread + 1 })); break
+    case 'chat.remove': set((s) => ({ chat: s.chat.filter((x) => x.id !== m.id), chatFound: s.chatFound && { ...s.chatFound, msgs: s.chatFound.msgs.filter((x) => x.id !== m.id) } })); break
     case 'handouts': set((s) => ({ handouts: m.handouts, shown: s.shown && m.handouts.some((h: Handout) => h.id === s.shown!.id) ? m.handouts.find((h: Handout) => h.id === s.shown!.id) : null })); break
     case 'rolltables': set({ rolltables: m.tables }); break
     case 'decks': set({ decks: m.decks }); break
@@ -279,7 +290,7 @@ export function leaveTable() {
   const s = socket
   socket = null
   s?.close()
-  set({ conn: 'closed', you: null, role: 'spectator', scenes: [], tokens: [], sceneId: null, active: null, selected: [], cursors: {}, rulers: {}, targets: {}, online: [], members: [], chat: [], unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '', tables: [] })
+  set({ conn: 'closed', you: null, role: 'spectator', scenes: [], tokens: [], sceneId: null, active: null, selected: [], cursors: {}, rulers: {}, targets: {}, online: [], members: [], chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '', tables: [] })
 }
 
 /** Sends a message; an operation id comes back with a refusal so the cause can be shown. */
