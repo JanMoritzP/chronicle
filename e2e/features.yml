@@ -687,7 +687,7 @@ areas:
       - id: table.chat
         name: "Chat and dice: a roll is shown to everyone, a whisper only to its target"
         files: [web/src/components/TableParts.tsx]
-      - id: table.card
+      - id: table.roll-card
         name: "Roll templates: a titled card of lines with rolls, typed with /card"
         files: [web/src/components/TableParts.tsx, server/src/chat.ts]
       - id: table.cone

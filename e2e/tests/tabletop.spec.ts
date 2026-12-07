@@ -1697,7 +1697,7 @@ test('a token has a walking speed the drag ruler counts against', { tag: '@featu
   await expect(app.getByLabel('Walking speed')).toHaveValue('30')
 })
 
-test('a roll template shows as a card with its rolls', { tag: '@feature:table.card' }, async ({ app }) => {
+test('a roll template shows as a card with its rolls', { tag: '@feature:table.roll-card' }, async ({ app }) => {
   await openTable(app)
   await makeScene(app, 'Armory')
   await app.locator('.tt-tabs').getByRole('button', { name: /Chat/ }).click()
