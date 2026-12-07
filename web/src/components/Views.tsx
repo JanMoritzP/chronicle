@@ -7,6 +7,7 @@ import { PreviouslyOn } from './PreviouslyOn'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { BackupsSection } from './Backups'
+import { SheetPdfSection } from './SheetPdf'
 import { ago, unresolvedByName } from '../lib/data'
 import { ACTION_LABELS, DEFAULT_BINDINGS, eventToCombo, prettyCombo, type Action } from '../lib/keys'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
@@ -618,6 +619,7 @@ export function SettingsView({ section }: { section?: string }) {
     { id: 'accounts', label: 'Accounts', show: owner, body: <AccountsSection /> },
     { id: 'backups', label: 'Backups', show: owner, body: <BackupsSection /> },
     { id: 'plugins', label: 'Plugins', show: owner, body: <PluginsSection /> },
+    { id: 'sheetpdf', label: 'Character sheet PDF', show: owner, body: <SheetPdfSection /> },
     { id: 'desktop', label: 'Desktop app', show: IN_DESKTOP_APP, body: <DesktopSettings /> },
     { id: 'me', label: 'My account', show: true, body: <MyAccountSection /> },
   ].filter((s) => s.show)

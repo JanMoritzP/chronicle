@@ -71,7 +71,7 @@ Keep HTTPS on in Cloudflare. The server trusts the proxy headers, so the session
 |---|---|---|
 | `PORT` | 3000 | |
 | `HOST` | 0.0.0.0 | |
-| `DATA_DIR` | `/data` in Docker | database, uploads, maps, backups, the Open5e library (`library.db`, `library.log`) |
+| `DATA_DIR` | `/data` in Docker | database, uploads, maps, backups, the Open5e library (`library.db`, `library.log`), the blank character sheet PDF the owner adds (`character-sheet.pdf`) |
 | `ADMIN_USER` | gm | first start only |
 | `ADMIN_PASSWORD` | | first start only, min 8 chars |
 | `ADMIN_PORT` | 3001 | port of the admin dashboard; `0` turns it off |

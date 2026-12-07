@@ -160,6 +160,8 @@ export type LibraryCategory = 'creature' | 'magicitem' | 'item' | 'spell' | 'cla
   | 'weaponproperty' | 'damagetype' | 'skill' | 'ability' | 'school' | 'language' | 'creaturetype' | 'alignment' | 'size' | 'rule'
   /** homebrew only: any other page (a place, a god, a piece of lore) */
   | 'page'
+/** The blank character sheet PDF the server owner uploaded for Export as PDF. */
+export interface SheetPdfStatus { uploaded: boolean; size?: number; at?: number }
 export interface LibraryStatus { count: number; /** entries from Open5e, the rest is homebrew */ open5e: number; version: number; byCategory: Record<string, number>; updatedAt: number | null; running: boolean; phase: string; error: string | null }
 /** One row per entry: key, category, name, source key, short description. */
 export type LibraryRow = [string, LibraryCategory, string, string, string]

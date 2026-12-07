@@ -1,6 +1,6 @@
 import { useRules } from '../lib/pack'
 import type { SheetSection } from '../lib/systems'
-import { Heart, ImageIcon, Moon, Plus, Shield, Trash2, X } from 'lucide-react'
+import { FileDown, Heart, ImageIcon, Moon, Plus, Shield, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import {
   ABILITIES, SKILLS, abilityMod, armorClass, characterLevel, characterSpeedText, checkBonus, initiativeAdvantage, initiativeBonus, levelForXp, longRestPatch, passivePerception, patchSheetLocal, proficiency, saveBonus, signed, skillBonus, skillRoll, speedBonus, spellAttack, spellDC, XP_LEVELS,
@@ -25,6 +25,8 @@ import { EntryLink, FeatureLink, ListLinks, SheetLinksHost, type Origin } from '
 import { SpellBook } from './SpellBook'
 import { makeLinker, useAutoLinks } from './useAutoLinks'
 import { HpBar } from './HpBar'
+import { alertDialog, confirmDialog } from '../lib/dialog'
+import { useSheetPdf } from './SheetPdf'
 
 // A player character: the same sheet as a creature, with what a player tracks through a game. Editable by people who can edit the page;
 // everything derived (modifiers, saves, skills, spell save DC) is worked out from the level and the proficiencies.
@@ -51,6 +53,37 @@ export function Bubbles({ total, used, onChange, label }: { total: number; used:
       ))}
     </span>
   )
+}
+
+function saveFile(blob: Blob, name: string) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
+
+/** The portrait as PNG or JPEG, the two kinds a PDF can hold; a WebP or AVIF upload is drawn onto a canvas and saved as PNG. */
+async function portraitImage(url: string): Promise<{ bytes: Uint8Array; png: boolean }> {
+  const blob = await (await fetch(url)).blob()
+  if (blob.type === 'image/png' || blob.type === 'image/jpeg') return { bytes: new Uint8Array(await blob.arrayBuffer()), png: blob.type === 'image/png' }
+  const bitmap = await createImageBitmap(blob)
+  const canvas = document.createElement('canvas')
+  canvas.width = bitmap.width
+  canvas.height = bitmap.height
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0)
+  const png = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/png'))
+  if (!png) throw new Error('The portrait could not be converted')
+  return { bytes: new Uint8Array(await png.arrayBuffer()), png: true }
+}
+
+/** The filled 5e character sheet PDF. pdf-lib is loaded only now, so the app does not carry it until someone exports. */
+async function exportPdf(sheet: Sheet, file: string, portrait?: string) {
+  const [{ characterPdf }, template] = await Promise.all([import('../lib/pdfSheet'), api.sheetPdf()])
+  // the picture is a nice extra: a portrait that cannot be read leaves the frame empty rather than stopping the export
+  const picture = portrait ? await portraitImage(portrait).catch(() => null) : null
+  const bytes = await characterPdf(sheet, template, picture)
+  saveFile(new Blob([bytes], { type: 'application/pdf' }), `${file}.pdf`)
 }
 
 const mark = (p: Proficiency | undefined) => (p === 'e' ? '◆' : p === 'p' ? '●' : '○')
@@ -104,6 +137,20 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
   const ratio = sheet.hp.max ? Math.max(0, Math.min(1, cur / sheet.hp.max)) : 0
   const [adding, setAdding] = useState('')
   const [levelling, setLevelling] = useState(false)
+  const [pdfBusy, setPdfBusy] = useState(false)
+  // the blank sheet is uploaded by the server owner; until then only the owner sees the button, which says where to add it
+  const pdfReady = useSheetPdf()
+  const owner = useStore((s) => s.user?.role === 'owner')
+  const toPdf = async () => {
+    if (!pdfReady) {
+      if (await confirmDialog('Export as PDF fills in the printable 5e character sheet. Add the blank, fillable sheet once in Settings, and everyone on this server can use it.', { title: 'No blank character sheet yet', okLabel: 'Open Settings' })) useStore.getState().navigate({ type: 'settings', section: 'sheetpdf' })
+      return
+    }
+    setPdfBusy(true)
+    await exportPdf(sheet, file, pictures?.portrait).catch((e) => alertDialog(`The PDF could not be made: ${e.message}`))
+    setPdfBusy(false)
+  }
+  const file = (sheet.name || 'character').replace(/[^\w\- ]+/g, '').trim() || 'character'
   // every change brings what follows from it: the attack texts worked out again from the new numbers (derived.ts)
   const act = (patch: SheetPatch) => set?.({ ...patch, ...characterDerived(sheet, patchSheetLocal(sheet, patch)) })
   /** A counter of a feature's uses: circles for a few, a number for a pool (Lay on Hands). */
@@ -219,7 +266,8 @@ export function CharacterSheet({ sheet, set, roll, pictures }: { sheet: Sheet; s
           {canSet && <button className="btn sm" title={`Full hit points, every spell slot and use back, ${sheet.ruleset === '5e-2024' ? 'all' : 'half'} the hit dice back`} onClick={() => act(longRestPatch(sheet))}><Moon size={12} /> Long rest</button>}
           <span className="grow" />
           {edit && pictures?.set && <PictureSlots pictures={pictures} />}
-          <button className="btn ghost sm" title="Save this character as a file to share or keep" onClick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(exportCharacter(sheet), null, 2)], { type: 'application/json' })); a.download = `${(sheet.name || 'character').replace(/[^\w\- ]+/g, '').trim() || 'character'}.chronicle-character.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000) }}>Export this character</button>
+          <button className="btn ghost sm" title="Save this character as a file to share or keep" onClick={() => saveFile(new Blob([JSON.stringify(exportCharacter(sheet), null, 2)], { type: 'application/json' }), `${file}.chronicle-character.json`)}>Export this character</button>
+          {(pdfReady || owner) && <button className="btn ghost sm" disabled={pdfBusy} title="Fill in the printable 5e character sheet (PDF) with this character" onClick={() => void toPdf()}><FileDown size={12} /> {pdfBusy ? 'Making the PDF' : 'Export as PDF'}</button>}
         </div>
       </header>
 

@@ -105,7 +105,7 @@ Type **/** at the start of a line or after a space. The menu lists everything in
 - **Play from the sheet.** Click any number to roll it. Cast a spell to spend a slot (it asks which when a higher one would do) and roll its damage. Track hit points, hit dice, death saves, rests, inspiration, items, coins, weight and attunement.
 - **Level up.** The level up button adds hit points, hit dice, slots and class features, and asks for subclasses, expertise, feats or an Epic Boon where the rules give them.
 - **Spells.** Pick spells from the class list, count them as known or prepared, and prepare them for the day.
-- **Import and export a character.** From Foundry, D&D Beyond, Roll20 or Pathbuilder (Pathfinder 2e), and out as a file.
+- **Import and export a character.** From Foundry, D&D Beyond, Roll20 or Pathbuilder (Pathfinder 2e), and out as a file, or as the printable 5e character sheet (Export as PDF).
 - **Who plays it.** A character names who plays it; that person may change its sheet. A GM can turn a Person page into a player character.
 - **Pictures.** A portrait, a token picture and a banner behind the sheet.
 - **Monsters.** A Monster page starts from a creature of the library or a blank stat block, and its numbers are changed in place. Legendary actions, recharges and uses per day are counted.

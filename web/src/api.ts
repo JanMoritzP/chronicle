@@ -2,7 +2,7 @@ import { get, set } from 'idb-keyval'
 import type { Calendar } from './lib/calendar'
 import type { PackData } from './lib/systems'
 import type { DungeonPreset } from './tabletop/dungeon'
-import type { AccessRule, Member, PartyMember, TableInfo, WorldRole, BuilderEntry, ClassSpell, HomebrewEntry, LibraryCollection, LibraryCollectionEntry, CommentItem, Macro, Encounter, EncounterBody, Invite, Person, LibraryEntry, LibraryIndex, LibraryStatus, BackupInfo, PluginInfo, Bootstrap, EventRow, FullPage, MapFull, MapItem, MapLayer, CopyPreview, CopyResult, GameSession, MapMeta, PageType, PageVersion, Relation, StatsResult, StatTemplateRow, Template, TodoItem, User, Workspace, WorldSettings, Answer, MyPrefs, WhatsNew } from './types'
+import type { AccessRule, Member, PartyMember, TableInfo, WorldRole, BuilderEntry, ClassSpell, HomebrewEntry, LibraryCollection, LibraryCollectionEntry, CommentItem, Macro, Encounter, EncounterBody, Invite, Person, LibraryEntry, LibraryIndex, LibraryStatus, SheetPdfStatus, BackupInfo, PluginInfo, Bootstrap, EventRow, FullPage, MapFull, MapItem, MapLayer, CopyPreview, CopyResult, GameSession, MapMeta, PageType, PageVersion, Relation, StatsResult, StatTemplateRow, Template, TodoItem, User, Workspace, WorldSettings, Answer, MyPrefs, WhatsNew } from './types'
 
 /** what the search finds besides pages (map markers, handouts, sessions), each as this person may see it */
 export interface BoardCard { id: string; kind: 'note' | 'page'; x: number; y: number; w?: number; text?: string; pageId?: string; color?: number }
@@ -112,6 +112,20 @@ export const api = {
     const data = await r.json().catch(() => null)
     if (!r.ok) throw new ApiError(r.status, data?.error ?? r.statusText)
     return data.url as string
+  },
+  sheetPdfStatus: () => req<SheetPdfStatus>('GET', '/api/sheet-pdf/status'),
+  deleteSheetPdf: () => req<SheetPdfStatus>('DELETE', '/api/sheet-pdf'),
+  async uploadSheetPdf(bytes: Blob): Promise<SheetPdfStatus> {
+    const r = await fetch('/api/sheet-pdf', { method: 'PUT', headers: { 'content-type': 'application/pdf', 'x-client-id': clientId }, body: bytes })
+    const data = await r.json().catch(() => null)
+    if (!r.ok) throw new ApiError(r.status, data?.error ?? r.statusText)
+    return data as SheetPdfStatus
+  },
+  /** The blank sheet itself, for filling in. */
+  async sheetPdf(): Promise<ArrayBuffer> {
+    const r = await fetch('/api/sheet-pdf', { headers: { 'x-client-id': clientId } })
+    if (!r.ok) throw new ApiError(r.status, (await r.json().catch(() => null))?.error ?? r.statusText)
+    return r.arrayBuffer()
   },
   todos: (ws: string) => req<TodoItem[]>('GET', `/api/workspaces/${ws}/todos`),
   patchTodo: async (pageId: string, todoId: string, b: { done?: boolean; message?: string; due?: string | null; who?: string | null }) => {

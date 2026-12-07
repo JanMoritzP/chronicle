@@ -8,6 +8,7 @@ import { resetTable } from './table.js'
 import { config } from './config.js'
 import { db, migrate, SCHEMA_VERSION, schemaVersionOf } from './db.js'
 import { zipStream, type ZipEntry } from './zip.js'
+import { sheetPdfFile } from './routes/sheetpdf.js'
 
 const dir = () => path.join(config.dataDir, 'backups')
 const NAME = /^[\w.-]+\.db$/
@@ -90,6 +91,7 @@ function* fullArchive(snapshot: string): Generator<ZipEntry> {
   yield { name: 'dnd.db', data: { file: snapshot } }
   const up = path.join(config.dataDir, 'uploads')
   if (fs.existsSync(up)) for (const f of fs.readdirSync(up)) yield { name: `uploads/${f}`, data: { file: path.join(up, f) }, store: true }
+  if (fs.existsSync(sheetPdfFile())) yield { name: 'character-sheet.pdf', data: { file: sheetPdfFile() }, store: true }
   const maps = path.join(config.dataDir, 'maps')
   if (fs.existsSync(maps)) {
     for (const id of fs.readdirSync(maps)) {
@@ -97,7 +99,7 @@ function* fullArchive(snapshot: string): Generator<ZipEntry> {
       for (const f of fs.readdirSync(d)) if (f.startsWith('source.')) yield { name: `maps/${id}/${f}`, data: { file: path.join(d, f) }, store: true }
     }
   }
-  yield { name: 'README.txt', data: Buffer.from('Chronicle full backup.\nTo restore on a fresh install: stop the server, put dnd.db, uploads/ and maps/ into the data directory, start it again.\nMap tiles are rebuilt from the source images on start.\n') }
+  yield { name: 'README.txt', data: Buffer.from('Chronicle full backup.\nTo restore on a fresh install: stop the server, put dnd.db, uploads/, maps/ and character-sheet.pdf (if there is one) into the data directory, start it again.\nMap tiles are rebuilt from the source images on start.\n') }
 }
 
 export async function backupRoutes(app: FastifyInstance) {
