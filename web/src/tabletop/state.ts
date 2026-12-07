@@ -131,6 +131,10 @@ interface TableState {
   sound: { url: string; volume: number; n: number } | null
   /** only the GM is sent these */
   triggers: Trigger[]
+  /** someone the GM speaks as, shown large to the others for a while */
+  speaker: { name: string; portrait: string; at: number } | null
+  /** for the GM: how the page of the one they speak as says to play them */
+  speaking: { name: string; pageId: string; title: string; portrait: string; notes: { heading: string; text: string }[] } | null
   /** the GM's cue sheet, and the cue played last */
   cues: { cues: Cue[]; at: string | null }
   /** the outlines of difficult terrain and of places with no weather on this scene, from its regions */
@@ -146,7 +150,7 @@ interface TableState {
 
 export const useTable = create<TableState>(() => ({
   conn: 'closed', waiting: 0, you: null, role: 'spectator', settings: DEFAULT_SETTINGS, scenes: [], active: null, sceneId: null, tokens: [], online: [], members: [],
-  selected: [], cursors: {}, rulers: {}, targets: {}, undo: { undo: 0, redo: 0, at: 0 }, chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, selectedDrawing: null, selectedPin: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, sound: null, triggers: [], cues: { cues: [], at: null }, regions: { terrain: [], quiet: [] }, shown: null, error: '', tableId: null, tables: [],
+  selected: [], cursors: {}, rulers: {}, targets: {}, undo: { undo: 0, redo: 0, at: 0 }, chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, selectedDrawing: null, selectedPin: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, sound: null, triggers: [], cues: { cues: [], at: null }, speaker: null, speaking: null, regions: { terrain: [], quiet: [] }, shown: null, error: '', tableId: null, tables: [],
 }))
 
 type Listener = (m: any) => void
@@ -213,6 +217,8 @@ export function applyMessage(m: any) {
     case 'decks': set({ decks: m.decks }); break
     case 'triggers': set({ triggers: m.triggers }); break
     case 'cues': set({ cues: { cues: m.cues ?? [], at: m.at ?? null } }); break
+    case 'speaker': set({ speaker: { name: m.name, portrait: m.portrait, at: Date.now() } }); break
+    case 'speaking': set({ speaking: { name: m.name, pageId: m.pageId, title: m.title, portrait: m.portrait ?? '', notes: m.notes ?? [] } }); break
     case 'regions': set((s) => (m.sceneId === s.sceneId ? { regions: { terrain: m.terrain, quiet: m.quiet } } : {})); break
     case 'jukebox': set({ jukebox: { tracks: m.tracks, playing: m.playing, fade: m.fade ?? 0 } }); break
     case 'sound': set((s) => ({ sound: { url: m.url, volume: m.volume ?? 1, n: (s.sound?.n ?? 0) + 1 } })); break
@@ -324,7 +330,7 @@ export function leaveTable() {
   const s = socket
   socket = null
   s?.close()
-  set({ conn: 'closed', waiting: 0, you: null, role: 'spectator', scenes: [], tokens: [], sceneId: null, active: null, selected: [], cursors: {}, rulers: {}, targets: {}, online: [], members: [], chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], cues: { cues: [], at: null }, shown: null, error: '', tables: [] })
+  set({ conn: 'closed', waiting: 0, you: null, role: 'spectator', scenes: [], tokens: [], sceneId: null, active: null, selected: [], cursors: {}, rulers: {}, targets: {}, online: [], members: [], chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], cues: { cues: [], at: null }, speaker: null, speaking: null, shown: null, error: '', tables: [] })
 }
 
 /** Sends a message; an operation id comes back with a refusal so the cause can be shown. */

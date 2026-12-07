@@ -2255,6 +2255,29 @@ check('deleting the active scene moves the table to another', gone?.active === c
   await sleep(300)
 }
 
+// the GM speaks as someone of the wiki: the others see the portrait, the GM how to play them
+{
+  const title = 'Mayor Speaks ' + suffix
+  const content = { type: 'doc', content: [
+    { type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: 'Look and voice' }] },
+    { type: 'paragraph', content: [{ type: 'text', text: 'Booming, laughs at his own jokes.' }] },
+    { type: 'callout', attrs: { kind: 'secret' }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Owes the guild.' }] }] },
+  ] }
+  const mayor = (await call('POST', `/api/workspaces/${ws}/pages`, { title, content, props: { portrait: '/api/uploads/mayor-face' } }, gmCookie)).data
+  const n = gm.mark(), pn = pa.mark()
+  gm.send({ t: 'chat', text: `/as "${title}" Welcome to our town.` })
+  await sleep(400)
+  const seen = pa.since(pn, (m) => m.t === 'speaker').at(-1)
+  check('the players see the portrait of the one the GM speaks as', seen?.portrait === '/api/uploads/mayor-face' && seen.name === title)
+  const notes = gm.since(n, (m) => m.t === 'speaking').at(-1)
+  check('the GM is shown their voice and secret from the page', notes?.pageId === mayor.id && notes.notes.some((x) => x.text.includes('Booming')) && notes.notes.some((x) => x.heading === 'Secret' && x.text === 'Owes the guild.'), JSON.stringify(notes?.notes))
+  check('the players are not', !pa.since(pn, (m) => m.t === 'speaking').length)
+  const plain = pa.mark()
+  gm.send({ t: 'chat', text: 'Just the GM talking.' })
+  await sleep(300)
+  check('talking as oneself shows no one', !pa.since(plain, (m) => m.t === 'speaker').length)
+}
+
 for (const c of [gm, gm2, pa, pb, sp]) c.sock.close()
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await call('DELETE', `/api/workspaces/${ws2}`, null, gmCookie)

@@ -33,6 +33,7 @@ import { packDamageTypes } from './pack.js'
 import { addEffect, effectsOf, MAX_EFFECTS, modsOf, tick, withEffects } from './effects.js'
 import { levelOnPage } from './pageAccess.js'
 import { discover } from './discover.js'
+import { speakerNotes } from './speaker.js'
 import { encounterRow } from './routes/encounters.js'
 import {
   canCreateToken, canEditStats, canMoveToken, canPing, canRuler, canSeeToken, clientMessage, FULL_GM_ONLY, isFullGm, makeLimiter, parseSettings, redact, roleAt, settingsSchema,
@@ -799,6 +800,23 @@ const triggerJson = (t: TriggerDb) => {
  * Only the GM is told about regions: a player must not learn where the traps are. What a place is like is another matter: everyone's
  * screen is sent the outlines of difficult terrain (for the cost of a walk) and of places with no weather, and nothing else.
  */
+// ---------- the GM speaking as someone ----------
+
+/**
+ * The GM speaks as someone (/as Mayor): a token of that name on the scene the GM looks at, or else a page of that title. The others
+ * see the portrait large; the GM is shown how the page says to play them (voice, manner, what they know, secrets).
+ */
+function speakAs(ws: string, c: Conn, name: string) {
+  const tok = c.scene ? db.prepare('SELECT page_id, image FROM tokens WHERE scene_id = ? AND name = ? COLLATE NOCASE LIMIT 1').get(c.scene, name.trim()) as { page_id: string | null; image: string } | undefined : undefined
+  const page = (tok?.page_id
+    ? db.prepare('SELECT id, title, props, content FROM pages WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL').get(tok.page_id, W(ws))
+    : db.prepare('SELECT id, title, props, content FROM pages WHERE workspace_id = ? AND deleted_at IS NULL AND title = ? COLLATE NOCASE LIMIT 1').get(W(ws), name.trim())) as { id: string; title: string; props: string; content: string } | undefined
+  const portrait = parse<{ portrait?: unknown }>(page?.props ?? '{}', {}).portrait
+  const picture = typeof portrait === 'string' && portrait ? portrait : tok?.image ?? ''
+  if (picture) for (const x of inWorld(ws)) if (x.role !== 'gm') send(x, { t: 'speaker', name, portrait: picture })
+  if (page) send(c, { t: 'speaking', name, pageId: page.id, title: page.title, portrait: picture, notes: speakerNotes(parse(page.content, null)) })
+}
+
 // ---------- the cue sheet ----------
 
 interface CueDb { id: string; sort: number; name: string; steps: string; played_at: number | null }
@@ -1972,6 +1990,7 @@ async function handle(c: Conn, m: ClientMessage) {
       db.prepare('INSERT INTO chat_messages(id,workspace_id,table_id,user_id,name,ts,kind,to_ids,parts) VALUES(?,?,?,?,?,?,?,?,?)').run(msg.id, W(ws), T(ws), msg.userId, name, msg.ts, msg.kind, JSON.stringify(to), JSON.stringify(msg.parts))
       db.prepare('DELETE FROM chat_messages WHERE workspace_id = ? AND ts < ?').run(W(ws), msg.ts - 90 * 24 * 3600 * 1000)
       for (const x of inWorld(ws)) if (readable(msg, x.user.id, x.role === 'gm')) send(x, { t: 'chat.msg', msg: chatJson(msg, x.user.id, x.role === 'gm') })
+      if (gm && name !== c.user.username && (parsed.kind === 'say' || parsed.kind === 'emote')) speakAs(ws, c, name)
       return
     }
     case 'chat.older': {

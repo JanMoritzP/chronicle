@@ -973,6 +973,15 @@ table.simple td, table.simple th { padding: 6px 8px; border-bottom: 1px solid va
 .map-dot.sel i { box-shadow: 0 0 0 3px rgba(255, 255, 255, .85), 0 0 0 5px var(--c); }
 .map-dot span { position: absolute; left: 22px; top: -1px; white-space: nowrap; font-size: 12.5px; font-weight: 600; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; pointer-events: none; }
 .map-dot.kept i { opacity: .55; border-style: dashed; }
+.tt-speaker { position: absolute; left: 16px; bottom: 64px; z-index: 25; margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px; border-radius: 14px; background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow); pointer-events: none; animation: tt-speaker-in .35s ease-out; }
+.tt-speaker img { width: min(240px, 30vw); aspect-ratio: 1; object-fit: cover; border-radius: 10px; }
+.tt-speaker figcaption { font-weight: 700; font-size: 18px; }
+.tt-screen .tt-speaker img { width: min(360px, 32vw); }
+@keyframes tt-speaker-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tt-speaker { animation: none; } }
+.tt-speaking { position: absolute; right: 12px; bottom: 64px; z-index: 25; width: min(320px, 80%); max-height: 55%; overflow: auto; padding: 10px; border-radius: 12px; background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow); }
+.tt-speaking img { width: 36px; height: 36px; object-fit: cover; border-radius: 8px; }
+.tt-speaking-note p { margin: 2px 0 8px; white-space: pre-line; font-size: 13.5px; }
 .tt-screen-root { position: fixed; inset: 0; background: var(--bg); }
 .tt-screen-root .tt { height: 100%; cursor: none; }
 .tt-screen-wait { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); background: var(--bg); }

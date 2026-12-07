@@ -20,6 +20,7 @@ import { AudioPlayer } from './TableAudio'
 import { TriggersSection } from './TableTriggers'
 import { RoomKey } from './TableRooms'
 import { CueSheet } from './TableCues'
+import { SpeakerCard, SpeakingNotes } from './TableSpeaker'
 import { PreloadNext, SceneStrip } from './TableScenes'
 import { SummonFields } from './TableSummon'
 import { FoundPages } from './FoundPages'
@@ -662,6 +663,8 @@ export function TableView({ screen }: { screen?: { table: string | null } } = {}
           )}
           {stats && <div className="tt-stats-badge" role="status" aria-label="Performance">{stats}</div>}
           <DiceTray />
+          {!gm && <SpeakerCard />}
+          {gm && !screen && <SpeakingNotes />}
           <TurnTimer className="tt-timer-map" />
           {scene && role !== 'spectator' && <Hotbar taken={Object.values(keys)} />}
           {CALLS && <CallPanel />}
