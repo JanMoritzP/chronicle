@@ -2,6 +2,37 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.123.0 (2026-12-07)
+
+### Features
+- the cue sheet and downtime between sessions can be turned off for a world, travel with the party goes with Travel on maps, the tabletop audit says what of its second pass is built, and the new features are in the test catalog
+- play by post: a table can go on over days, telling whoever is away when their turn comes, and players write what their characters do between sessions for the GM to answer
+- battle reports: pick a fight in the replay to see its key moments round by round, write it into a page with a picture of how it ended, or save it as a short video for the group
+- travel on the world map: mark the party, click where it goes, and the date moves on by the days the road takes while the regions on the way roll for encounters that open as scenes at the table
+- when the GM speaks as someone of the wiki, the players see their portrait large and the GM sees how their page says to play them
+- a screen for groups that meet in person: a TV shows the map as the party sees it and the order of play, with nothing to click, while phones stay each player's own
+- a cue sheet for the session: line up scenes, sound, handouts, creatures that come out and words to say, then play them one after another with one key
+- a generated dungeon keeps its room key at the table: read a room aloud, show it through the fog, let it show itself and speak when the party walks in, or write the key into a page
+- the world remembers what happens at the table: characters meet the people they come upon, rests move the clock, places played are marked on the world map, the GM hands loot onto sheets, and the recap with its highlights goes into the session page
+- pages the players come upon at the table (a token on the map, a pin, a handout naming them) can be shown to them by themselves or after the GM agrees, and say in which session they were found
+- the map holds still for people who ask for less motion, text at the table can be larger, and a screen reader is told what the map shows, whose turn it is and where a moved token went
+- a load test puts a full table on a dark, fogged scene with walls, lights and sixty creatures and measures how fast every move comes back
+- chat written and tokens moved while the table's connection is down wait and are sent when it is back, and the notice at the top says how many wait
+- spectators see what the party sees under the fog and in the dark, so a stream or a screen at the table gives nothing away, and the GM can still show them the whole map
+- players call summons and familiars beside their own tokens without the right to add any token, they act right after their caller in a fight, and are dismissed again
+- an attack on the map shows how far away the target is and the cover the walls and creatures give it, cover counts against the roll, long range rolls with disadvantage and an attack out of range asks first
+- walls are picked with a click or a box and changed together, cut in two and joined, and a light can follow a door, the hour of the day or a region someone steps into
+- the order of play is dragged into shape, the surprised lose their first turn, actions can be readied, a turn timer counts down on the map, and abilities that recharge on a die are rolled for at the start of the creature's turn
+- a sound board plays a sound once for everyone, each track has its own loudness, music fades in and out and keeps playing after the server restarts, and panels of the table open in windows of their own for a second screen
+- the GM sees every scene as a card with its map, drags them into order and sees who is on which, creatures of the Library go straight onto the map, the chat loads older messages, finds words, has tabs for rolls and talk and links pages, and macros sit in a hotbar run with the keys 1 to 0
+- triggers become regions: an outline clicked on the map with several things that happen when a token comes in, goes out or starts its turn there (damage, a condition, moving it, tracks, handouts, words), and regions can be difficult terrain or keep the rain and snow out
+- height counts in distances, reach, opportunity attacks, spell areas and sight, walls can be low enough to fly over, a token can carry several named auras with some for the GM only, and a spell area can move with its token
+- the GM shows players a whole room in one click, a shape or a brush stroke through the fog, puts the fog back over an area so players forget it, and can make one player forget the map
+- tokens moved by others slide to where they went, damage and healing rise off a token as numbers, resting the mouse on a token shows its card, and a token at 0 hit points fades and lies under the others, with fallen creatures taken out of the fight if the table says so
+
+### Bug Fixes
+- the test catalog gives roll templates their own id, so the sheet card and the roll card are counted apart
+
 ## 0.122.0 (2026-12-06)
 
 ### Features
