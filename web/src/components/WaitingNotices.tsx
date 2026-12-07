@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { dismiss, useNotices } from '../lib/notices'
 import { useStore } from '../store'
 import { useFeature } from '../lib/useFeature'
@@ -7,7 +8,9 @@ import { rememberTable } from '../tabletop/state'
 
 export function WaitingNotices() {
   const wsId = useStore((s) => s.wsId)
-  const list = useNotices((s) => s.list.filter((n) => n.ws === wsId))
+  // the store gives back its own list; a list made in the selector would be new on every read and never settle
+  const all = useNotices((s) => s.list)
+  const list = useMemo(() => all.filter((n) => n.ws === wsId), [all, wsId])
   const on = useFeature('tabletop')
   if (!list.length || !on || !wsId) return null
   const go = (table: string | null) => { rememberTable(wsId, table); useStore.getState().navigate({ type: 'tabletop' }) }

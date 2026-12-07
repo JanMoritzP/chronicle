@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Pencil, Play, Plus, SkipBack, SkipForward, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { confirmDialog } from '../lib/dialog'
 import { sendTable, useTable, type Cue, type CueSteps } from '../tabletop/state'
 import { Select } from './Select'
@@ -66,7 +66,9 @@ export function CueSheet({ keyNext, keyBack }: { keyNext: string; keyBack: strin
 
 function CueForm({ value, onSave, onCancel }: { value: { id?: string; name: string; steps: CueSteps }; onSave: (v: { id?: string; name: string; steps: CueSteps }) => void; onCancel: () => void }) {
   const scenes = useTable((s) => s.scenes)
-  const tracks = useTable((s) => s.jukebox.tracks.filter((t) => !t.board))
+  // the store gives back its own list; a list made in the selector would be new on every read and never settle
+  const allTracks = useTable((s) => s.jukebox.tracks)
+  const tracks = useMemo(() => allTracks.filter((t) => !t.board), [allTracks])
   const handouts = useTable((s) => s.handouts)
   const tokens = useTable((s) => s.tokens)
   const selected = useTable((s) => s.selected)
