@@ -396,6 +396,11 @@ areas:
       - id: maps.tools
         name: "Select, measure, layers, settings and zoom"
         files: [web/src/components/MapView.tsx]
+      - id: maps.party-travel
+        name: "Travel with the party marker: the date moves on, and regions on the way roll for encounters that open as scenes"
+        files: [web/src/components/MapView.tsx, web/src/components/MapInspector.tsx, server/src/travel.ts]
+        status: planned
+        note: Covered by scripts/smoke-table.mjs and test-travel.ts; no end-to-end test yet.
       - id: maps.page-pin
         name: "Pin a page with /pin"
         files: [web/src/components/PageWorld.tsx]
@@ -1063,6 +1068,46 @@ areas:
       - id: table.panel
         name: "The GM edits a token from the panel"
         files: [web/src/components/Tabletop.tsx]
+      - id: table.discover
+        name: "Pages the players come upon at the table become readable for them, by themselves or after the GM agrees"
+        files: [server/src/discover.ts, web/src/components/FoundPages.tsx]
+        status: planned
+        note: Covered by scripts/smoke-table.mjs; no end-to-end test yet.
+      - id: table.remember
+        name: "The world remembers the table: people met, rests moving the clock, places visited, loot onto sheets, the recap into the session page"
+        files: [server/src/table.ts, web/src/components/TableMacros.tsx, web/src/tabletop/loot.ts]
+        status: planned
+        note: Covered by scripts/smoke-table.mjs, test-recap.ts and test-loot.ts; no end-to-end test yet.
+      - id: table.rooms
+        name: "The room key of a generated dungeon: read aloud, show through the fog, a region for the room, write the key into a page"
+        files: [web/src/components/TableRooms.tsx, web/src/tabletop/rooms.ts]
+        status: planned
+        note: Covered by scripts/smoke-table.mjs, test-rooms.ts and test-mapdoc.ts; no end-to-end test yet.
+      - id: table.cues
+        name: "A cue sheet: line up scenes, tracks, handouts, creatures and words, then step through them with one key"
+        files: [web/src/components/TableCues.tsx, server/src/table.ts]
+        status: planned
+        note: Covered by scripts/smoke-table.mjs and test-tablekeys.ts; no end-to-end test yet.
+      - id: table.screen
+        name: "A screen for groups in one room: the party's view and the order of play, with nothing to click"
+        files: [web/src/components/Tabletop.tsx, server/src/table.ts]
+        status: planned
+        note: Covered by scripts/smoke-table.mjs and checked by hand; no end-to-end test yet.
+      - id: table.speaker
+        name: "Speaking as someone of the wiki shows their portrait to the players and their page's notes to the GM"
+        files: [web/src/components/TableSpeaker.tsx, server/src/speaker.ts]
+        status: planned
+        note: Covered by scripts/smoke-table.mjs and test-speaker.ts; no end-to-end test yet.
+      - id: table.battle
+        name: "Battle reports: a fight from the replay as a page with its key moments, or as a short video"
+        files: [web/src/components/Replay.tsx, web/src/tabletop/battle.ts, web/src/tabletop/battleReport.ts]
+        status: planned
+        note: Covered by scripts/smoke-table.mjs and test-battle.ts, and checked by hand; no end-to-end test yet.
+      - id: table.by-post
+        name: "Play by post: notices when your turn comes while away, and downtime between sessions answered by the GM"
+        files: [web/src/components/TableDowntime.tsx, web/src/lib/notices.ts, server/src/notices.ts]
+        status: planned
+        note: Covered by scripts/smoke-table.mjs; no end-to-end test yet.
 
   - id: admin
     name: Admin dashboard

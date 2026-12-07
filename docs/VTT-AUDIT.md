@@ -23,6 +23,18 @@ Built on the branch `vtt-audit-features`; each item is described in `docs/ROADMA
 
 Everything else in section 3 is still open.
 
+## Done since the second pass (section 9)
+
+Built on `main` in the order of 9.5; each item is described in `docs/ROADMAP.md` under Tabletop, marked "second audit".
+
+- **9.1, how play feels:** tokens slide, damage and healing rise as numbers, a hover card, a mark at 0 hit points; fog by brush, shape and whole room, and forgetting; scene cards with pictures and preloading; Library creatures dragged onto the map; older chat, chat search, tabs and page links; a hotbar on the keys 1 to 0; a sound board with fades and per-track loudness that keeps playing after a restart; panels in windows of their own.
+- **9.2, rules and space:** height in distance, reach, areas and sight, with low walls; several named auras per token and spell areas that move with it; regions in place of triggers, difficult terrain and weather areas; walls picked, changed, split and joined together, and lights switched by a door, the hour or a region; combat order dragged, surprise, readied actions, a turn timer and recharge rolls; cover and range on attacks; summons and familiars for players.
+- **9.3, roles and platform:** spectators see through the fog as the party does; chat and moves wait while offline; a load test (sight on the server keeps up, so no worker was needed); an accessibility pass at the table.
+- **9.4, what makes it special:** all but one. The wiki fills in from the table (1), the world remembers (2), the room key (3), the cue sheet (4), a screen for groups in one room (5), the NPC when the GM speaks as them (6), travel on the world map (7), battle reports (8) and play by post (10).
+- **Left out by decision:** 9.4 item 9, the map in words. The GM narrates the scene at this table, so the server describing it adds nothing here.
+
+The features built after the end-to-end tests were paused are in `e2e/features.yml` as planned, each with a note naming the smoke and unit scripts that cover it.
+
 ## 1. Summary
 
 The tabletop is far beyond a first version. It covers scenes, tokens, walls, dynamic light, per-player fog, combat, chat and dice, rules automation, encounters, a map editor with a dungeon generator, handouts, decks, roll tables, a jukebox, triggers, weather, replay, several tables per world, and a phone layout. The server decides what each person is sent, including hiding tokens by line of sight. Few self-hosted VTTs do that.

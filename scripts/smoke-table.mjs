@@ -2301,6 +2301,9 @@ check('deleting the active scene moves the table to another', gone?.active === c
   const trip = (await call('POST', `/api/maps/${map.id}/travel`, { item: party.id, to: [117, 0], pace: 'foot' }, gmCookie)).data
   check('117 km on foot takes three days', trip?.hours === 72 && trip.took === '3 days', JSON.stringify(trip && { hours: trip.hours, took: trip.took }))
   check('the party marker is where it went', trip?.item?.geometry?.[0] === 117)
+  await call('PATCH', `/api/workspaces/${ws}`, { settings: { features: { travel: false } } }, gmCookie)
+  check('with travel turned off for the world the party does not travel', (await call('POST', `/api/maps/${map.id}/travel`, { item: party.id, to: [0, 0], pace: 'foot' }, gmCookie)).status === 403)
+  await call('PATCH', `/api/workspaces/${ws}`, { settings: { features: { travel: true } } }, gmCookie)
   const clock = (await call('GET', '/api/workspaces', null, gmCookie)).data.find((w) => w.id === ws)?.settings?.clock
   check('the date in the world moves on with it', clock?.t === 203 && clock?.hour === 6, JSON.stringify(clock))
   const met = trip?.encounters ?? []

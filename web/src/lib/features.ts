@@ -64,7 +64,7 @@ export const FEATURES: Feature[] = [
   // World
   { id: 'graph', group: 'World', label: 'Graph', hint: 'The map of how pages link to each other.', views: ['graph'], palette: ['graph'] },
   { id: 'maps', group: 'World', label: 'Maps', hint: 'World maps with markers, paths and areas, and /pin.', views: ['maps', 'map'], slash: ['pin'], palette: ['maps'], permissions: ['maps', 'markers'] },
-  { id: 'travel', group: 'World', label: 'Travel time on maps', hint: 'How long a way takes on foot, on horseback or by ship, when measuring.' },
+  { id: 'travel', group: 'World', label: 'Travel on maps', hint: 'How long a way takes when measuring, and the party travelling with the date moving on and encounters on the road.', routes: [route('POST', `/api/maps/${W}/travel`)] },
   { id: 'timeline', group: 'World', label: 'Timeline and calendar', hint: 'Events on the timeline, the world\'s calendar and /teven.', views: ['timeline'], slash: ['teven'], palette: ['timeline'], permissions: ['events', 'calendar'] },
   { id: 'relations', group: 'World', label: 'Relations', hint: 'Family trees, allies and rivals, and /relation.', views: ['relations'], slash: ['relation'], permissions: ['relations'] },
   { id: 'boards', group: 'World', label: 'Boards', hint: 'Boards of notes and pages joined by strings.', views: ['boards', 'board'], palette: ['boards'], permissions: ['boards'] },
@@ -82,6 +82,8 @@ export const FEATURES: Feature[] = [
   { id: 'encounters', group: 'Tabletop', label: 'Encounters', hint: 'Planning and building encounters at the table.' },
   { id: 'handouts', group: 'Tabletop', label: 'Handouts', hint: 'Letters, pictures and maps shown to the players.' },
   { id: 'decks', group: 'Tabletop', label: 'Roll tables, decks and sound', hint: 'Shared roll tables, card decks and the jukebox at the table.' },
+  { id: 'cues', group: 'Tabletop', label: 'Cue sheet', hint: 'Scenes, sound, handouts and words lined up for the session and played with one key.' },
+  { id: 'downtime', group: 'Tabletop', label: 'Between sessions', hint: 'Players write what their characters do until the next game, and the GM answers.' },
 
   // Sharing
   { id: 'share', group: 'Sharing', label: 'Public links', hint: 'Read-only links to a page that anyone can open.', permissions: ['share'] },

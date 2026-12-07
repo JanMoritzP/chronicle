@@ -7,7 +7,7 @@ import { speedNow } from '../lib/systems'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { colorFor } from '../lib/collab'
 import { useStore } from '../store'
-import { useFeature } from '../lib/useFeature'
+import { featureOn, useFeature } from '../lib/useFeature'
 import { TableEngine, type FogShape, type Tool } from '../tabletop/engine'
 import { snap } from '../tabletop/grid'
 import { useFullGm, isLightSource, isScreen, joinTable, leaveTable, loadTables, onTableMessage, sendTable, toggleTargets, useTable, type DrawKind, type Scene, type Token, type Trigger } from '../tabletop/state'
@@ -406,8 +406,8 @@ export function TableView({ screen }: { screen?: { table: string | null } } = {}
     else if (gm && (e.key === 'Delete' || e.key === 'Backspace') && st.selectedTile && !sel.length) { e.preventDefault(); sendTable({ t: 'tile.delete', ids: [st.selectedTile] }) }
     else if (gm && (e.key === 'Delete' || e.key === 'Backspace') && sel.length) { e.preventDefault(); sendTable({ t: 'token.delete', ids: sel.map((t) => t.id) }) }
     else if (gm && pressed(e, keys, 'hide') && sel.length) for (const t of sel) sendTable({ t: 'token.update', id: t.id, patch: { hidden: !t.hidden } })
-    else if (gm && pressed(e, keys, 'cueNext') && useTable.getState().cues.cues.length) sendTable({ t: 'cue.go', id: 'next' })
-    else if (gm && pressed(e, keys, 'cueBack') && useTable.getState().cues.cues.length) sendTable({ t: 'cue.go', id: 'back' })
+    else if (gm && featureOn('cues') && pressed(e, keys, 'cueNext') && useTable.getState().cues.cues.length) sendTable({ t: 'cue.go', id: 'next' })
+    else if (gm && featureOn('cues') && pressed(e, keys, 'cueBack') && useTable.getState().cues.cues.length) sendTable({ t: 'cue.go', id: 'back' })
     else if (gm && pressed(e, keys, 'lock') && sel.length) for (const t of sel) sendTable({ t: 'token.update', id: t.id, patch: { locked: !t.locked } })
     else if ((e.ctrlKey || e.metaKey) && e.key === 'a') { e.preventDefault(); useTable.setState({ selected: st.tokens.map((t) => t.id) }) }
     else if (role !== 'spectator' && !e.ctrlKey && !e.metaKey && !e.altKey && slotOfKey(e.key) >= 0 && runSlot(slotOfKey(e.key))) e.preventDefault()
@@ -1196,6 +1196,8 @@ function Seats() {
 
 function TablePanel() {
   const online = useTable((s) => s.online)
+  const cuesOn = useFeature('cues')
+  const downtimeOn = useFeature('downtime')
   const full = useFullGm()
   const settings = useTable((s) => s.settings)
   const members = useTable((s) => s.members)
@@ -1232,8 +1234,8 @@ function TablePanel() {
   return (
     <div className="tt-form">
       {gm && <FoundPages wsId={wsId} waiting />}
-      {role !== 'spectator' && <Fold id="table-downtime" title="Between sessions"><Downtime /><SystemNotices /></Fold>}
-      {gm && <Fold id="table-cues" title="Cue sheet"><CueSheet keyNext={loadKeys().cueNext} keyBack={loadKeys().cueBack} /></Fold>}
+      {role !== 'spectator' && downtimeOn && <Fold id="table-downtime" title="Between sessions"><Downtime /><SystemNotices /></Fold>}
+      {gm && cuesOn && <Fold id="table-cues" title="Cue sheet"><CueSheet keyNext={loadKeys().cueNext} keyBack={loadKeys().cueBack} /></Fold>}
       <b><Swords size={13} /> At the table</b>
       <ul className="tt-people">
         {online.map((o) => (
