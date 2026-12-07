@@ -66,23 +66,40 @@ export async function runMacro(text: string) {
   for (const line of linesOf(filled)) sendTable({ t: 'chat', text: line })
 }
 
-/** A page with the chat of the latest session in it, for the GM to turn into the story of what happened. */
+/**
+ * The latest session from the table chat into its session page: the highlights (places, natural 20s and 1s, who went down),
+ * then what happened, for the GM to turn into the story. The session of that day is made if there is none, and gets a page.
+ */
 export async function draftRecap() {
-  const ws = useStore.getState().wsId
+  const st = useStore.getState()
+  const ws = st.wsId
   if (!ws) return
   try {
-    const { lines } = await api.sessionRecap(ws, useTable.getState().tableId)
+    const { lines, highlights = [], day } = await api.sessionRecap(ws, useTable.getState().tableId)
     if (!lines.length) { await alertDialog('There is nothing in the table chat to make a recap from yet.'); return }
     const [date, ...rest] = lines
-    const content = {
-      type: 'doc',
-      content: [
-        { type: 'paragraph', content: [{ type: 'text', text: 'A first draft from the table chat. Keep what matters and rewrite the rest.' }] },
-        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'What happened' }] },
-        ...rest.map((l) => ({ type: 'paragraph', content: [{ type: 'text', text: l }] })),
-      ],
+    const para = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const head = (level: number, text: string) => ({ type: 'heading', attrs: { level }, content: [{ type: 'text', text }] })
+    const body = [
+      para('A first draft from the table chat. Keep what matters and rewrite the rest.'),
+      ...(highlights.length ? [head(4, 'Highlights'), { type: 'bulletList', content: highlights.map((h) => ({ type: 'listItem', content: [para(h)] })) }] : []),
+      head(4, 'What happened'),
+      ...rest.map(para),
+    ]
+    // an older server does not say which day it was: a page of its own, as before
+    if (!day) { await st.createPage({ title: `Session recap, ${date.replace(/^\w+day /, '')}`, content: { type: 'doc', content: body } }); return }
+    let session = (await api.sessions(ws)).find((s) => s.playedOn === day)
+    if (session?.pageId && !(await confirmDialog(`Add the recap from the table to the page of session ${session.number}?`, { title: 'Recap', okLabel: 'Add it' }))) return
+    if (!session) session = await api.createSession(ws, { playedOn: day, createPage: true })
+    let pageId = session.pageId
+    if (!pageId) {
+      const made = await st.createPage({ title: `Session ${session.number}${session.title ? `: ${session.title}` : ''}`, tags: ['session'], open: false })
+      if (!made) return
+      pageId = made.id
+      await api.patchSession(session.id, { pageId })
     }
-    await useStore.getState().createPage({ title: `Session recap, ${date.replace(/^\w+day /, '')}`, content })
+    await api.appendToPage(pageId, [head(3, 'From the table'), ...body])
+    st.navigate({ type: 'page', id: pageId })
   } catch (e: any) { await alertDialog(e.message) }
 }
 

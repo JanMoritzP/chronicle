@@ -145,3 +145,11 @@ export function niceNumber(x: number): number {
   const f = x / pow
   return (f >= 5 ? 5 : f >= 2 ? 2 : 1) * pow
 }
+
+/** When the table first played at a place (marked on its markers by the table): "Visited in session 12, 6 December 2026". */
+export function visitedText(v: unknown): string {
+  const x = (v ?? {}) as { on?: string; session?: number }
+  const day = typeof x.on === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.on)
+    ? new Date(`${x.on}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : ''
+  return ['Visited', x.session ? `in session ${x.session}` : '', day ? `${x.session ? ', ' : 'on '}${day}` : ''].join(' ').replace(/ ,/, ',').replace(/\s+/g, ' ').trim()
+}

@@ -19,6 +19,7 @@ import { useNarrow } from '../lib/useNarrow'
 import { armorClass, walkSpeed } from '../lib/sheet'
 import { speedNow } from '../lib/systems'
 import { HpBar } from './HpBar'
+import { parseLoot } from '../tabletop/loot'
 
 const VALUED = new Set(['Clumsy', 'Doomed', 'Drained', 'Dying', 'Enfeebled', 'Frightened', 'Sickened', 'Slowed', 'Stunned', 'Stupefied', 'Wounded'])
 interface Effect { id: string; until?: 'turn'; name: string; rounds: number | null; ac?: number; attack?: string; save?: string; from?: string; concentration?: boolean; condition?: string }
@@ -183,6 +184,13 @@ export function TokenStats({ token }: { token: Token }) {
                 sendTable({ t: 'token.rest', id: token.id, kind: 'short', dice: Math.max(0, Math.min(40, parseInt(raw, 10) || 0)) })
               }}>Short rest</button>
               <button className="btn sm" onClick={() => sendTable({ t: 'token.rest', id: token.id, kind: 'long' })}>Long rest</button>
+              {gm && <button className="btn sm" title="Puts things and coins onto the character's sheet" onClick={async () => {
+                const raw = await askText(`Give to ${token.name || 'this character'}`, { label: 'Things and coins, separated by commas', placeholder: 'Longsword, 3 arrows, 12 gp', okLabel: 'Give' })
+                if (raw === null) return
+                const loot = parseLoot(raw)
+                if (!loot.items.length && !Object.keys(loot.coins).length) return
+                sendTable({ t: 'loot.give', id: token.id, items: loot.items, coins: loot.coins })
+              }}>Give…</button>}
               {(hp?.value ?? 1) <= 0 && <button className="btn sm primary" onClick={() => sendTable({ t: 'token.deathsave', id: token.id })}>Death save</button>}
             </div>
           )}
@@ -456,7 +464,7 @@ export function ChatPanel() {
         <div ref={end} />
       </ul>
       {role !== 'spectator' && <MacroBar />}
-      {role === 'gm' && <button className="btn sm ghost" title="Make a page from the chat of the latest session" onClick={() => void draftRecap()}>Draft a recap page</button>}
+      {role === 'gm' && <button className="btn sm ghost" title="Writes the highlights and the chat of the latest session into its session page" onClick={() => void draftRecap()}>Recap into the session page</button>}
       {role !== 'spectator' && (
         <div className="tt-dicebar" role="group" aria-label="Quick dice">
           {[4, 6, 8, 10, 12, 20, 100].map((d) => <button key={d} className="btn sm" onClick={() => sendTable({ t: 'chat', text: `/roll 1d${d}` })}>d{d}</button>)}

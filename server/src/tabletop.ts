@@ -35,6 +35,10 @@ export const settingsSchema = z.object({
   downFade: z.boolean().default(true),
   downUnder: z.boolean().default(true),
   downOut: z.boolean().default(false),
+  /** What the table writes back into the world: the characters met the people of the wiki they come upon, rests move the clock, the places played are marked on the world map. */
+  rememberMet: z.boolean().default(true),
+  rememberTime: z.boolean().default(true),
+  rememberPlaces: z.boolean().default(true),
   /** Accounts that may not sit at this table, and accounts that may not talk. */
   banned: z.array(z.string().max(64)).max(50).default([]),
   muted: z.array(z.string().max(64)).max(50).default([]),
@@ -52,7 +56,7 @@ export const settingsSchema = z.object({
 export const settingsPatch = z.object({
   gms: z.array(z.string().max(64)).max(20),
   assistants: z.array(z.string().max(64)).max(20),
-  playersMoveOwn: z.boolean(), playersCreateTokens: z.boolean(), playersEditOwnStats: z.boolean(), playersOpenDoors: z.boolean(), playersDraw: z.boolean(), playersPing: z.boolean(), playersRuler: z.boolean(), playersSummon: z.boolean(), wallsBlockMovement: z.boolean(), showCursors: z.boolean(), sharedVision: z.boolean(), spectatorsFog: z.boolean(), healthWords: z.boolean(), downFade: z.boolean(), downUnder: z.boolean(), downOut: z.boolean(), banned: z.array(z.string().max(64)).max(50), muted: z.array(z.string().max(64)).max(50),
+  playersMoveOwn: z.boolean(), playersCreateTokens: z.boolean(), playersEditOwnStats: z.boolean(), playersOpenDoors: z.boolean(), playersDraw: z.boolean(), playersPing: z.boolean(), playersRuler: z.boolean(), playersSummon: z.boolean(), wallsBlockMovement: z.boolean(), showCursors: z.boolean(), sharedVision: z.boolean(), spectatorsFog: z.boolean(), healthWords: z.boolean(), downFade: z.boolean(), downUnder: z.boolean(), downOut: z.boolean(), rememberMet: z.boolean(), rememberTime: z.boolean(), rememberPlaces: z.boolean(), banned: z.array(z.string().max(64)).max(50), muted: z.array(z.string().max(64)).max(50),
   automation: z.object({ damage: z.boolean(), concentration: z.boolean(), deathSaves: z.boolean(), attacks: z.boolean() }),
   hour: z.number().int().min(0).max(23),
   daylight: z.array(z.string().max(64)).max(200),
@@ -294,6 +298,8 @@ export const clientMessage = z.discriminatedUnion('t', [
   }),
   z.object({ t: z.literal('token.delete'), ids: z.array(id).min(1).max(100) }),
   /** a summon or familiar beside one of the person's own tokens, plain or from a creature page they can read */
+  /** The GM hands things to a character: onto the sheet of its page. */
+  z.object({ t: z.literal('loot.give'), id, items: z.array(z.object({ name: z.string().trim().min(1).max(120), qty: z.number().int().min(1).max(99999) })).max(50), coins: z.object({ cp: z.number().int().min(0).max(10_000_000).optional(), sp: z.number().int().min(0).max(10_000_000).optional(), ep: z.number().int().min(0).max(10_000_000).optional(), gp: z.number().int().min(0).max(10_000_000).optional(), pp: z.number().int().min(0).max(10_000_000).optional() }).default({}) }),
   z.object({ t: z.literal('token.summon'), from: id, name: z.string().trim().min(1).max(60), pageId: id.optional() }),
   z.object({ t: z.literal('token.dismiss'), id }),
   z.object({ t: z.literal('settings.set'), patch: settingsPatch }),

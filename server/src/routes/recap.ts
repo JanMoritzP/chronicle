@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { db } from '../db.js'
 import { requireOwner } from '../auth.js'
-import { recapLines, sessionStart, type ChatRow } from '../recap.js'
+import { dayOf, highlightsOf, lastSession, recapLines, sessionStart, type ChatRow, type SessionEvent } from '../recap.js'
 
 // The table chat of the latest session as plain lines, for the GM to turn into a page. Only what everyone could read.
 // Each table of a world has its own: ?table= picks an added one, and without it it is the world's own table.
@@ -28,6 +28,12 @@ export async function recapRoutes(app: FastifyInstance) {
     const { ws } = req.params as { ws: string }
     const rows = (db.prepare("SELECT ts, name, kind, parts FROM chat_messages WHERE workspace_id = ? AND table_id IS ? AND kind IN ('say','emote','roll') ORDER BY ts DESC LIMIT 600").all(ws, tableOf(req)) as { ts: number; name: string; kind: string; parts: string }[])
       .map((r): ChatRow => { let parts: ChatRow['parts'] = []; try { parts = JSON.parse(r.parts) } catch { /* an unreadable message is left out */ } return { ts: r.ts, name: r.name, kind: r.kind, parts } })
-    return { lines: recapLines(rows) }
+    // what the replay log noted while that session was played: the places gone to, who went down
+    const session = lastSession(rows)
+    if (!session.length) return { lines: [], highlights: [], day: null }
+    const from = session[0].ts, to = session.at(-1)!.ts
+    const events = (db.prepare("SELECT ts, kind, data FROM session_events WHERE workspace_id = ? AND table_id IS ? AND kind IN ('scene','hp') AND ts >= ? AND ts <= ? ORDER BY ts, id").all(ws, tableOf(req), from - 3600_000, to + 600_000) as { ts: number; kind: string; data: string }[])
+      .map((e): SessionEvent => { let data = {}; try { data = JSON.parse(e.data) } catch { /* left empty */ } return { ts: e.ts, kind: e.kind, data } })
+    return { lines: recapLines(rows), highlights: highlightsOf(session, events), day: dayOf(from) }
   })
 }

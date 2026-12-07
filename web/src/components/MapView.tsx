@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
-import { itemTimes, itemStateAt, journeyAt, journeyTimes, niceNumber, pathLength, formatDistance, formatMeters, isPoint, PACES, travelTime, savedPace, savePace, type PaceId } from '../lib/mapTime'
+import { itemTimes, itemStateAt, journeyAt, journeyTimes, niceNumber, pathLength, formatDistance, formatMeters, isPoint, PACES, travelTime, savedPace, savePace, visitedText, type PaceId } from '../lib/mapTime'
 import { liveBus } from '../lib/bus'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { startMapUpload } from '../lib/mapUpload'
@@ -214,7 +214,7 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
 
       if (item.kind === 'point') {
         const ll = toLL(st.geometry as Pt)
-        const html = `<div class="map-dot ${sel ? 'sel' : ''} ${item.targetMapId ? 'portal' : ''} ${isHidden(item.access) ? 'kept' : ''}" style="--c:${esc(color)}"><i></i>${label ? `<span>${esc(label)}</span>` : ''}</div>`
+        const html = `<div class="map-dot ${sel ? 'sel' : ''} ${item.targetMapId ? 'portal' : ''} ${isHidden(item.access) ? 'kept' : ''} ${item.style.visited ? 'visited' : ''}" style="--c:${esc(color)}"${item.style.visited ? ` title="${esc(visitedText(item.style.visited))}"` : ''}><i></i>${label ? `<span>${esc(label)}</span>` : ''}</div>`
         const m = L.marker(ll, {
           icon: L.divIcon({ className: 'map-marker', html, iconSize: [18, 18], iconAnchor: [9, 9] }),
           draggable: sel && canEdit && toolRef.current === 'select', bubblingMouseEvents: false, riseOnHover: true,

@@ -628,6 +628,88 @@ function sendJukebox(ws: string, fade = 0) {
   for (const c of allOf(ws)) send(c, { t: 'jukebox', ...jukeboxFor(c.ws), ...(fade && c.ws === ws ? { fade } : {}) })
 }
 
+// ---------- what the table writes back into the world ----------
+
+/**
+ * The party comes upon someone of the wiki: each character on the scene gets a "met" relation to that page, once.
+ * Only on the scene the table plays, for a page nobody plays, while the table remembers who was met.
+ */
+function meet(ws: string, sceneId: string, pageId: string) {
+  const st = stateOf(ws)
+  if (st.settings.rememberMet === false || st.active !== sceneId) return
+  const npc = db.prepare('SELECT props FROM pages WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL').get(pageId, W(ws)) as { props: string } | undefined
+  if (!npc || playersOf(npc.props).length) return
+  const party = db.prepare(
+    `SELECT DISTINCT t.page_id AS id FROM tokens t JOIN pages p ON p.id = t.page_id AND p.workspace_id = t.workspace_id AND p.deleted_at IS NULL
+     WHERE t.scene_id = ? AND t.page_id IS NOT NULL AND t.page_id != ? AND t.owners != '[]' AND t.hidden = 0`,
+  ).all(sceneId, pageId) as { id: string }[]
+  let made = 0
+  for (const pc of party) {
+    const known = db.prepare("SELECT 1 FROM relations WHERE workspace_id = ? AND kind = 'other' AND label = 'met' AND ((source_id = ? AND target_id = ?) OR (source_id = ? AND target_id = ?))").get(W(ws), pc.id, pageId, pageId, pc.id)
+    if (known) continue
+    db.prepare("INSERT INTO relations(id,workspace_id,source_id,target_id,kind,label,created_at) VALUES(?,?,?,?,'other','met',?)").run(uid(), W(ws), pc.id, pageId, now())
+    made++
+  }
+  if (made) publishWorld(W(ws), { k: 'refresh', area: 'pages', pageId })
+}
+/** Everyone of the wiki who stands in the open on a scene when the table goes there is met. */
+function meetAll(ws: string, sceneId: string) {
+  const rows = db.prepare("SELECT DISTINCT page_id AS id FROM tokens WHERE scene_id = ? AND page_id IS NOT NULL AND owners = '[]' AND hidden = 0").all(sceneId) as { id: string }[]
+  for (const r of rows) meet(ws, sceneId, r.id)
+}
+
+/**
+ * The place a scene shows: the page its notes name as {{Title}}, or else the page with the scene's name. Its markers on the
+ * world maps are marked as visited, with the day and the session, the first time the table plays there.
+ */
+function visit(ws: string, sceneId: string) {
+  const st = stateOf(ws)
+  if (st.settings.rememberPlaces === false) return
+  const scene = sceneRow(sceneId, ws)
+  if (!scene) return
+  const named = /\{\{\s*([^}|#]+?)\s*(?:[|#][^}]*)?\}\}/.exec(scene.notes ?? '')?.[1]
+  const page = db.prepare('SELECT id FROM pages WHERE workspace_id = ? AND deleted_at IS NULL AND title = ? COLLATE NOCASE').get(W(ws), (named ?? scene.name).trim()) as { id: string } | undefined
+  if (!page) return
+  const items = db.prepare('SELECT i.id, i.style FROM map_items i JOIN maps m ON m.id = i.map_id WHERE m.workspace_id = ? AND i.page_id = ?').all(W(ws), page.id) as { id: string; style: string }[]
+  const day = new Date().toISOString().slice(0, 10)
+  const session = (db.prepare('SELECT number FROM game_sessions WHERE workspace_id = ? AND played_on <= ? ORDER BY played_on DESC, number DESC LIMIT 1').get(W(ws), day) as { number: number } | undefined)?.number
+  for (const it of items) {
+    const style = parse<Record<string, unknown>>(it.style, {})
+    if (style.visited) continue
+    db.prepare('UPDATE map_items SET style = ?, updated_at = ? WHERE id = ?').run(JSON.stringify({ ...style, visited: { on: day, ...(session ? { session } : {}) } }), now(), it.id)
+  }
+}
+
+/** The rest the party is taking, by table, scene and length of rest: when it began and who has rested in it. */
+const resting = new Map<string, { at: number; who: Set<string> }>()
+/**
+ * Time passes at the table (a rest of this token): the hour of the table moves on, with its daylight and lights, and so does
+ * the date in the world when one is kept. The others on the scene resting as long within ten minutes are the same rest and
+ * move nothing; the same character resting again is a new one. True when time moved.
+ */
+function passHours(ws: string, sceneId: string, tokenId: string, hours: number): boolean {
+  const st = stateOf(ws)
+  if (st.settings.rememberTime === false) return false
+  const key = `${ws}:${sceneId}:${hours}`
+  const cur = resting.get(key)
+  if (cur && now() - cur.at < 10 * 60_000 && !cur.who.has(tokenId)) { cur.who.add(tokenId); return false }
+  resting.set(key, { at: now(), who: new Set([tokenId]) })
+  const next = { ...st.settings, hour: (st.settings.hour + hours) % 24 }
+  saveState(ws, st.active, next)
+  applyDaylight(ws, next)
+  switchLights(ws)
+  for (const x of inWorld(ws)) send(x, { t: 'settings', settings: next, you: { id: x.user.id, username: x.user.username, role: x.role, assistant: x.role === 'gm' && !isFullGm(x.user, x.wr, next) } })
+  const row = db.prepare('SELECT settings FROM workspaces WHERE id = ?').get(W(ws)) as { settings: string } | undefined
+  const world = parse<{ clock?: { t?: unknown; hour?: unknown }; nextSession?: unknown }>(row?.settings ?? '{}', {})
+  if (world.clock && Number.isInteger(world.clock.t)) {
+    const h = (Number(world.clock.hour) || 0) + hours
+    const clock = { t: (world.clock.t as number) + Math.floor(h / 24), hour: h % 24 }
+    db.prepare('UPDATE workspaces SET settings = ? WHERE id = ?').run(JSON.stringify({ ...world, clock }), W(ws))
+    publishWorld(W(ws), { k: 'time', clock, nextSession: world.nextSession ?? null })
+  }
+  return true
+}
+
 // ---------- time of day ----------
 
 /** Sets the darkness of the scenes that follow the time of day to what the hour says, and tells everyone. */
@@ -871,7 +953,10 @@ function emitToken(ws: string, before: TokenRow | null, after: TokenRow | null) 
   if (before && after && (before.x !== after.x || before.y !== after.y)) carryAreas(ws, after.id, sceneId, after.x - before.x, after.y - before.y)
   else if (before && !after) db.prepare('UPDATE drawings SET token_id = NULL WHERE token_id = ?').run(before.id)
   // a creature of the wiki comes out where the players see it: its page is found (when the world finds pages at the table)
-  if (after?.pageId && !after.hidden && (!before || before.hidden || before.pageId !== after.pageId)) discover(W(ws), after.pageId, `${after.name || 'a token'} on the map`)
+  if (after?.pageId && !after.hidden && (!before || before.hidden || before.pageId !== after.pageId)) {
+    discover(W(ws), after.pageId, `${after.name || 'a token'} on the map`)
+    if (!after.owners.length) meet(ws, sceneId, after.pageId)
+  }
   const glows = (t: TokenRow | null) => { const l = t?.data.light as { bright?: number; dim?: number } | undefined; return !!t?.data.obscure || (!!l && ((l.bright ?? 0) > 0 || (l.dim ?? 0) > 0)) }
   if (glows(before) || glows(after)) sendLights(ws, sceneId)
   for (const c of inWorld(ws)) {
@@ -1246,6 +1331,8 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!sceneRow(m.id, ws)) return nack(c, m, 'no such scene')
       saveState(ws, m.id, settings)
       logEvent(ws, 'scene', m.id, { name: sceneRow(m.id, ws)?.name ?? '' })
+      visit(ws, m.id)
+      meetAll(ws, m.id)
       // sound that belongs to a scene starts with it, and sound that belongs to another scene stops
       { const tracks = db.prepare('SELECT id, scene_id FROM tracks WHERE workspace_id = ?').all(W(ws)) as { id: string; scene_id: string | null }[]
         if (tracks.some((t) => t.scene_id)) {
@@ -1509,7 +1596,9 @@ async function handle(c: Conn, m: ClientMessage) {
         return after ? [after] : []
       })
       db.prepare('UPDATE tokens SET data = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(data), now(), m.id)
-      postChat(ws, c.user.id, before.name, 'emote', [], [{ t: 'text', text: out.lines.join(', ') }])
+      const hours = m.kind === 'long' ? 8 : 1
+      const passed = passHours(ws, before.sceneId, before.id, hours)
+      postChat(ws, c.user.id, before.name, 'emote', [], [{ t: 'text', text: out.lines.join(', ') + (passed ? `. ${hours === 1 ? 'An hour passes' : `${hours} hours pass`}` : '') }])
       return emitToken(ws, before, tokenRow(m.id, ws)!)
     }
     case 'token.deathsave': {
@@ -2388,6 +2477,29 @@ async function handle(c: Conn, m: ClientMessage) {
       if (m.action === 'prev') return saveCombat(ws, advance(combat, -1))
       if (m.action === 'end') { combatSummary(ws, c.user.id, combat); return saveCombat(ws, endCombat(combat)) }
       return saveCombat(ws, emptyCombat())
+    }
+    case 'loot.give': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      const t = tokenRow(m.id, ws)
+      if (!t) return nack(c, m, 'no such token')
+      const pg = readSheet(ws, t.pageId)
+      if (!pg || pg.sheet.kind !== 'character') return nack(c, m, 'Only a character with a sheet can be given things.')
+      const coins = (['pp', 'gp', 'ep', 'sp', 'cp'] as const).filter((k) => (m.coins[k] ?? 0) > 0)
+      if (!m.items.length && !coins.length) return nack(c, m, 'Name something to give.')
+      // the same thing again adds to what is there
+      const inventory = [...(pg.sheet.inventory ?? [])]
+      for (const it of m.items) {
+        const i = inventory.findIndex((x) => x.name.trim().toLowerCase() === it.name.toLowerCase())
+        if (i >= 0) inventory[i] = { ...inventory[i], qty: Math.min(99999, inventory[i].qty + it.qty) }
+        else inventory.push({ name: it.name, qty: it.qty, equipped: false, note: '' })
+      }
+      if (inventory.length > 200) return nack(c, m, 'That sheet cannot hold any more things.')
+      const currency = { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0, ...(pg.sheet.currency ?? {}) }
+      for (const k of coins) currency[k] = Math.min(10_000_000, currency[k] + (m.coins[k] ?? 0))
+      writeSheet(ws, t.pageId!, pg.props, { ...pg.sheet, inventory, currency })
+      const what = [...m.items.map((i) => (i.qty > 1 ? `${i.name} (${i.qty})` : i.name)), ...coins.map((k) => `${m.coins[k]} ${k}`)]
+      postChat(ws, c.user.id, t.name, 'emote', [], [{ t: 'text', text: `receives ${what.join(', ')}.` }])
+      return
     }
     case 'token.summon': {
       // a familiar, a summoned beast or a spiritual weapon: next to the token that calls it, played by the same people

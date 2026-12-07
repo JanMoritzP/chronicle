@@ -1165,6 +1165,9 @@ function TablePanel() {
     ['downFade', 'A token at 0 hit points fades'],
     ['downUnder', 'A token at 0 hit points lies under the others'],
     ['downOut', 'A creature nobody plays leaves the fight at 0 hit points'],
+    ['rememberMet', 'The characters meet the people of the wiki they come upon (a "met" relation)'],
+    ['rememberTime', 'Rests move the hour at the table and the date in the world'],
+    ['rememberPlaces', 'Places played are marked as visited on the world map'],
   ] as const, [])
   return (
     <div className="tt-form">

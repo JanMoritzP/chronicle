@@ -4,7 +4,7 @@ import { formatDate, formatShort, type Calendar } from '../lib/calendar'
 import { api } from '../api'
 import { useIsGm } from '../lib/access'
 import { alertDialog, confirmDialog } from '../lib/dialog'
-import { dist, formatDistance, formatMeters, journeyTimes, pathLength, PACES, savedPace, travelTime } from '../lib/mapTime'
+import { dist, formatDistance, formatMeters, journeyTimes, pathLength, PACES, savedPace, travelTime, visitedText } from '../lib/mapTime'
 import { useStore } from '../store'
 import { useFeature } from '../lib/useFeature'
 import type { Geometry, MapItem, MapLayer, MapMeta, Pt } from '../types'
@@ -137,6 +137,15 @@ export function MapInspector(p: Props) {
           </>
         ) : <span className="muted">None</span>}
       </div>
+
+      {item.style.visited && (
+        <div className="field"><span>Visited</span>
+          <div className="row">
+            <span className="grow">{visitedText(item.style.visited)}</span>
+            {canEdit && <button className="btn sm" onClick={() => { const { visited: _v, ...style } = item.style; p.onUpdate({ style }) }}>Forget</button>}
+          </div>
+        </div>
+      )}
 
       {gm && (
         <ThingAccess rule={item.access} onChange={(rule) => {

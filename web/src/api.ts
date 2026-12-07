@@ -158,7 +158,7 @@ export const api = {
   createStatTemplate: (ws: string, b: StatTemplateBody) => req<StatTemplateRow>('POST', `/api/workspaces/${ws}/stat-templates`, b),
   patchStatTemplate: (id: string, b: StatTemplateBody) => req<StatTemplateRow>('PATCH', `/api/stat-templates/${id}`, b),
   deleteStatTemplate: (id: string) => req('DELETE', `/api/stat-templates/${id}`),
-  sessionRecap: (ws: string, table?: string | null) => req<{ lines: string[] }>('GET', `/api/workspaces/${ws}/recap${table ? `?table=${encodeURIComponent(table)}` : ''}`),
+  sessionRecap: (ws: string, table?: string | null) => req<{ lines: string[]; highlights?: string[]; day?: string | null }>('GET', `/api/workspaces/${ws}/recap${table ? `?table=${encodeURIComponent(table)}` : ''}`),
   tables: (ws: string) => req<TableInfo[]>('GET', `/api/workspaces/${ws}/tables`),
   party: (ws: string) => req<PartyMember[]>('GET', `/api/workspaces/${ws}/party`),
   pageHp: (id: string, damage: number) => req<{ current: number; max: number; temp: number }>('POST', `/api/pages/${id}/hp`, { damage }),

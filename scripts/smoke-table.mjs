@@ -2077,6 +2077,85 @@ check('deleting the active scene moves the table to another', gone?.active === c
   gm.send({ t: 'token.delete', ids: [tok.id] })
 }
 
+// the world remembers what happens at the table: who was met, the time rests take, the places played, what was handed out
+{
+  const place = (await call('POST', `/api/workspaces/${ws}/pages`, { title: 'Tavern Remembers' + suffix }, gmCookie)).data
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+  const fd = new FormData()
+  fd.append('name', 'World remembers')
+  fd.append('file', new Blob([png], { type: 'image/png' }), 'world.png')
+  const map = await (await fetch(base + `/api/workspaces/${ws}/maps`, { method: 'POST', headers: { cookie: gmCookie }, body: fd })).json()
+  const marker = (await call('POST', `/api/maps/${map.id}/items`, { kind: 'point', geometry: [0.5, 0.5], pageId: place.id }, gmCookie)).data
+  const wasActive = [...gm.msgs].reverse().find((m) => m.t === 'snapshot')?.active
+  gm.send({ t: 'scene.create', name: place.title })
+  const scene = (await gm.until((m) => m.t === 'scene' && m.scene.name === place.title)).scene.id
+  gm.send({ t: 'scene.activate', id: scene })
+  await sleep(300)
+  const marked = (await call('GET', `/api/maps/${map.id}`, null, gmCookie)).data.items.find((i) => i.id === marker?.id)
+  check('playing a scene named for a place marks it visited on the world map', !!marked?.style?.visited?.on, JSON.stringify(marked?.style))
+
+  const hero = (await call('POST', `/api/workspaces/${ws}/pages`, { title: 'Hero Remembers' + suffix, props: { sheet: { ...charSheet, name: 'Rem' } } }, gmCookie)).data
+  const npc = (await call('POST', `/api/workspaces/${ws}/pages`, { title: 'Innkeeper Remembers' + suffix }, gmCookie)).data
+  gm.send({ t: 'token.add', sceneId: scene, token: { name: 'Rem', x: 300, y: 300, pageId: hero.id, owners: [alice.id] } })
+  gm.send({ t: 'token.add', sceneId: scene, token: { name: 'Innkeeper', x: 500, y: 300, pageId: npc.id, hidden: true } })
+  const heroTok = (await gm.until((m) => m.t === 'token' && m.token.name === 'Rem')).token
+  const npcTok = (await gm.until((m) => m.t === 'token' && m.token.name === 'Innkeeper')).token
+  await sleep(200)
+  const metOf = async () => (await call('GET', `/api/workspaces/${ws}/relations`, null, gmCookie)).data.filter((r) => r.label === 'met' && r.targetId === npc.id)
+  check('a hidden person is not met', !(await metOf()).length)
+  gm.send({ t: 'token.update', id: npcTok.id, patch: { hidden: false } })
+  await sleep(300)
+  const met = await metOf()
+  check('shown to the party, the character on the scene has met them', met.length === 1 && met[0].sourceId === hero.id && met[0].kind === 'other')
+  gm.send({ t: 'token.update', id: npcTok.id, patch: { hidden: true } })
+  await sleep(100)
+  gm.send({ t: 'token.update', id: npcTok.id, patch: { hidden: false } })
+  await sleep(300)
+  check('and only once', (await metOf()).length === 1)
+
+  // things handed out go onto the sheet
+  gm.send({ t: 'loot.give', id: heroTok.id, items: [{ name: 'Rope', qty: 2 }], coins: { gp: 12 } })
+  gm.send({ t: 'loot.give', id: heroTok.id, items: [{ name: 'rope', qty: 1 }], coins: {} })
+  await sleep(300)
+  const sheet = (await call('GET', `/api/pages/${hero.id}`, null, gmCookie)).data.props.sheet
+  check('loot goes onto the sheet, the same thing adding up', sheet.inventory?.find((i) => i.name === 'Rope')?.qty === 3 && sheet.currency?.gp === 12, JSON.stringify(sheet.inventory))
+  pa.send({ t: 'loot.give', id: heroTok.id, items: [{ name: 'Gold bar', qty: 1 }], op: 'selfloot' })
+  check('players cannot hand things to themselves', !!(await pa.until((m) => m.t === 'nack' && m.op === 'selfloot')))
+
+  // a rest moves the hour at the table and the date in the world, once for the party
+  gm.send({ t: 'settings.set', patch: { hour: 20 } })
+  await call('PATCH', `/api/workspaces/${ws}`, { settings: { clock: { t: 100, hour: 20 } } }, gmCookie)
+  await sleep(200)
+  let n = gm.mark()
+  gm.send({ t: 'token.rest', id: heroTok.id, kind: 'long' })
+  await sleep(400)
+  const hourNow = gm.since(n, (m) => m.t === 'settings').at(-1)?.settings.hour
+  const clock = (await call('GET', '/api/workspaces', null, gmCookie)).data.find((w) => w.id === ws)?.settings?.clock
+  check('a long rest moves the table on eight hours, through midnight', hourNow === 4, String(hourNow))
+  check('and the date in the world with it', clock?.t === 101 && clock?.hour === 4, JSON.stringify(clock))
+  const said = gm.since(n, (m) => m.t === 'chat.msg' && m.msg.name === 'Rem').at(-1)
+  check('the chat says the time passed', !!said?.msg.parts[0].text.includes('8 hours pass'))
+  const friend = (await call('POST', `/api/workspaces/${ws}/pages`, { title: 'Friend Remembers' + suffix, props: { sheet: { ...charSheet, name: 'Fen' } } }, gmCookie)).data
+  gm.send({ t: 'token.add', sceneId: scene, token: { name: 'Fen', x: 400, y: 400, pageId: friend.id, owners: [alice.id] } })
+  const friendTok = (await gm.until((m) => m.t === 'token' && m.token.name === 'Fen')).token
+  n = gm.mark()
+  pa.send({ t: 'token.rest', id: friendTok.id, kind: 'long' })
+  await sleep(400)
+  check('the rest of the party resting does not move it again', !gm.since(n, (m) => m.t === 'settings').length)
+  pa.send({ t: 'token.rest', id: heroTok.id, kind: 'long' })
+  await sleep(400)
+  check('the same character resting again is a new rest', gm.since(n, (m) => m.t === 'settings').at(-1)?.settings.hour === 12)
+
+  // the recap: highlights from the replay, and the day for the session page
+  const rc = (await call('GET', `/api/workspaces/${ws}/recap`, null, gmCookie)).data
+  check('the recap has highlights and the day of the session', Array.isArray(rc.highlights) && rc.highlights.some((h) => h.includes(place.title)) && /^\d{4}-\d{2}-\d{2}$/.test(rc.day ?? ''), JSON.stringify(rc.highlights?.slice(0, 3)))
+
+  await call('PATCH', `/api/workspaces/${ws}`, { settings: { clock: null } }, gmCookie)
+  gm.send({ t: 'token.delete', ids: [heroTok.id, npcTok.id, friendTok.id] })
+  if (wasActive) gm.send({ t: 'scene.activate', id: wasActive })
+  await sleep(200)
+}
+
 for (const c of [gm, gm2, pa, pb, sp]) c.sock.close()
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await call('DELETE', `/api/workspaces/${ws2}`, null, gmCookie)
