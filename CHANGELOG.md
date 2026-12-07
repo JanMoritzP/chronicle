@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.123.1 (2026-12-07)
+
+### Bug Fixes
+- Home no longer goes blank: the list of what waits for you at the table, and the tracks in the cue form, are read from the store without being rebuilt on every read
+
 ## 0.123.0 (2026-12-07)
 
 ### Features
