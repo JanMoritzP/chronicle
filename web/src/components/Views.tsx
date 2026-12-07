@@ -2,7 +2,6 @@ import { WaitingNotices } from './WaitingNotices'
 import { Check, Download, FilePlus2, Pencil, Plus, UserPlus, RotateCcw, Search, Sparkles, Trash2, Upload, X, Zap } from 'lucide-react'
 import { usePrefs } from '../lib/prefs'
 import { WorldClockBar } from './WorldClock'
-import { Relic } from './Relic'
 import { NextSessionPanel } from './NextSession'
 import { PreviouslyOn } from './PreviouslyOn'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -103,7 +102,6 @@ export function HomeView() {
   return (
     <div className="view home">
       <header className="home-head">
-        <Relic initial={ws.name.trim().charAt(0).toUpperCase() || 'C'} />
         <h1>{ws.name}</h1>
         <div className="home-stats muted">
           <span>{data.pages.length} {data.pages.length === 1 ? 'page' : 'pages'}</span>

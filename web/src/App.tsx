@@ -9,7 +9,6 @@ import { CopyDialog } from './components/CopyDialog'
 import { ImportDialog } from './components/ImportDialog'
 import { GraphView } from './components/Graph'
 import { Ambience } from './components/Ambience'
-import { Relic } from './components/Relic'
 import { setWorldFonts } from './fonts'
 import { usePrefs } from './lib/prefs'
 import { Lightbox } from './components/Lightbox'
@@ -58,7 +57,6 @@ function Login() {
         setBusy(true); setErr('')
         try { await useStore.getState().login(u, p) } catch (x: any) { setErr(x.message) } finally { setBusy(false) }
       }}>
-        <Relic initial="C" />
         <div className="login-brand"><img src="/icon.svg" alt="" /><h1>Chronicle</h1></div>
         <p className="login-sub muted">Sign in to open your worlds.</p>
         <label className="field">
