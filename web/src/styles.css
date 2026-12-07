@@ -973,6 +973,14 @@ table.simple td, table.simple th { padding: 6px 8px; border-bottom: 1px solid va
 .map-dot.sel i { box-shadow: 0 0 0 3px rgba(255, 255, 255, .85), 0 0 0 5px var(--c); }
 .map-dot span { position: absolute; left: 22px; top: -1px; white-space: nowrap; font-size: 12.5px; font-weight: 600; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; pointer-events: none; }
 .map-dot.kept i { opacity: .55; border-style: dashed; }
+.tt-screen-root { position: fixed; inset: 0; background: var(--bg); }
+.tt-screen-root .tt { height: 100%; cursor: none; }
+.tt-screen-wait { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); background: var(--bg); }
+.tt-screen-order { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 14px; padding: 8px 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow); font-size: 20px; max-width: 94vw; overflow: hidden; }
+.tt-screen-order ol { display: flex; gap: 10px; list-style: none; margin: 0; padding: 0; white-space: nowrap; }
+.tt-screen-order li { padding: 2px 10px; border-radius: 8px; }
+.tt-screen-order li.now { background: var(--accent); color: var(--accent-fg); font-weight: 700; }
+.tt-screen-order li.done { opacity: .45; text-decoration: line-through; }
 .tt-cue-now { box-shadow: inset 3px 0 0 var(--accent); background: var(--accent-soft); }
 .tt-fieldset { border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px 6px; margin: 0; }
 .tt-fieldset legend { font-size: 12px; color: var(--muted); padding: 0 4px; }

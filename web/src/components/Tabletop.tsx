@@ -10,7 +10,7 @@ import { useStore } from '../store'
 import { useFeature } from '../lib/useFeature'
 import { TableEngine, type FogShape, type Tool } from '../tabletop/engine'
 import { snap } from '../tabletop/grid'
-import { useFullGm, isLightSource, joinTable, leaveTable, loadTables, onTableMessage, sendTable, toggleTargets, useTable, type DrawKind, type Scene, type Token, type Trigger } from '../tabletop/state'
+import { useFullGm, isLightSource, isScreen, joinTable, leaveTable, loadTables, onTableMessage, sendTable, toggleTargets, useTable, type DrawKind, type Scene, type Token, type Trigger } from '../tabletop/state'
 import { pickBackground, pickImage, uploadImage, videoSize } from '../tabletop/upload'
 import { exportUvtt, importUvtt } from '../tabletop/uvttFiles'
 import { EncounterPanel } from './TableEncounters'
@@ -79,7 +79,8 @@ const PALETTE = ['#c0392b', '#2e86c1', '#27ae60', '#d68910', '#8e44ad', '#16a085
 const colorNum = (id: string) => new Color(colorFor(id)).toNumber()
 
 
-export function TableView() {
+/** The table; `screen` makes it a screen for a group that meets in person (a TV): the party's view of the map, no controls. */
+export function TableView({ screen }: { screen?: { table: string | null } } = {}) {
   const wsId = useStore((s) => s.wsId)
   const conn = useTable((s) => s.conn)
   const waiting = useTable((s) => s.waiting)
@@ -135,9 +136,10 @@ export function TableView() {
 
   useEffect(() => {
     if (!wsId) return
-    joinTable(wsId)
+    if (screen) joinTable(wsId, screen.table, true)
+    else joinTable(wsId)
     return () => leaveTable()
-  }, [wsId])
+  }, [wsId, screen?.table])
 
   // the picture
   useEffect(() => {
@@ -224,7 +226,7 @@ export function TableView() {
         const s = useTable.getState()
         e.setDowned({ fade: s.settings.downFade !== false, under: s.settings.downUnder !== false })
         // a spectator sees what the whole party sees, unless the GM shows them the whole map
-        const watching = s.role === 'spectator' && s.settings.spectatorsFog !== false
+        const watching = s.role === 'spectator' && (isScreen() || s.settings.spectatorsFog !== false)
         e.setViewer({ shared: s.settings.sharedVision || watching, id: watching ? '' : s.you?.id ?? '', gm: s.role === 'gm', spectator: s.role === 'spectator' && !watching, canDoors: s.role === 'player' && s.settings.playersOpenDoors, wallsBlock: s.settings.wallsBlockMovement !== false })
       }
       viewer()
@@ -502,9 +504,10 @@ export function TableView() {
   const lit = !!scene && scene.lighting !== false && scene.darkness > 0
 
   return (
-    <div className="tt" tabIndex={0} onKeyDown={onKey}>
+    <div className={`tt${screen ? ' tt-screen' : ''}`} tabIndex={0} onKeyDown={screen ? undefined : onKey}>
       {gm && <ClockToTable />}
-      <div className="tt-bar">
+      {screen && <ScreenOrder />}
+      {!screen && <div className="tt-bar">
         <TablePicker wsId={wsId!} gm={gm} />
         {gm
           ? <Select className="input tt-scene" value={sceneId ?? ''} placeholder="No scenes yet" onChange={(id) => sendTable({ t: 'view', sceneId: id })}>
@@ -549,15 +552,15 @@ export function TableView() {
           ? <button className="btn sm" onClick={() => { if (wsId) joinTable(wsId, useTable.getState().tableId) }}>Sit down again</button>
           : <span className={`tt-conn ${conn}`} role="status" title={conn === 'open' ? 'Connected' : 'Reconnecting'}>{conn === 'open' ? '' : conn === 'connecting' ? 'Connecting…' : 'Offline, reconnecting…'}{conn !== 'open' && waiting > 0 ? ` ${waiting === 1 ? '1 thing waits' : `${waiting} things wait`} to be sent.` : ''}</span>}
         {!narrow && <button className="btn sm square tt-toggle" aria-label={panelOpen ? 'Hide panel' : 'Show panel'} title={panelOpen ? 'Hide the panel' : 'Show the panel'} onClick={() => setPanelOpen(!panelOpen)}>{panelOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}</button>}
-      </div>
+      </div>}
       {gm && strip && <SceneStrip />}
       <PreloadNext />
-      {error && <div className="tt-error" role="alert" onClick={() => useTable.setState({ error: '' })}>{error}</div>}
+      {error && !screen && <div className="tt-error" role="alert" onClick={() => useTable.setState({ error: '' })}>{error}</div>}
       <Announcer />
       <div className="tt-main">
         <div className="tt-canvas" ref={host} onDragOver={(e) => { if (canDrop(e)) { e.preventDefault(); e.dataTransfer.dropEffect = dropTypes(e).includes('page') ? 'move' : 'copy' } }} onDrop={(e) => void dropOnMap(e)} onPointerMove={(e) => { pointer.current = { x: e.clientX, y: e.clientY } }}>
-          {!scene && <div className="tt-empty">{gm ? <><b>No scene yet</b><span className="muted">A scene is a battle map: a picture, a grid, walls and light.</span><button className="btn primary" onClick={addScene}><Plus size={14} /> Make the first scene</button></> : <span className="muted">The GM has not opened a scene yet.</span>}</div>}
-          {scene && (
+          {!scene && <div className="tt-empty">{screen ? <span className="muted">The table has no scene yet.</span> : gm ? <><b>No scene yet</b><span className="muted">A scene is a battle map: a picture, a grid, walls and light.</span><button className="btn primary" onClick={addScene}><Plus size={14} /> Make the first scene</button></> : <span className="muted">The GM has not opened a scene yet.</span>}</div>}
+          {scene && !screen && (
             <div className="tt-rail" role="toolbar" aria-label="Tools" aria-orientation="vertical">
               {toolButton('select', 'Select', 'Select and move (Esc)', <MousePointer2 size={16} />)}
               {toolButton('ruler', 'Ruler', 'Measure a distance (Shift keeps the last leg)', <Ruler size={16} />)}
@@ -663,7 +666,7 @@ export function TableView() {
           {scene && role !== 'spectator' && <Hotbar taken={Object.values(keys)} />}
           {CALLS && <CallPanel />}
         </div>
-        {panelOpen && (
+        {panelOpen && !screen && (
           <aside className={`tt-panel${narrow ? ' sheet' : ''}`} aria-label="Table panel">
             <div className="tt-tabs" role="group" aria-label="Panel">
               {tabs.filter((t) => t.show).map((t) => (
@@ -686,10 +689,10 @@ export function TableView() {
       </div>
       <HandoutViewer />
       <TurnNotice />
-      {!tokenMenu && <TokenHover hover={hover} />}
+      {!tokenMenu && !screen && <TokenHover hover={hover} />}
       {tokenMenu && <TokenMenu id={tokenMenu.id} x={tokenMenu.x} y={tokenMenu.y} onClose={() => setTokenMenu(null)} onEdit={() => { setPanel('token'); setPanelOpen(true) }} />}
-      <ReadyBanner />
-      <ThreatBanner />
+      {!screen && <ReadyBanner />}
+      {!screen && <ThreatBanner />}
       {popped.map((id) => (
         <PopOut key={id} name={`${wsId}-${id}`} title={`${title[id]} · Chronicle`} onClose={(blocked) => { setPopped((l) => l.filter((p) => p !== id)); if (blocked) void alertDialog('The browser did not open the window. Allow pop-up windows for Chronicle and try again.') }}>
           <h3 className="tt-panel-title">{title[id]}</h3>
@@ -698,8 +701,8 @@ export function TableView() {
       ))}
       {pinAt && <PinDialog at={pinAt} onClose={() => setPinAt(null)} />}
       <AudioPlayer />
-      {narrow && <MyStrip />}
-      {narrow && (
+      {narrow && !screen && <MyStrip />}
+      {narrow && !screen && (
         <nav className="tt-nav" aria-label="Table sections">
           <button className={!panelOpen ? 'on' : ''} aria-label="Map" onClick={() => setPanelOpen(false)}><MapIcon size={18} /><span>Map</span></button>
           <button className={panelOpen && panel === 'token' ? 'on' : ''} aria-label="Me" onClick={() => {
@@ -713,6 +716,46 @@ export function TableView() {
           <button className={panelOpen && (panel === 'table' || panel === 'scene' || panel === 'encounters') ? 'on' : ''} aria-label="More" onClick={() => { setPanel(gm ? 'scene' : 'table'); setPanelOpen(true) }}><Ellipsis size={18} /><span>More</span></button>
         </nav>
       )}
+    </div>
+  )
+}
+
+/** Is this page a screen for a table (opened as /?screen=1&ws=…&table=…)? */
+export function screenWanted(): { ws: string; table: string | null } | null {
+  const p = new URLSearchParams(location.search)
+  const ws = p.get('ws')
+  return p.get('screen') === '1' && ws && /^[A-Za-z0-9-]{1,64}$/.test(ws) ? { ws, table: p.get('table') || null } : null
+}
+/** The address of a table's screen, to open on the TV. */
+export const screenUrl = (ws: string, table: string | null) => `${location.origin}/?${new URLSearchParams({ screen: '1', ws, ...(table ? { table } : {}) })}`
+
+/** A screen for a table that meets in person: the table as a spectator sees it, filling the window, kept awake. */
+export function TableScreen({ ws, table }: { ws: string; table: string | null }) {
+  const wsId = useStore((s) => s.wsId)
+  const known = useStore((s) => s.workspaces.some((w) => w.id === ws))
+  useEffect(() => { if (known && wsId !== ws) void useStore.getState().selectWorkspace(ws) }, [known, wsId, ws])
+  useEffect(() => {
+    // a TV that dims or sleeps in the middle of the game is no use
+    let lock: { release: () => Promise<void> } | null = null
+    const nav = navigator as Navigator & { wakeLock?: { request: (k: 'screen') => Promise<{ release: () => Promise<void> }> } }
+    const take = () => { if (document.visibilityState === 'visible') nav.wakeLock?.request('screen').then((l) => { lock = l }).catch(() => {}) }
+    take()
+    document.addEventListener('visibilitychange', take)
+    return () => { document.removeEventListener('visibilitychange', take); void lock?.release().catch(() => {}) }
+  }, [])
+  if (!known) return <div className="tt-screen-wait">This account is not in that world.</div>
+  if (wsId !== ws) return <div className="tt-screen-wait">Opening the table…</div>
+  return <div className="tt-screen-root"><TableView screen={{ table }} /></div>
+}
+
+/** On the table's screen in a fight: the round and the order of play, large, with whose turn it is. */
+function ScreenOrder() {
+  const combat = useTable((s) => s.combat)
+  if (!combat.active) return null
+  return (
+    <div className="tt-screen-order" aria-label={`Round ${combat.round}`}>
+      <b>Round {combat.round}</b>
+      <ol>{combat.list.filter((x) => !x.hidden).map((x) => <li key={x.id} className={x.id === combat.turn ? 'now' : x.done ? 'done' : ''} aria-current={x.id === combat.turn ? 'step' : undefined}>{x.name}</li>)}</ol>
     </div>
   )
 }
@@ -1200,6 +1243,14 @@ function TablePanel() {
           {(settings.banned ?? []).map((id) => <li key={id}><span className="grow">{members.find((m) => m.id === id)?.username ?? 'Someone'} <small className="muted">banned</small></span><button className="btn sm" aria-label={`Let ${members.find((m) => m.id === id)?.username ?? 'them'} back in`} onClick={() => sendTable({ t: 'user.ban', user: id, banned: false })}>Let back in</button></li>)}
         </ul>
       )}
+      <div className="tt-form" role="group" aria-label="Playing in person">
+        <b>Playing in person</b>
+        <p className="muted tt-hint">A screen for the table, on a TV or a screen laid flat: the map as the party sees it, the order of play in a fight, and nothing to click. Open it on that screen's browser (signed in with any account of this world). Phones stay each player's own screen.</p>
+        <div className="tt-row">
+          <button className="btn sm" onClick={() => window.open(screenUrl(wsId, useTable.getState().tableId), '_blank', 'noopener')}>Open the table's screen</button>
+          <button className="btn sm ghost" onClick={async () => { try { await navigator.clipboard.writeText(screenUrl(wsId, useTable.getState().tableId)); await alertDialog('The address of the screen is copied.', 'Table screen') } catch { await alertDialog(screenUrl(wsId, useTable.getState().tableId), 'Address of the table screen') } }}>Copy its address</button>
+        </div>
+      </div>
       <PerfBox k="large" label="Larger text: name plates on the map, chat and panels" />
       <label className="tt-check"><input type="checkbox" checked={lefty} onChange={(e) => { setLefty(e.target.checked); try { localStorage.setItem('tt-left', e.target.checked ? '1' : '') } catch { /* private window */ } }} />Panel on the left (for left-handed use)</label>
       <div className="tt-form" role="group" aria-label="Slower machine">

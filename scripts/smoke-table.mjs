@@ -15,9 +15,9 @@ async function call(method, url, body, cookie = '') {
 const login = async (u, p) => (await call('POST', '/api/auth/login', { username: u, password: p })).set?.split(';')[0]
 
 /** A table connection that remembers everything it was told. */
-function open(cookie, ws) {
+function open(cookie, ws, query = '') {
   return new Promise((resolve, reject) => {
-    const sock = new WebSocket(`${base.replace('http', 'ws')}/api/table/${ws}`, { headers: { cookie, origin: base } })
+    const sock = new WebSocket(`${base.replace('http', 'ws')}/api/table/${ws}${query}`, { headers: { cookie, origin: base } })
     const c = {
       sock, msgs: [], closed: false,
       send: (m) => sock.send(JSON.stringify(m)),
@@ -2225,6 +2225,33 @@ check('deleting the active scene moves the table to another', gone?.active === c
   gm.send({ t: 'token.delete', ids: [lurker.id] })
   if (wasActive) gm.send({ t: 'scene.activate', id: wasActive })
   gm.send({ t: 'scene.delete', id: stage })
+  await sleep(300)
+}
+
+// a screen for a table that meets in person: the GM's own account on the TV still only watches what the party sees
+{
+  const wasActive = [...gm.msgs].reverse().find((m) => m.t === 'snapshot')?.active
+  gm.send({ t: 'scene.create', name: 'Dark hall', patch: { fog: true } })
+  const hall = (await gm.until((m) => m.t === 'scene' && m.scene.name === 'Dark hall')).scene.id
+  gm.send({ t: 'scene.activate', id: hall })
+  await sleep(200)
+  const tv = await open(gmCookie, ws, '?screen=1')
+  const snap = await tv.until((m) => m.t === 'snapshot')
+  check('a screen sits at the table as a spectator, even signed in as the GM', snap?.you.role === 'spectator' && !snap.cueSheet && !snap.triggers)
+  gm.send({ t: 'settings.set', patch: { spectatorsFog: false } })
+  await sleep(300)
+  gm.send({ t: 'token.add', sceneId: hall, token: { name: 'Out in the dark', x: 2000, y: 1500 } })
+  const far = (await gm.until((m) => m.t === 'token' && m.token.name === 'Out in the dark')).token
+  await sleep(400)
+  check('spectators shown the whole map see a creature nobody of the party sees', sp.msgs.some((m) => m.t === 'token' && m.token?.id === far.id))
+  check('the screen does not: it shows only what the party sees', !tv.msgs.some((m) => m.t === 'token' && m.token?.id === far.id))
+  tv.send({ t: 'token.delete', ids: [far.id], op: 'tvdel' })
+  check('and it cannot change anything', !!(await tv.until((m) => m.t === 'nack' && m.op === 'tvdel')))
+  gm.send({ t: 'settings.set', patch: { spectatorsFog: true } })
+  gm.send({ t: 'token.delete', ids: [far.id] })
+  tv.sock.close()
+  if (wasActive) gm.send({ t: 'scene.activate', id: wasActive })
+  gm.send({ t: 'scene.delete', id: hall })
   await sleep(300)
 }
 

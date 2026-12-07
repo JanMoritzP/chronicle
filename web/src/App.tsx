@@ -16,7 +16,7 @@ import { setWorldLook } from './themes'
 import { HoverPreview } from './components/HoverPreview'
 import { MapView } from './components/MapView'
 import { MapsView, TimelineView } from './components/MapsViews'
-import { TableView } from './components/Tabletop'
+import { TableScreen, TableView, screenWanted } from './components/Tabletop'
 import { RelationsView } from './components/Relations'
 import { SessionsView } from './components/Sessions'
 import { PartyView } from './components/Party'
@@ -292,6 +292,7 @@ export function App() {
   const { user, authChecked } = useStore()
   const world = useStore((s) => s.workspaces.find((w) => w.id === s.wsId))
   useEffect(() => { useStore.getState().init() }, [])
+  const [screen] = useState(screenWanted)
   // one's own favourites, last visit and answers in the open world
   const wsId = useStore((s) => (s.user ? s.wsId : null))
   useEffect(() => { if (wsId) usePrefs.getState().load(wsId).catch(() => {}) }, [wsId])
@@ -304,5 +305,7 @@ export function App() {
   useEffect(() => { if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('/sw.js').catch(() => {}) }, [])
   if (!authChecked) return null
   if (!user) return <><Ambience /><Login /><DialogHost /></>
+  // a screen for a table that meets in person: only the map, the way the party sees it
+  if (screen) return <><TableScreen ws={screen.ws} table={screen.table} /><DialogHost /></>
   return <><Ambience /><Shell /><Ambience layer="mood" /><DialogHost /></>
 }

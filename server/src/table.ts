@@ -55,8 +55,12 @@ interface Conn {
   sight: Sight | null; shown: Set<string>
   /** the GM's own changes to walls, props, pins and tokens that Ctrl+Z can take back, and what was taken back */
   undo?: UndoStep[]; redo?: UndoStep[]
+  /** a screen for a table that meets in person (a TV): it watches what the party sees, whoever signed it in */
+  screen?: boolean
 }
 const conns = new Set<Conn>()
+/** Who a connection is at its table now: a screen always watches; anyone else as their account and the table's settings say. */
+const roleOf = (c: Conn, settings: TableSettings): TableRole => (c.screen ? 'spectator' : roleAt(c.user, c.wr, settings, plays(c.ws, c.user.id, c.wr)))
 
 // Undo for the GM's edits of a scene: each step keeps the rows of what it changed as they were before, so taking it back
 // puts exactly those rows back (an item that did not exist is removed). Taking a step back keeps the rows as they are now, for redo.
@@ -267,7 +271,7 @@ function viewFor(c: Conn, wanted?: string | null) {
 }
 
 /** Does this connection look through the fog: a player, or a spectator at a table that shows them what the party sees. */
-const fogged = (c: Conn) => c.role === 'player' || (c.role === 'spectator' && stateOf(c.ws).settings.spectatorsFog !== false)
+const fogged = (c: Conn) => c.role === 'player' || !!c.screen || (c.role === 'spectator' && stateOf(c.ws).settings.spectatorsFog !== false)
 /** What a player's tokens can see on a scene, from the walls, lights and tokens as they are stored now; a spectator sees through every player's token.
  * Null for the GM and spectators who see everything, and where there is no fog. */
 function sightFor(c: Conn, sceneId: string | null): Sight | null {
@@ -1244,7 +1248,7 @@ function sceneArrived(ws: string, id: string) {
 async function handle(c: Conn, m: ClientMessage) {
   const ws = c.ws
   const { settings } = stateOf(ws)
-  c.role = roleAt(c.user, c.wr, settings, plays(c.ws, c.user.id, c.wr))
+  c.role = roleOf(c, settings)
   const gm = c.role === 'gm'
   // an assistant GM runs the table, but its rules and its people stay with the GMs
   if (gm && FULL_GM_ONLY.has(m.t) && !isFullGm(c.user, c.wr, settings)) return nack(c, m, 'Only a GM of the table can do that; assistant GMs cannot.')
@@ -2647,7 +2651,7 @@ async function handle(c: Conn, m: ClientMessage) {
       if (m.patch.hour !== undefined) switchLights(ws)
       for (const x of inWorld(ws)) {
         const was = x.role
-        x.role = roleAt(x.user, x.wr, next, plays(ws, x.user.id, x.wr))
+        x.role = roleOf(x, next)
         send(x, { t: 'settings', settings: next, you: { id: x.user.id, username: x.user.username, role: x.role, assistant: x.role === 'gm' && !isFullGm(x.user, x.wr, next) } })
         // someone who stopped running the table goes back to the table's scene
         if (x.role !== 'gm' && x.scene !== stateOf(ws).active) { viewFor(x, null); sendView(x) }
@@ -2738,7 +2742,10 @@ export function attachTable(server: HttpServer) {
     if (!m) return
     const world = m[1]
     // an added table of the world is asked for with ?table=; without it, it is the world's own table
-    const tableId = new URLSearchParams((req.url ?? '').split('?')[1] ?? '').get('table')
+    const query = new URLSearchParams((req.url ?? '').split('?')[1] ?? '')
+    const tableId = query.get('table')
+    // a screen for the table (a TV where the group meets) only ever watches
+    const screen = query.get('screen') === '1'
     const origin = req.headers.origin
     if (origin) {
       try { if (new URL(origin).host !== req.headers.host) return refuse(socket, '403 Forbidden') } catch { return refuse(socket, '403 Forbidden') }
@@ -2756,7 +2763,7 @@ export function attachTable(server: HttpServer) {
     if (!mayTakeSeat(settings, user, role)) return refuse(socket, '403 Forbidden')
     wss.handleUpgrade(req, socket, head, (socket) => {
       const c: Conn = {
-        socket, user, ws: key, wr: role, role: roleAt(user, role, settings, plays(key, user.id, role)), scene: null, alive: true,
+        socket, user, ws: key, wr: role, role: screen ? 'spectator' : roleAt(user, role, settings, plays(key, user.id, role)), scene: null, alive: true, screen,
         limit: makeLimiter(90, 180), queue: Promise.resolve(), sight: null, shown: new Set(),
       }
       conns.add(c)
@@ -2800,7 +2807,7 @@ export function revalidateTable(changedUsers?: string[]) {
     const before = `${c.wr}:${c.role}`
     c.user = user
     c.wr = role
-    c.role = roleAt(user, role, stateOf(c.ws).settings, plays(c.ws, user.id, role))
+    c.role = roleOf(c, stateOf(c.ws).settings)
     // an admin changing someone else's access must not reset everyone's screen: only a table whose own role changed starts over
     if (`${c.wr}:${c.role}` === before) continue
     worlds.add(c.ws)

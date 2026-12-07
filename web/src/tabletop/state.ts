@@ -230,6 +230,10 @@ const CLOSE_DENIED = 4003
 let socket: WebSocket | null = null
 let wanted: string | null = null
 let wantedTable: string | null = null
+/** this browser is a screen for a table that meets in person: it only watches what the party sees */
+let wantedScreen = false
+/** Is this browser a screen for the table (it always shows what the party sees)? */
+export const isScreen = () => wantedScreen
 let retry = 0
 let timer: number | undefined
 let opSeq = 0
@@ -238,7 +242,7 @@ const outbox = new Outbox()
 function open() {
   if (!wanted) return
   set({ conn: 'connecting' })
-  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/table/${wanted}${wantedTable ? `?table=${encodeURIComponent(wantedTable)}` : ''}`
+  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/table/${wanted}?${new URLSearchParams({ ...(wantedTable ? { table: wantedTable } : {}), ...(wantedScreen ? { screen: '1' } : {}) })}`
   const s = new WebSocket(url)
   socket = s
   s.onopen = () => { retry = 0; set({ conn: 'open', error: '' }) }
@@ -299,12 +303,13 @@ export async function loadTables() {
  * Sits at a table of a world until `leaveTable` is called; reconnects by itself and starts over from a fresh snapshot.
  * Without a table it is the one this browser last sat at in that world, else the world's own.
  */
-export function joinTable(ws: string, table: string | null = rememberedTable(ws)) {
-  if (wanted === ws && wantedTable === table && socket) return
+export function joinTable(ws: string, table: string | null = rememberedTable(ws), screen = false) {
+  if (wanted === ws && wantedTable === table && wantedScreen === screen && socket) return
   leaveTable()
   wanted = ws
   wantedTable = table
-  remember(ws, table)
+  wantedScreen = screen
+  if (!screen) remember(ws, table)
   set({ tableId: table })
   open()
   void loadTables()
@@ -314,6 +319,7 @@ export function leaveTable() {
   outbox.clear()
   wanted = null
   wantedTable = null
+  wantedScreen = false
   clearTimeout(timer)
   const s = socket
   socket = null
