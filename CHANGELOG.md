@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.123.2 (2026-12-07)
+
+### Bug Fixes
+- a token is seen when any part of it is in view and in light, and the shadow of a wall covers the rest of it, so a creature half behind a corner or half out of the lamplight no longer vanishes from the players
+
 ## 0.123.1 (2026-12-07)
 
 ### Bug Fixes
