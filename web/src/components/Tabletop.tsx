@@ -19,6 +19,7 @@ import { HandoutViewer, HandoutsPanel } from './TableHandouts'
 import { AudioPlayer } from './TableAudio'
 import { TriggersSection } from './TableTriggers'
 import { RoomKey } from './TableRooms'
+import { CueSheet } from './TableCues'
 import { PreloadNext, SceneStrip } from './TableScenes'
 import { SummonFields } from './TableSummon'
 import { FoundPages } from './FoundPages'
@@ -396,6 +397,8 @@ export function TableView() {
     else if (gm && (e.key === 'Delete' || e.key === 'Backspace') && st.selectedTile && !sel.length) { e.preventDefault(); sendTable({ t: 'tile.delete', ids: [st.selectedTile] }) }
     else if (gm && (e.key === 'Delete' || e.key === 'Backspace') && sel.length) { e.preventDefault(); sendTable({ t: 'token.delete', ids: sel.map((t) => t.id) }) }
     else if (gm && pressed(e, keys, 'hide') && sel.length) for (const t of sel) sendTable({ t: 'token.update', id: t.id, patch: { hidden: !t.hidden } })
+    else if (gm && pressed(e, keys, 'cueNext') && useTable.getState().cues.cues.length) sendTable({ t: 'cue.go', id: 'next' })
+    else if (gm && pressed(e, keys, 'cueBack') && useTable.getState().cues.cues.length) sendTable({ t: 'cue.go', id: 'back' })
     else if (gm && pressed(e, keys, 'lock') && sel.length) for (const t of sel) sendTable({ t: 'token.update', id: t.id, patch: { locked: !t.locked } })
     else if ((e.ctrlKey || e.metaKey) && e.key === 'a') { e.preventDefault(); useTable.setState({ selected: st.tokens.map((t) => t.id) }) }
     else if (role !== 'spectator' && !e.ctrlKey && !e.metaKey && !e.altKey && slotOfKey(e.key) >= 0 && runSlot(slotOfKey(e.key))) e.preventDefault()
@@ -1176,6 +1179,7 @@ function TablePanel() {
   return (
     <div className="tt-form">
       {gm && <FoundPages wsId={wsId} waiting />}
+      {gm && <Fold id="table-cues" title="Cue sheet"><CueSheet keyNext={loadKeys().cueNext} keyBack={loadKeys().cueBack} /></Fold>}
       <b><Swords size={13} /> At the table</b>
       <ul className="tt-people">
         {online.map((o) => (

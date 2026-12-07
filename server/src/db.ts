@@ -779,6 +779,20 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
     PRIMARY KEY (workspace_id, page_id)
   );
   `,
+  // the cue sheet of a table: the beats of a session the GM lined up, in order, and the one played last
+  `
+  CREATE TABLE cues (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    table_id TEXT,
+    sort INTEGER NOT NULL DEFAULT 0,
+    name TEXT NOT NULL,
+    steps TEXT NOT NULL DEFAULT '{}',
+    played_at INTEGER,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX cues_table ON cues(workspace_id, table_id, sort);
+  `,
 ]
 
 export const SCHEMA_VERSION = migrations.length

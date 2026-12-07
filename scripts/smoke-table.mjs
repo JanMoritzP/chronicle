@@ -2185,6 +2185,49 @@ check('deleting the active scene moves the table to another', gone?.active === c
   await sleep(200)
 }
 
+// the cue sheet: beats lined up beforehand and played one after another
+{
+  const wasActive = [...gm.msgs].reverse().find((m) => m.t === 'snapshot')?.active
+  gm.send({ t: 'scene.create', name: 'Cue stage' })
+  const stage = (await gm.until((m) => m.t === 'scene' && m.scene.name === 'Cue stage')).scene.id
+  gm.send({ t: 'view', sceneId: stage })
+  await sleep(150)
+  gm.send({ t: 'token.add', sceneId: stage, token: { name: 'Lurker', x: 300, y: 300, hidden: true } })
+  const lurker = (await gm.until((m) => m.t === 'token' && m.token.name === 'Lurker')).token
+  let n = gm.mark()
+  gm.send({ t: 'cue.save', name: 'Arrival', steps: { scene: stage, say: 'The gates creak open.' } })
+  gm.send({ t: 'cue.save', name: 'Ambush', steps: { show: [lurker.id], hour: 22 } })
+  await sleep(300)
+  const sheet = gm.since(n, (m) => m.t === 'cues').at(-1)
+  check('cues are kept in order for the GM', sheet?.cues.map((c) => c.name).join() === 'Arrival,Ambush' && sheet.at === null)
+  pa.send({ t: 'cue.save', name: 'Mine', steps: {}, op: 'pcue' })
+  check('players cannot line up cues', !!(await pa.until((m) => m.t === 'nack' && m.op === 'pcue')))
+  check('players are not sent the cue sheet', !pa.msgs.some((m) => m.t === 'cues'))
+  n = gm.mark()
+  const pn = pa.mark()
+  gm.send({ t: 'cue.go', id: 'next' })
+  await sleep(400)
+  check('the next cue takes the table to its scene', pa.since(pn, (m) => m.t === 'view' && m.sceneId === stage).length > 0)
+  check('and says its words', gm.since(n, (m) => m.t === 'chat.msg' && m.msg.parts.some((p) => p.text === 'The gates creak open.')).length === 1)
+  n = gm.mark()
+  gm.send({ t: 'cue.go', id: 'next' })
+  await sleep(400)
+  check('the one after brings out the hidden creature', gm.since(n, (m) => m.t === 'token' && m.token.id === lurker.id).at(-1)?.token.hidden === false)
+  check('and sets the hour', gm.since(n, (m) => m.t === 'settings').at(-1)?.settings.hour === 22)
+  check('the sheet knows where it stands', gm.since(n, (m) => m.t === 'cues').at(-1)?.at === sheet.cues[1].id)
+  gm.send({ t: 'cue.go', id: 'next', op: 'lastcue' })
+  check('after the last cue there is no next', !!(await gm.until((m) => m.t === 'nack' && m.op === 'lastcue')))
+  n = gm.mark()
+  gm.send({ t: 'cue.move', id: sheet.cues[1].id, to: 0 })
+  await sleep(200)
+  check('cues can be put in another order', gm.since(n, (m) => m.t === 'cues').at(-1)?.cues[0].name === 'Ambush')
+  for (const cue of sheet.cues) gm.send({ t: 'cue.delete', id: cue.id })
+  gm.send({ t: 'token.delete', ids: [lurker.id] })
+  if (wasActive) gm.send({ t: 'scene.activate', id: wasActive })
+  gm.send({ t: 'scene.delete', id: stage })
+  await sleep(300)
+}
+
 for (const c of [gm, gm2, pa, pb, sp]) c.sock.close()
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await call('DELETE', `/api/workspaces/${ws2}`, null, gmCookie)

@@ -1,14 +1,16 @@
 // The single-key shortcuts of the table, and the keys a person has chosen for them instead (kept in this browser only).
 
-export type KeyAction = 'fit' | 'rotate' | 'hide' | 'lock' | 'target'
+export type KeyAction = 'fit' | 'rotate' | 'hide' | 'lock' | 'target' | 'cueNext' | 'cueBack'
 export const KEY_ACTIONS: { id: KeyAction; label: string; gm?: boolean }[] = [
   { id: 'fit', label: 'Fit the map to the screen' },
   { id: 'rotate', label: 'Turn the selected tokens' },
   { id: 'hide', label: 'Hide or show the selected tokens', gm: true },
   { id: 'lock', label: 'Lock or unlock the selected tokens', gm: true },
   { id: 'target', label: 'Target the token under the pointer (with Shift: stop targeting)' },
+  { id: 'cueNext', label: 'Play the next cue of the cue sheet', gm: true },
+  { id: 'cueBack', label: 'Play the cue before again', gm: true },
 ]
-export const DEFAULT_KEYS: Record<KeyAction, string> = { fit: 'f', rotate: 'r', hide: 'h', lock: 'l', target: 't' }
+export const DEFAULT_KEYS: Record<KeyAction, string> = { fit: 'f', rotate: 'r', hide: 'h', lock: 'l', target: 't', cueNext: 'n', cueBack: 'b' }
 const STORE = 'tt-keys'
 
 /** A key that can be bound: one letter or digit. Anything else is refused so the arrows, Delete and Escape keep their meaning. */

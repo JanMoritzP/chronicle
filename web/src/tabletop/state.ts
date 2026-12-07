@@ -53,6 +53,9 @@ export interface Behaviour { on: 'enter' | 'leave' | 'turn' | 'round' | 'down'; 
 export interface Trigger { id: string; name: string; scene: string | null; x: number; y: number; radius: number; shape: { x: number; y: number }[] | null; behaviours: Behaviour[]; terrain: boolean; noWeather: boolean; event: Behaviour['on']; action: Behaviour['do']; arg: string; once: boolean; fired: boolean }
 /** An area of a region as everyone's screen is sent it: difficult terrain, or a place with no weather. */
 export interface RegionArea { kind: string; points: { x: number; y: number }[] }
+/** What a cue does when played: the hour, the sound stopped, the scene, tracks started, tokens shown and hidden, a handout, words. */
+export interface CueSteps { hour?: number | null; stopOthers?: boolean; scene?: string | null; play?: string[]; show?: string[]; hide?: string[]; handout?: string | null; say?: string }
+export interface Cue { id: string; name: string; steps: CueSteps }
 export interface Track { id: string; name: string; url: string; loop: boolean; /** starts when this scene is shown to the table */ scene?: string | null; /** how loud it plays for everyone, 0 to 1 */ volume?: number; /** a sound of the board: heard once on a click */ board?: boolean }
 export interface Pin { id: string; x: number; y: number; label: string; pageId: string | null; gmOnly: boolean }
 export interface Combatant { id: string; tokenId: string | null; name: string; init: number | null; hidden: boolean; done: boolean; reaction?: boolean; actions?: number; moved?: number; legendary?: number; note?: string; tie?: number; legendaryMax?: number; surprised?: boolean; ready?: string; recharge?: { name: string; min: number; spent: boolean }[] }
@@ -128,6 +131,8 @@ interface TableState {
   sound: { url: string; volume: number; n: number } | null
   /** only the GM is sent these */
   triggers: Trigger[]
+  /** the GM's cue sheet, and the cue played last */
+  cues: { cues: Cue[]; at: string | null }
   /** the outlines of difficult terrain and of places with no weather on this scene, from its regions */
   regions: { terrain: RegionArea[]; quiet: RegionArea[] }
   /** the handout open on this person's screen */
@@ -141,7 +146,7 @@ interface TableState {
 
 export const useTable = create<TableState>(() => ({
   conn: 'closed', waiting: 0, you: null, role: 'spectator', settings: DEFAULT_SETTINGS, scenes: [], active: null, sceneId: null, tokens: [], online: [], members: [],
-  selected: [], cursors: {}, rulers: {}, targets: {}, undo: { undo: 0, redo: 0, at: 0 }, chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, selectedDrawing: null, selectedPin: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, sound: null, triggers: [], regions: { terrain: [], quiet: [] }, shown: null, error: '', tableId: null, tables: [],
+  selected: [], cursors: {}, rulers: {}, targets: {}, undo: { undo: 0, redo: 0, at: 0 }, chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, selectedDrawing: null, selectedPin: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, sound: null, triggers: [], cues: { cues: [], at: null }, regions: { terrain: [], quiet: [] }, shown: null, error: '', tableId: null, tables: [],
 }))
 
 type Listener = (m: any) => void
@@ -159,7 +164,7 @@ export function applyMessage(m: any) {
       // after a reconnect the same scene comes back: what the person had selected stays selected
       set((s) => ({
         you: m.you, role: m.you.role, settings: { ...DEFAULT_SETTINGS, ...m.settings }, scenes: m.scenes, active: m.active, sceneId: m.sceneId,
-        handouts: m.handouts ?? [], rolltables: m.rolltables ?? [], decks: m.decks ?? [], jukebox: m.jukebox ?? { tracks: [], playing: [] }, ready: m.ready ?? null, triggers: m.triggers ?? [], tokens: m.tokens, online: m.online, members: m.members ?? [], chat: m.chat ?? [], chatMore: !!m.chatMore, chatFound: null, unread: 0, combat: m.combat ? localTurn(m.combat, m.now) : NO_COMBAT, drawings: m.drawings ?? [], tiles: m.tiles ?? [], selectedTile: m.sceneId === s.sceneId && (m.tiles ?? []).some((t: Tile) => t.id === s.selectedTile) ? s.selectedTile : null, walls: m.walls ?? [], lights: m.lights ?? [], fog: m.fog ?? null, forgets: m.forgets ?? [], regions: m.regions ?? { terrain: [], quiet: [] },
+        handouts: m.handouts ?? [], rolltables: m.rolltables ?? [], decks: m.decks ?? [], jukebox: m.jukebox ?? { tracks: [], playing: [] }, ready: m.ready ?? null, triggers: m.triggers ?? [], cues: m.cueSheet ?? { cues: [], at: null }, tokens: m.tokens, online: m.online, members: m.members ?? [], chat: m.chat ?? [], chatMore: !!m.chatMore, chatFound: null, unread: 0, combat: m.combat ? localTurn(m.combat, m.now) : NO_COMBAT, drawings: m.drawings ?? [], tiles: m.tiles ?? [], selectedTile: m.sceneId === s.sceneId && (m.tiles ?? []).some((t: Tile) => t.id === s.selectedTile) ? s.selectedTile : null, walls: m.walls ?? [], lights: m.lights ?? [], fog: m.fog ?? null, forgets: m.forgets ?? [], regions: m.regions ?? { terrain: [], quiet: [] },
         selected: m.sceneId === s.sceneId ? s.selected.filter((id) => m.tokens.some((t: Token) => t.id === id)) : [], cursors: {}, rulers: {}, targets: {},
       }))
       break
@@ -207,6 +212,7 @@ export function applyMessage(m: any) {
     case 'rolltables': set({ rolltables: m.tables }); break
     case 'decks': set({ decks: m.decks }); break
     case 'triggers': set({ triggers: m.triggers }); break
+    case 'cues': set({ cues: { cues: m.cues ?? [], at: m.at ?? null } }); break
     case 'regions': set((s) => (m.sceneId === s.sceneId ? { regions: { terrain: m.terrain, quiet: m.quiet } } : {})); break
     case 'jukebox': set({ jukebox: { tracks: m.tracks, playing: m.playing, fade: m.fade ?? 0 } }); break
     case 'sound': set((s) => ({ sound: { url: m.url, volume: m.volume ?? 1, n: (s.sound?.n ?? 0) + 1 } })); break
@@ -312,7 +318,7 @@ export function leaveTable() {
   const s = socket
   socket = null
   s?.close()
-  set({ conn: 'closed', waiting: 0, you: null, role: 'spectator', scenes: [], tokens: [], sceneId: null, active: null, selected: [], cursors: {}, rulers: {}, targets: {}, online: [], members: [], chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], shown: null, error: '', tables: [] })
+  set({ conn: 'closed', waiting: 0, you: null, role: 'spectator', scenes: [], tokens: [], sceneId: null, active: null, selected: [], cursors: {}, rulers: {}, targets: {}, online: [], members: [], chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], cues: { cues: [], at: null }, shown: null, error: '', tables: [] })
 }
 
 /** Sends a message; an operation id comes back with a refusal so the cause can be shown. */

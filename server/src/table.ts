@@ -795,6 +795,18 @@ const triggerJson = (t: TriggerDb) => {
  * Only the GM is told about regions: a player must not learn where the traps are. What a place is like is another matter: everyone's
  * screen is sent the outlines of difficult terrain (for the cost of a walk) and of places with no weather, and nothing else.
  */
+// ---------- the cue sheet ----------
+
+interface CueDb { id: string; sort: number; name: string; steps: string; played_at: number | null }
+const cueRows = (ws: string) => db.prepare('SELECT id, sort, name, steps, played_at FROM cues WHERE workspace_id = ? AND table_id IS ? ORDER BY sort, created_at').all(W(ws), T(ws)) as CueDb[]
+/** The cues of a table in order, and the one played last (where "next" goes on from). */
+function cuesFor(ws: string) {
+  const rows = cueRows(ws)
+  const last = rows.reduce<CueDb | null>((a, r) => (r.played_at && (!a || r.played_at > (a.played_at ?? 0)) ? r : a), null)
+  return { cues: rows.map((r) => ({ id: r.id, name: r.name, steps: parse<Record<string, unknown>>(r.steps, {}) })), at: last?.id ?? null }
+}
+const sendCues = (ws: string) => { const list = cuesFor(ws); for (const c of inWorld(ws)) if (c.role === 'gm') send(c, { t: 'cues', ...list }) }
+
 function sendTriggers(ws: string) {
   for (const c of allOf(ws)) if (c.role === 'gm') send(c, { t: 'triggers', triggers: triggerRows(c.ws).map(triggerJson) })
   for (const c of inWorld(ws)) if (c.scene) send(c, { t: 'regions', sceneId: c.scene, ...regionAreasFor(c.ws, c.scene) })
@@ -937,7 +949,7 @@ function sendSnapshot(c: Conn) {
   const chat = chatPage(c)
   send(c, {
     t: 'snapshot', you: { id: c.user.id, username: c.user.username, role: c.role, assistant: c.role === 'gm' && !isFullGm(c.user, c.wr, settings) }, settings, scenes: scenesOf(c.ws, c), active,
-    sceneId: c.scene, tokens: tokensFor(c, c.scene), online: onlineIn(c.ws, c.role === 'gm'), members: membersOf(c.ws), chat: chat.msgs, chatMore: chat.more, combat: visibleCombat(combatOf(c.ws), c.role === 'gm'), now: now(), handouts: handoutsFor(c), rolltables: rollTablesFor(c), decks: decksFor(c), jukebox: jukeboxFor(c.ws), ready: readyState(c.ws), ...(c.role === 'gm' ? { triggers: triggerRows(c.ws).map(triggerJson) } : {}), ...sceneState(c),
+    sceneId: c.scene, tokens: tokensFor(c, c.scene), online: onlineIn(c.ws, c.role === 'gm'), members: membersOf(c.ws), chat: chat.msgs, chatMore: chat.more, combat: visibleCombat(combatOf(c.ws), c.role === 'gm'), now: now(), handouts: handoutsFor(c), rolltables: rollTablesFor(c), decks: decksFor(c), jukebox: jukeboxFor(c.ws), ready: readyState(c.ws), ...(c.role === 'gm' ? { triggers: triggerRows(c.ws).map(triggerJson), cueSheet: cuesFor(c.ws) } : {}), ...sceneState(c),
   })
 }
 
@@ -1783,6 +1795,56 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!t) return nack(c, m, 'no such track')
       for (const x of inWorld(ws)) send(x, { t: 'sound', id: m.id, url: trackUrl(t), volume: t.volume })
       return
+    }
+    case 'cue.save': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      if (m.id) {
+        if (!db.prepare('SELECT 1 FROM cues WHERE id = ? AND workspace_id = ? AND table_id IS ?').get(m.id, W(ws), T(ws))) return nack(c, m, 'no such cue')
+        db.prepare('UPDATE cues SET name = ?, steps = ? WHERE id = ?').run(m.name, JSON.stringify(m.steps), m.id)
+      } else {
+        const rows = cueRows(ws)
+        if (rows.length >= 200) return nack(c, m, 'That is as many cues as a table can keep.')
+        db.prepare('INSERT INTO cues(id,workspace_id,table_id,sort,name,steps,created_at) VALUES(?,?,?,?,?,?,?)').run(uid(), W(ws), T(ws), (rows.at(-1)?.sort ?? -1) + 1, m.name, JSON.stringify(m.steps), now())
+      }
+      return sendCues(ws)
+    }
+    case 'cue.delete': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      db.prepare('DELETE FROM cues WHERE id = ? AND workspace_id = ? AND table_id IS ?').run(m.id, W(ws), T(ws))
+      return sendCues(ws)
+    }
+    case 'cue.move': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      const rows = cueRows(ws)
+      const from = rows.findIndex((r) => r.id === m.id)
+      if (from < 0) return nack(c, m, 'no such cue')
+      const [moved] = rows.splice(from, 1)
+      rows.splice(Math.min(m.to, rows.length), 0, moved)
+      const put = db.prepare('UPDATE cues SET sort = ? WHERE id = ?')
+      db.transaction(() => rows.forEach((r, i) => put.run(i, r.id)))()
+      return sendCues(ws)
+    }
+    case 'cue.go': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      const rows = cueRows(ws)
+      const { at } = cuesFor(ws)
+      const here = rows.findIndex((r) => r.id === at)
+      const cue = m.id === 'next' ? rows[here + 1] : m.id === 'back' ? (here > 0 ? rows[here - 1] : undefined) : rows.find((r) => r.id === m.id)
+      if (!cue) return nack(c, m, m.id === 'next' ? 'That was the last cue.' : m.id === 'back' ? 'There is no cue before this one.' : 'no such cue')
+      const st = parse<Record<string, any>>(cue.steps, {})
+      // each step goes through the table as if the GM had done it, with the same rules; something gone since is passed over
+      const steps: ClientMessage[] = []
+      if (Number.isInteger(st.hour)) steps.push({ t: 'settings.set', patch: { hour: st.hour } } as ClientMessage)
+      if (st.stopOthers) steps.push({ t: 'jukebox.stop', id: 'all', fade: 2 } as ClientMessage)
+      if (typeof st.scene === 'string' && sceneRow(st.scene, ws)) steps.push({ t: 'scene.activate', id: st.scene } as ClientMessage)
+      for (const id of (st.play ?? []) as string[]) if (db.prepare('SELECT 1 FROM tracks WHERE id = ? AND workspace_id = ?').get(id, W(ws))) steps.push({ t: 'jukebox.play', id, fade: 2 } as ClientMessage)
+      for (const id of (st.show ?? []) as string[]) if (tokenRow(id, ws)) steps.push({ t: 'token.update', id, patch: { hidden: false } } as ClientMessage)
+      for (const id of (st.hide ?? []) as string[]) if (tokenRow(id, ws)) steps.push({ t: 'token.update', id, patch: { hidden: true } } as ClientMessage)
+      if (typeof st.handout === 'string' && db.prepare('SELECT 1 FROM handouts WHERE id = ? AND workspace_id = ?').get(st.handout, W(ws))) steps.push({ t: 'handout.show', id: st.handout } as ClientMessage)
+      if (typeof st.say === 'string' && st.say.trim()) steps.push({ t: 'chat', text: st.say.trim() } as ClientMessage)
+      db.prepare('UPDATE cues SET played_at = ? WHERE id = ?').run(now(), cue.id)
+      for (const s of steps) await handle(c, s)
+      return sendCues(ws)
     }
     case 'trigger.save': {
       if (!gm) return nack(c, m, 'only the GM can do that')

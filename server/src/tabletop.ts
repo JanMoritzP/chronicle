@@ -230,6 +230,17 @@ export const revealShape = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('brush'), r: z.number().min(2).max(2000), points: z.array(point).min(1).max(600) }),
   z.object({ kind: z.literal('cells'), rects: z.array(z.tuple([coord, coord, z.number().min(1).max(40000), z.number().min(1).max(40000)])).min(1).max(3000) }),
 ])
+/** What a cue does, in this order: the hour, the sound that stops, the scene the table goes to, the tracks that start, tokens shown and hidden, a handout, words. */
+export const cueSteps = z.object({
+  hour: z.number().int().min(0).max(23).nullable().optional(),
+  stopOthers: z.boolean().optional(),
+  scene: id.nullable().optional(),
+  play: z.array(id).max(10).optional(),
+  show: z.array(id).max(100).optional(),
+  hide: z.array(id).max(100).optional(),
+  handout: id.nullable().optional(),
+  say: z.string().max(600).optional(),
+}).strict()
 /** `top`: how high the wall is in the scene's unit, 0 when it goes up to the ceiling */
 const wallTop = z.number().min(0).max(99999)
 /** One thing that happens in a region: when (a player's token comes in or goes out, a turn starts there, a round begins, a token goes down) and what. */
@@ -396,6 +407,11 @@ export const clientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('trigger.delete'), id }),
   /** lets a trigger that fires once fire again */
   z.object({ t: z.literal('trigger.reset'), id }),
+  /** the cue sheet: the beats of a session lined up by the GM (a scene, sound, a handout, tokens that come out, words) and played one by one */
+  z.object({ t: z.literal('cue.save'), id: id.optional(), name: z.string().trim().min(1).max(60), steps: cueSteps }),
+  z.object({ t: z.literal('cue.delete'), id }),
+  z.object({ t: z.literal('cue.move'), id, to: z.number().int().min(0).max(500) }),
+  z.object({ t: z.literal('cue.go'), id: z.union([id, z.literal('next'), z.literal('back')]) }),
   z.object({ t: z.literal('deck.save'), id: id.optional(), name: z.string().trim().min(1).max(60), cards: z.string().max(20000) }),
   z.object({ t: z.literal('deck.delete'), id }),
   z.object({ t: z.literal('deck.shuffle'), id }),
