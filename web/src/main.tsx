@@ -7,10 +7,12 @@ import { Lightbox } from './components/Lightbox'
 import './fontfaces'
 import { applyFonts } from './fonts'
 import { renderLook } from './themes'
+import { startDepth } from './lib/depth'
 import './styles.css'
 
 applyFonts()
 renderLook()
+startDepth()
 
 const shared = /^\/s\/([\w-]+)\/?$/.exec(location.pathname)
 const invited = /^\/join\/([\w-]+)\/?$/.exec(location.pathname)
