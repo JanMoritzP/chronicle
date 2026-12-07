@@ -48,7 +48,7 @@ export interface RollTable { id: string; name: string; secret: boolean; size: nu
 export interface DeckCard { id: number; name: string; text: string }
 export interface Deck { id: string; name: string; size: number; remaining: number; discard: DeckCard[]; hand: DeckCard[]; held: Record<string, number>; cardsText?: string }
 /** One thing that happens in a region: when, what, and whether only the first time. */
-export interface Behaviour { on: 'enter' | 'leave' | 'turn' | 'round' | 'down'; do: 'say' | 'handout' | 'play' | 'stop' | 'travel' | 'teleport' | 'damage' | 'condition' | 'light'; arg: string; once: boolean; fired?: boolean }
+export interface Behaviour { on: 'enter' | 'leave' | 'turn' | 'round' | 'down'; do: 'say' | 'handout' | 'play' | 'stop' | 'travel' | 'teleport' | 'damage' | 'condition' | 'light' | 'reveal'; arg: string; once: boolean; fired?: boolean }
 /** A region (once a trigger): a circle round x, y (radius in cells) or an outline, what happens there, and what the place is like. Only the GM is sent these. */
 export interface Trigger { id: string; name: string; scene: string | null; x: number; y: number; radius: number; shape: { x: number; y: number }[] | null; behaviours: Behaviour[]; terrain: boolean; noWeather: boolean; event: Behaviour['on']; action: Behaviour['do']; arg: string; once: boolean; fired: boolean }
 /** An area of a region as everyone's screen is sent it: difficult terrain, or a place with no weather. */

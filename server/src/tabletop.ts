@@ -235,7 +235,7 @@ const wallTop = z.number().min(0).max(99999)
 /** One thing that happens in a region: when (a player's token comes in or goes out, a turn starts there, a round begins, a token goes down) and what. */
 export const behaviour = z.object({
   on: z.enum(['enter', 'leave', 'turn', 'round', 'down']),
-  do: z.enum(['say', 'handout', 'play', 'stop', 'travel', 'teleport', 'damage', 'condition', 'light']),
+  do: z.enum(['say', 'handout', 'play', 'stop', 'travel', 'teleport', 'damage', 'condition', 'light', 'reveal']),
   arg: z.string().max(300),
   once: z.boolean(),
 })

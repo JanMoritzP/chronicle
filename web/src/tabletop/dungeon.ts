@@ -1216,5 +1216,7 @@ export function generateDungeon(cols: number, rows: number, opts: DungeonOptions
     openings, walls: [], objects: objects.slice(0, 2000), lights, labels: labels.slice(0, 300), foes: [], ...(opts.look ? { look: opts.look } : {}),
     edges: cave ? 'smooth' : 'cut',
   }
-  return { doc, rooms: summary.sort((a, b) => a.n - b.n), missing: [...missing].sort(), notes }
+  const key = summary.sort((a, b) => a.n - b.n)
+  // the room key goes with the map, for the table
+  return { doc: { ...doc, rooms: key.map((r) => ({ n: r.n, name: r.name, role: r.role, cells: r.cells })) }, rooms: key, missing: [...missing].sort(), notes }
 }

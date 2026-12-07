@@ -101,6 +101,9 @@ export const FOE_COLOURS: Record<FoeRole, string> = { boss: '#7a0f1c', leader: '
 /** A creature waiting on the map: only the GM sees it in the editor, and it becomes a hidden token when the scene is made. Centre in cells,
  * size in cells across. `ref` is a page of the world, or "lib:" and a library key for a creature of the library, made a page of the world then. */
 export interface DocFoe { id: string; x: number; y: number; ref: string; name: string; size: number; role: FoeRole; room?: number }
+/** A room of a generated dungeon, for the room key at the table: its number and name, its cells (y * cols + x), the text read aloud
+ * when the party comes in and the GM's notes. */
+export interface DocRoom { n: number; name: string; role: string; cells: number[]; text?: string; notes?: string }
 /** A page id, or "lib:" and a library key. */
 export const FOE_REF = /^(lib:[\w.:-]{1,200}|[A-Za-z0-9_-]{1,40})$/
 
@@ -126,6 +129,8 @@ export interface MapDoc {
   labels: DocLabel[]
   /** creatures placed for fights (the dungeon generator places them), seen by the GM only */
   foes: DocFoe[]
+  /** the room key of a generated dungeon */
+  rooms?: DocRoom[]
   theme: ThemeId
   /** floors and walls from pictures; without one the theme's own are drawn */
   look?: MapLook
@@ -583,6 +588,12 @@ export function resizeDoc(d: MapDoc, cols: number, rows: number, left = 0, top =
     lights: d.lights.map((o) => ({ ...o, x: o.x + left, y: o.y + top })).filter((o) => inPt(o.x, o.y)),
     labels: d.labels.map((o) => ({ ...o, x: o.x + left, y: o.y + top })).filter((o) => inPt(o.x, o.y)),
     foes: d.foes.map((o) => ({ ...o, x: o.x + left, y: o.y + top })).filter((o) => inPt(o.x, o.y)),
+    ...(d.rooms ? {
+      rooms: d.rooms.map((room) => ({
+        ...room,
+        cells: room.cells.map((i) => ({ x: (i % d.cols) + left, y: Math.floor(i / d.cols) + top })).filter((p) => p.x >= 0 && p.y >= 0 && p.x < c && p.y < r).map((p) => p.y * c + p.x),
+      })).filter((room) => room.cells.length),
+    } : {}),
   }
 }
 
@@ -682,7 +693,17 @@ export function cleanDoc(raw: unknown): MapDoc | null {
       ...(Number.isInteger(f.room) && f.room > 0 && f.room < 1000 ? { room: f.room } : {}),
     })).slice(0, LIMITS.foes)
   const look = cleanLook(d.look)
-  return { v: 2, cols, rows, floor: d.floor, terrain, openings, walls, objects, lights, labels, foes, theme, ...(look ? { look } : {}), ...(d.edges === 'cut' || d.edges === 'smooth' ? { edges: d.edges } : {}) }
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? { value: v.slice(0, 4000) } : null)
+  const rooms: DocRoom[] = list(d.rooms).filter((r: any) => Number.isInteger(r.n) && r.n > 0 && r.n < 1000 && Array.isArray(r.cells))
+    .map((r: any) => {
+      const t = text(r.text), n = text(r.notes)
+      return {
+        n: r.n, name: typeof r.name === 'string' ? r.name.slice(0, 80) : '', role: typeof r.role === 'string' ? r.role.slice(0, 30) : '',
+        cells: r.cells.filter((i: unknown) => Number.isInteger(i) && (i as number) >= 0 && (i as number) < cols * rows),
+        ...(t ? { text: t.value } : {}), ...(n ? { notes: n.value } : {}),
+      }
+    }).filter((r) => r.cells.length).slice(0, 60)
+  return { v: 2, cols, rows, floor: d.floor, terrain, openings, walls, objects, lights, labels, foes, ...(rooms.length ? { rooms } : {}), theme, ...(look ? { look } : {}), ...(d.edges === 'cut' || d.edges === 'smooth' ? { edges: d.edges } : {}) }
 }
 
 /** A catalog object placed at a point, at the catalog's size. */

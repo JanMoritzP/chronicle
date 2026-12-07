@@ -14,7 +14,7 @@ const EVENTS: Record<Behaviour['on'], string> = {
 }
 const ACTIONS: Record<Behaviour['do'], string> = {
   say: 'Say something at the table', handout: 'Show a handout to everyone', play: 'Play a track', stop: 'Stop a track',
-  travel: 'Take the token to another scene (stairs)', teleport: 'Take the token to another place on this scene', damage: 'Hurt the token', condition: 'Give the token a condition', light: 'Light a light or put it out',
+  travel: 'Take the token to another scene (stairs)', teleport: 'Take the token to another place on this scene', damage: 'Hurt the token', condition: 'Give the token a condition', light: 'Light a light or put it out', reveal: 'Show this region through the fog',
 }
 /** Events that need the region to have a place on the map. */
 const PLACED = new Set<Behaviour['on']>(['enter', 'leave', 'turn'])
@@ -77,6 +77,8 @@ export function TriggersSection({ scene }: { scene: Scene }) {
     if (b.do === 'play' || b.do === 'stop') return `${b.do === 'play' ? 'plays' : 'stops'} ${tracks.find((x) => x.id === b.arg)?.name ?? 'a track'}`
     if (b.do === 'teleport') return 'moves the token'
     if (b.do === 'damage') return `deals ${b.arg}`
+    if (b.do === 'reveal') return 'shows itself through the fog'
+    if (b.do === 'light') return 'switches a light'
     return `makes it ${b.arg}`
   }
   const summary = (t: Trigger) => [
@@ -182,6 +184,7 @@ function StepArg({ b, scene, set, pick }: { b: Behaviour; scene: Scene; set: (ar
       </div>
     )
   }
+  if (b.do === 'reveal') return <span className="muted">The region is shown to the players, as if the GM had revealed it.</span>
   if (b.do === 'teleport') return (
     <div className="tt-row">
       <button className="btn sm" onClick={() => { const p = pick(); if (p) set(`${p.x}|${p.y}`) }}>To where the selected token stands</button>

@@ -167,5 +167,18 @@ check('the catalog is searched by name, category and tag', searchCatalog('barrel
 const a = generateDungeon(40, 28, defaultOptions(7)).doc, b = generateDungeon(40, 28, defaultOptions(7)).doc
 check('a generated dungeon survives cleaning and makes walls (scripts/test-dungeon.ts has the rest)', JSON.stringify(a.floor) === JSON.stringify(b.floor) && cleanDoc(json(a))?.objects.length === a.objects.length && wallSegments(a, 70).length > 10)
 
+// the room key goes with the map: kept when the map is read, moved when it grows
+{
+  const d: MapDoc = { ...emptyDoc(10, 10), rooms: [{ n: 1, name: 'Hall', role: 'entrance', cells: [11, 12, 99], text: 'Dust.', notes: '' }] }
+  const kept = cleanDoc(JSON.parse(JSON.stringify(d)))!
+  check('a map read again keeps its rooms and their text', kept.rooms?.[0]?.text === 'Dust.' && kept.rooms[0].cells.length === 3 && kept.rooms[0].notes === undefined)
+  const grown = resizeDoc(d, 12, 10, 2, 0)
+  check('a map grown on the left moves the rooms with it', JSON.stringify(grown.rooms?.[0].cells) === JSON.stringify([15, 16, 119]), JSON.stringify(grown.rooms?.[0].cells))
+  const cut = resizeDoc(d, 9, 9, 0, 0)
+  check('cells cut off are dropped', JSON.stringify(cut.rooms?.[0].cells) === JSON.stringify([10, 11]), JSON.stringify(cut.rooms?.[0].cells))
+  const r = generateDungeon(40, 30, { ...defaultOptions(7), rooms: [5, 6] })
+  check('a generated dungeon writes its room key into the map', (r.doc.rooms?.length ?? 0) === r.rooms.length && r.doc.rooms!.every((x, i) => x.n === r.rooms[i].n && x.cells.length > 0))
+}
+
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

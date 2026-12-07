@@ -2156,6 +2156,35 @@ check('deleting the active scene moves the table to another', gone?.active === c
   await sleep(200)
 }
 
+// the room key: rooms kept with the map, and a room's region shows it through the fog when the party comes in
+{
+  const wasActive = [...gm.msgs].reverse().find((m) => m.t === 'snapshot')?.active
+  gm.send({ t: 'scene.create', name: 'Keyed crypt', patch: { fog: true } })
+  const scene = (await gm.until((m) => m.t === 'scene' && m.scene.name === 'Keyed crypt')).scene.id
+  gm.send({ t: 'scene.activate', id: scene })
+  await sleep(200)
+  const blank = (n) => Array.from({ length: 10 }, () => n.repeat(10))
+  const mapDoc = { v: 2, cols: 10, rows: 10, floor: blank('1'), terrain: blank('.'), openings: [], walls: [], objects: [], lights: [], labels: [], foes: [], theme: 'crypt',
+    rooms: [{ n: 1, name: 'Entrance', role: 'entrance', cells: [11, 12, 21, 22], text: 'Cold air.', notes: 'A trap.' }] }
+  check('the map keeps its room key', (await call('PUT', `/api/workspaces/${ws}/scenes/${scene}/map-doc`, { doc: mapDoc }, gmCookie)).status === 200 &&
+    (await call('GET', `/api/workspaces/${ws}/scenes/${scene}/map-doc`, null, gmCookie)).data.doc.rooms?.[0]?.notes === 'A trap.')
+  gm.send({ t: 'trigger.save', name: 'Room 1 Entrance', scene, x: 140, y: 140, radius: 1, shape: [{ x: 70, y: 70 }, { x: 210, y: 70 }, { x: 210, y: 210 }, { x: 70, y: 210 }], behaviours: [{ on: 'enter', do: 'reveal', arg: '', once: true }] })
+  gm.send({ t: 'trigger.save', name: 'Nowhere', scene: null, x: 0, y: 0, radius: 1, behaviours: [{ on: 'round', do: 'reveal', arg: '', once: true }], op: 'noreveal' })
+  check('a region that shows itself needs a place', !!(await gm.until((m) => m.t === 'nack' && m.op === 'noreveal')))
+  gm.send({ t: 'token.add', sceneId: scene, token: { name: 'Delver', x: 500, y: 500, owners: [alice.id] } })
+  const delver = (await gm.until((m) => m.t === 'token' && m.token.name === 'Delver')).token
+  await sleep(300)
+  const n = gm.mark()
+  pa.send({ t: 'token.move', moves: [{ id: delver.id, x: 140, y: 140 }] })
+  await sleep(400)
+  const shown = gm.since(n, (m) => m.t === 'reveals' && m.sceneId === scene).at(-1)
+  check('walking into the room shows it through the fog', shown?.reveals?.length === 1, JSON.stringify(shown?.reveals?.[0])?.slice(0, 120))
+  gm.send({ t: 'token.delete', ids: [delver.id] })
+  if (wasActive) gm.send({ t: 'scene.activate', id: wasActive })
+  gm.send({ t: 'scene.delete', id: scene })
+  await sleep(200)
+}
+
 for (const c of [gm, gm2, pa, pb, sp]) c.sock.close()
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await call('DELETE', `/api/workspaces/${ws2}`, null, gmCookie)

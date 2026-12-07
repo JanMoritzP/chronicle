@@ -765,7 +765,7 @@ function applyDaylight(ws: string, s: TableSettings) {
 // ---------- triggers ----------
 
 interface TriggerDb { id: string; scene_id: string | null; name: string; event: string; x: number; y: number; radius: number; action: string; arg: string; once: number; fired: number; shape: string; behaviours: string; terrain: number; no_weather: number }
-type Behaviour = { on: 'enter' | 'leave' | 'turn' | 'round' | 'down'; do: 'say' | 'handout' | 'play' | 'stop' | 'travel' | 'teleport' | 'damage' | 'condition' | 'light'; arg: string; once: boolean; fired?: boolean }
+type Behaviour = { on: 'enter' | 'leave' | 'turn' | 'round' | 'down'; do: 'say' | 'handout' | 'play' | 'stop' | 'travel' | 'teleport' | 'damage' | 'condition' | 'light' | 'reveal'; arg: string; once: boolean; fired?: boolean }
 type Pt2 = { x: number; y: number }
 /** The regions (triggers) of a table: those on its scenes, and those on no scene (which go off at any table of the world). */
 const triggerRows = (ws: string) => db.prepare(
@@ -868,6 +868,16 @@ function fireTrigger(ws: string, userId: string, t: TriggerDb, i: number, who?: 
     const l = lid ? tokenRow(lid, ws) : undefined
     const light = l?.data.light as { off?: boolean } | undefined
     if (l && light) setLightOff(ws, l, how === 'on' ? false : how === 'off' ? true : !light.off)
+  } else if (b.do === 'reveal') {
+    // the region itself is shown through the fog (a room the party walks into): its outline, or its circle
+    const sc = t.scene_id ? sceneRow(t.scene_id, ws) : undefined
+    if (sc && revealsOf(ws, sc.id).length < 200) {
+      const r = t.radius * sc.grid_size
+      const points = outlineOf(t) ?? Array.from({ length: 24 }, (_, k) => ({ x: t.x + r * Math.cos((k / 24) * 2 * Math.PI), y: t.y + r * Math.sin((k / 24) * 2 * Math.PI) }))
+      const a = areaOf({ x: 0, y: 0, w: 0, h: 0, shape: { kind: 'poly', points } })
+      db.prepare('INSERT INTO scene_reveals(id,scene_id,workspace_id,x,y,w,h,shape) VALUES(?,?,?,?,?,?,?,?)').run(uid(), sc.id, W(ws), a.x, a.y, a.w, a.h, a.shape)
+      sendReveals(ws, sc.id)
+    }
   } else if (b.do === 'play') {
     if (db.prepare('SELECT 1 FROM tracks WHERE id = ? AND workspace_id = ?').get(b.arg, W(ws))) {
       playingOf(ws).add(b.arg)
@@ -1785,6 +1795,7 @@ async function handle(c: Conn, m: ClientMessage) {
         if (b.do === 'travel') { const d = travelArg(b.arg); if (!d || !sceneRow(d.scene, ws)) return nack(c, m, 'Choose a scene of this world to go to.') }
         if (b.do === 'teleport' && !/^-?\d{1,6}\|-?\d{1,6}$/.test(b.arg)) return nack(c, m, 'Choose where on the scene the token goes.')
         if (b.do === 'light') { const [id, how] = b.arg.split('|'); if (!['on', 'off', 'toggle'].includes(how ?? '') || !db.prepare('SELECT 1 FROM tokens WHERE id = ? AND workspace_id = ?').get(id, W(ws))) return nack(c, m, 'Choose a light of this scene.') }
+        if (b.do === 'reveal' && !m.scene) return nack(c, m, 'A region that shows itself needs a place on a scene.')
         if (b.do === 'damage' && !parseRoll(b.arg.trim().split(/\s+/)[0] ?? '')) return nack(c, m, 'Write the damage as dice, like 2d6 fire.')
       }
       const first = list[0]

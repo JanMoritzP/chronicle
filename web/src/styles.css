@@ -973,6 +973,8 @@ table.simple td, table.simple th { padding: 6px 8px; border-bottom: 1px solid va
 .map-dot.sel i { box-shadow: 0 0 0 3px rgba(255, 255, 255, .85), 0 0 0 5px var(--c); }
 .map-dot span { position: absolute; left: 22px; top: -1px; white-space: nowrap; font-size: 12.5px; font-weight: 600; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; pointer-events: none; }
 .map-dot.kept i { opacity: .55; border-style: dashed; }
+.tt-room .tt-room-name { justify-content: flex-start; text-align: left; gap: 6px; }
+.tt-rooms > .btn { margin-top: 6px; }
 .map-dot.visited::after { content: ''; position: absolute; right: -2px; bottom: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--hp-good); border: 1.5px solid var(--panel); }
 .thing-access > span { display: inline-flex; align-items: center; gap: 4px; }
 .map-party { width: 18px; height: 18px; position: relative; }

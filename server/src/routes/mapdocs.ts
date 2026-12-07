@@ -40,6 +40,12 @@ const v2 = z.object({
     id: itemId, x: at, y: at, ref: z.string().regex(/^(lib:[\w.:-]{1,200}|[A-Za-z0-9_-]{1,40})$/), name: z.string().min(1).max(80), size: z.number().min(0.5).max(4),
     role: z.enum(['boss', 'leader', 'ranged', 'melee', 'sentry', 'swarm', 'lurker']), room: z.number().int().min(1).max(999).optional(),
   })).max(200).optional(),
+  // the rooms of a generated dungeon, numbered, with the text read aloud and the GM's notes: the room key (see DocRoom)
+  rooms: z.array(z.object({
+    n: z.number().int().min(1).max(999), name: z.string().max(80), role: z.string().max(30),
+    cells: z.array(z.number().int().min(0).max(MAX * MAX)).max(MAX * MAX),
+    text: z.string().max(4000).optional(), notes: z.string().max(4000).optional(),
+  })).max(60).optional(),
   theme: z.enum(['stone', 'castle', 'crypt', 'temple', 'sewer', 'wood', 'cave', 'ice', 'forest', 'desert', 'town']),
   // floors and walls from pictures (see MapLook in web/src/tabletop/mapdoc.ts)
   look: z.object({

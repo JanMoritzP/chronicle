@@ -18,6 +18,7 @@ import { shownTiles, shownTokens, TilePanel, TilesSection, TokenLayer } from './
 import { HandoutViewer, HandoutsPanel } from './TableHandouts'
 import { AudioPlayer } from './TableAudio'
 import { TriggersSection } from './TableTriggers'
+import { RoomKey } from './TableRooms'
 import { PreloadNext, SceneStrip } from './TableScenes'
 import { SummonFields } from './TableSummon'
 import { FoundPages } from './FoundPages'
@@ -997,6 +998,9 @@ function ScenePanel({ scene, active, wsId, onPlaceLight, centre }: { scene: Scen
       </Fold>
       <Fold id="scene-props" title="Props and layers">
         <TilesSection scene={scene} wsId={wsId} centre={centre} />
+      </Fold>
+      <Fold id="scene-rooms" title="Room key">
+        <RoomKey scene={scene} wsId={wsId} again={editing} />
       </Fold>
       <Fold id="scene-triggers" title="Regions">
         <TriggersSection scene={scene} />
