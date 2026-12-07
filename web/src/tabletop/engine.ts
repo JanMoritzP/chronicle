@@ -160,6 +160,8 @@ export class TableEngine {
   private bg = new Container()
   private gridG = new Graphics()
   private tokenLayer = new Container()
+  /** The tokens the player looks through: never cut by the sight mask that the other tokens are cut to. */
+  private ownLayer = new Container()
   private overlay = new Container()
   private scene: Scene | null = null
   private views = new Map<string, TokenView>()
@@ -292,10 +294,11 @@ export class TableEngine {
     this.fog = new FogLayer(this.app)
     this.fog.setDetail(this.perf.light); this.fog.still = this.still
     this.fog.onExplored = (png) => { if (!this.preview) this.hooks.onExplored(png) }
-    this.fog.onDrawn = () => this.poke()
+    // which tokens show is decided again once the fog is drawn: before that it still has the sight from before the change
+    this.fog.onDrawn = () => { if (this.ready && !this.gmView && !(this.drag?.kind === 'tokens' && this.drag.moved)) this.applyTokenVisibility(); this.poke(); }
     // the outlines of places with no weather ride with the map; as masks they are never drawn themselves
     this.world.addChild(this.quietFall, this.quietSettled)
-    this.world.addChild(this.bg, this.fog.nightView, this.settled, this.gridG, this.tileBg, this.drawLayer, this.tokenLayer, this.fxG, this.floatLayer, this.tileOver, this.tileGm, this.ambientG, this.fog.view, this.revealG, this.pinLayer, this.wallG, this.triggerG, this.others, this.targetLayer, this.ruleG, this.ruleLabel, this.overlay, this.wallPreview, this.strokeG, this.tileSel, this.marquee, this.pickG)
+    this.world.addChild(this.bg, this.fog.nightView, this.settled, this.gridG, this.tileBg, this.drawLayer, this.tokenLayer, this.ownLayer, this.fxG, this.floatLayer, this.tileOver, this.tileGm, this.ambientG, this.fog.view, this.revealG, this.pinLayer, this.wallG, this.triggerG, this.others, this.targetLayer, this.ruleG, this.ruleLabel, this.overlay, this.wallPreview, this.strokeG, this.tileSel, this.marquee, this.pickG)
     this.ruleLabel.visible = false
     // dark corners and fog banks lie over the map only, not over the empty space around it
     this.overMap.addChild(this.vignette, ...this.banks)
@@ -463,7 +466,7 @@ export class TableEngine {
       v = { box: new Container(), token: t, key, fx: [], invisible: false }
       if (at) v.box.position.set(at.x, at.y)
       this.views.set(t.id, v)
-      this.tokenLayer.addChild(v.box)
+      this.layerOf(t).addChild(v.box)
       this.build(v)
     }
     v.token = t
@@ -551,7 +554,14 @@ export class TableEngine {
 
   private sortLayer() {
     const order = [...this.views.values()].sort((a, b) => this.depth(a.token) - this.depth(b.token))
-    order.forEach((v, i) => this.tokenLayer.setChildIndex(v.box, i))
+    const next = new Map<Container, number>()
+    for (const v of order) {
+      const p = v.box.parent
+      if (!p) continue
+      const i = next.get(p) ?? 0
+      p.setChildIndex(v.box, i)
+      next.set(p, i + 1)
+    }
   }
 
   private px(t: Token) { return this.scene ? tokenPixels(t.size, this.scene) : 70 * t.size }
@@ -1346,6 +1356,7 @@ export class TableEngine {
     this.updateRoofs()
     // what a token sees changes when it is put down, not on its way there: tokens that come and go meanwhile keep the view from before the drag
     if (this.drag?.kind === 'tokens' && this.drag.moved) { this.visionPending = true; this.applyTokenVisibility(); return }
+    this.syncTokenMask()
     if (!this.ready || this.gmView) {
       for (const v of this.views.values()) v.box.visible = true
       return
@@ -1356,6 +1367,24 @@ export class TableEngine {
       return { id: t.id, x: t.x, y: t.y, sight: vis.sight ?? null, dark: Math.max(vis.dark ?? 0, vis.blind ?? 0, vis.true ?? 0), blind: vis.blind ?? 0, truesight: vis.true ?? 0, z: heightOf(t) }
     }))
     window.setTimeout(() => this.applyTokenVisibility(), 40)
+  }
+
+  /** In a player's view the other tokens are cut to what is seen and lit, so the part of one behind a corner or in the dark is not drawn. */
+  private masking() { return this.ready && !this.gmView && this.fog.masksTokens }
+  private layerOf(t: Token) { return this.masking() && this.isViewer(t) ? this.ownLayer : this.tokenLayer }
+
+  private syncTokenMask() {
+    const mask = this.fog.sightMask
+    if (this.masking()) {
+      if (mask.parent !== this.world) this.world.addChildAt(mask, this.world.getChildIndex(this.tokenLayer))
+      this.tokenLayer.mask = mask
+    } else {
+      this.tokenLayer.mask = null
+      mask.removeFromParent()
+    }
+    let moved = false
+    for (const v of this.views.values()) { const to = this.layerOf(v.token); if (v.box.parent !== to) { to.addChild(v.box); moved = true } }
+    if (moved) this.sortLayer()
   }
 
   private applyTokenVisibility() {

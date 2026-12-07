@@ -84,6 +84,12 @@ export class FogLayer {
   private u?: RenderTexture
   /** where darkvision shows the map in grey */
   private dv?: RenderTexture
+  /** what is seen and lit right now, hard edged: the other tokens are cut to it, so the part of one behind a wall or in the dark is not drawn */
+  private m?: RenderTexture
+  /** the unlit part of the map, a step on the way to `m` */
+  private n?: RenderTexture
+  /** The mask the engine lays over the other tokens (while a player's sight is drawn). */
+  readonly sightMask = new Sprite()
   private out?: Sprite
   private lightOut?: Sprite
   private glowOut?: Sprite
@@ -148,8 +154,9 @@ export class FogLayer {
   setHour(hour: number | null) { if (hour !== this.hour) { this.hour = hour; this.update() } }
 
   private free() {
-    for (const t of [this.v, this.d, this.r, this.e, this.o, this.a, this.L, this.G, this.u, this.dv]) t?.destroy(true)
-    this.v = this.d = this.r = this.e = this.o = this.a = this.L = this.G = this.u = this.dv = undefined
+    for (const t of [this.v, this.d, this.r, this.e, this.o, this.a, this.L, this.G, this.u, this.dv, this.m, this.n]) t?.destroy(true)
+    this.v = this.d = this.r = this.e = this.o = this.a = this.L = this.G = this.u = this.dv = this.m = this.n = undefined
+    this.sightMask.texture = Texture.EMPTY
     this.nightPic.mask = null
     for (const s of [this.out, this.areaOut, this.lightOut, this.glowOut, this.dvMask]) s?.destroy()
     this.out = this.areaOut = this.lightOut = this.glowOut = this.dvMask = undefined
@@ -167,7 +174,9 @@ export class FogLayer {
     const w = Math.max(16, Math.round(s.width * this.k)), h = Math.max(16, Math.round(s.height * this.k))
     const make = () => RenderTexture.create({ width: w, height: h, resolution: 1 })
     this.v = make(); this.d = make(); this.r = make(); this.e = make(); this.o = make(); this.a = make()
-    this.L = make(); this.G = make(); this.u = make(); this.dv = make()
+    this.L = make(); this.G = make(); this.u = make(); this.dv = make(); this.m = make(); this.n = make()
+    this.sightMask.texture = this.m
+    this.sightMask.scale.set(1 / this.k)
     const sprite = (t: RenderTexture) => { const sp = new Sprite(t); sp.scale.set(1 / this.k); return sp }
     this.out = sprite(this.o)
     this.lightOut = sprite(this.L)
@@ -246,6 +255,9 @@ export class FogLayer {
 
   /** Can this point be seen right now? Used to hide tokens in the dark and behind walls. */
   /** Is any part of a token in view and in light (footprint.ts)? The fog over the map covers the parts that are not. */
+  /** Are the other tokens cut to what is seen (a player's view with fog or darkness)? */
+  get masksTokens() { return this.enabled && this.mode === 'player' && !!this.m }
+
   isTokenVisible(t: { x: number; y: number; size?: number }): boolean {
     if (!this.enabled || this.mode === 'gm' || !this.scene) return true
     return footprintPoints(t, this.scene.gridSize).some((p) => this.isVisible(p))
@@ -510,6 +522,23 @@ export class FogLayer {
     this.app.renderer.render({ container: combine, target: this.r, clear: true, clearColor: clear })
     combine.destroy()
 
+    // seen and lit, with hard edges (dim light counts as lit), for cutting the other tokens to what is seen of them
+    if (this.m && this.n) {
+      if (darkness > 0.02) {
+        const unlit = new Container()
+        unlit.addChild(new Graphics().rect(0, 0, s.width * k, s.height * k).fill({ color: 0xffffff, alpha: 1 }))
+        for (const poly of this.lit) if (poly.length > 2) { const g = new Graphics().poly(flat(poly)).fill({ color: 0xffffff, alpha: 1 }); g.blendMode = 'erase'; unlit.addChild(g) }
+        this.app.renderer.render({ container: unlit, target: this.n, clear: true, clearColor: clear })
+        unlit.destroy({ children: true })
+      } else { const none = new Container(); this.app.renderer.render({ container: none, target: this.n, clear: true, clearColor: clear }); none.destroy() }
+      const cut = new Container()
+      const sn = new Sprite(this.n)
+      sn.blendMode = 'erase'
+      cut.addChild(new Sprite(this.v), sn)
+      this.app.renderer.render({ container: cut, target: this.m, clear: true, clearColor: clear })
+      cut.destroy({ children: true })
+    }
+
     const keep = new Sprite(this.r)
     this.app.renderer.render({ container: keep, target: this.e, clear: false })
     keep.destroy()
@@ -560,6 +589,7 @@ export class FogLayer {
     this.flushSave()
     this.free()
     this.areaMask.destroy()
+    this.sightMask.destroy()
     this.flashG.destroy()
     this.lightC.destroy({ children: true })
     this.glowC.destroy({ children: true })
