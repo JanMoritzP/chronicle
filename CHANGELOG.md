@@ -2,6 +2,16 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.126.0 (2026-12-07)
+
+### Features
+- dark themes get a live shader backdrop behind glass panels, one pointer light every surface obeys, and the page becomes a tome, slab or leaf stack
+- every theme with a material shows a spinning 3D object over the home page and sign-in, a light follows the pointer, and card edges glow
+- themes have real depth, with cards that tilt toward the pointer and a 3D scene of their own in each dark theme
+
+### Bug Fixes
+- remove the spinning object from the home page and sign-in
+
 ## 0.125.0 (2026-12-07)
 
 ### Features
