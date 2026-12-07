@@ -193,6 +193,7 @@ export function renderLook() {
   const root = document.documentElement.dataset
   root.theme = t ? id : 'parchment'
   root.material = look.material
+  root.atmosphere = level
   root.ornament = look.ornament
   root.ambience = ambience
   root.mood = mood?.id ?? 'none'

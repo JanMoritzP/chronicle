@@ -24,6 +24,8 @@ export function startDepth() {
     frame = 0
     const e = last
     if (!e) return
+    root.style.setProperty('--lx', `${e.clientX}px`)
+    root.style.setProperty('--ly', `${e.clientY}px`)
     root.style.setProperty('--px', ((e.clientX / window.innerWidth - 0.5) * 2).toFixed(3))
     root.style.setProperty('--py', ((e.clientY / window.innerHeight - 0.5) * 2).toFixed(3))
     const target = (e.target as Element | null)?.closest<HTMLElement>('.card')
