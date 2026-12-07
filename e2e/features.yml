@@ -117,6 +117,9 @@ areas:
       - id: settings.atmosphere
         name: "Atmospheres for every theme: textures, ornaments and a moving background (full, still, off)"
         files: [web/src/themes.ts, web/src/components/Ambience.tsx, web/src/components/Views.tsx]
+      - id: settings.depth
+        name: "Depth: one light that follows the pointer, a page that is an object, and a live shader behind dark themes (and nothing changes for flat or older looks)"
+        files: [web/src/themes.ts, web/src/components/Backdrop.tsx, web/src/lib/depth.ts]
       - id: settings.world-look
         name: "A GM gives a world its own look; each person can keep their own theme there"
         files: [web/src/themes.ts, web/src/components/WorldLook.tsx, web/src/components/Views.tsx, server/src/routes/content.ts]

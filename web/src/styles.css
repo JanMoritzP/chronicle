@@ -2191,7 +2191,7 @@ button.pp-stat:hover:not(:disabled) { border-color: var(--accent); }
   background-image: var(--m-panel, var(--m-surface), var(--grain-faint));
   background-size: auto, 240px 240px;
   border-color: var(--m-panel-border, var(--border));
-  box-shadow: var(--panel-shadow);
+  box-shadow: var(--panel-shadow), var(--rim), var(--cast);
 }
 :root:not([data-material="plain"]) .side-item:is(.active, [aria-current="page"]) { box-shadow: var(--m-active, inset 3px 0 0 var(--accent), inset 0 1px 0 var(--hi), 0 3px 8px -3px var(--drop)); }
 :root:not([data-material="plain"]) :is(.page-title, .home-head h1, .view h1) { text-shadow: var(--m-title-glow, none); }
@@ -2276,11 +2276,15 @@ button.pp-stat:hover:not(:disabled) { border-color: var(--accent); }
   --well: light-dark(color-mix(in srgb, var(--text) 20%, transparent), rgba(0, 0, 0, .55));
   --drop: light-dark(color-mix(in srgb, var(--text) 42%, transparent), rgba(0, 0, 0, .8));
   --sheen: light-dark(rgba(255, 255, 255, .32), rgba(255, 255, 255, .07));
+  /* the light is the pointer (--lxn, --lyn: -1 to 1 across the window; high and in front of the page when it has none yet): a raised surface
+     lights the edge that faces it (--rim) and casts its shadow the other way (--cast) */
+  --rim: inset calc(var(--lxn, 0) * -1.5px) calc(var(--lyn, -1) * -1.5px) 0 var(--hi);
+  --cast: calc(var(--lxn, 0) * -16px) calc(12px + var(--lyn, -.3) * -9px) 26px -12px var(--drop);
   --panel-shadow: var(--m-panel-shadow, inset 0 1px 0 rgba(255, 255, 255, .05), 0 1px 0 rgba(0, 0, 0, .3), 0 10px 24px -14px rgba(0, 0, 0, .7));
 }
 :root:not([data-material="plain"]) .btn:not(.primary, .ghost, .danger-solid) {
   background-image: linear-gradient(to bottom, var(--hi), transparent 65%);
-  box-shadow: inset 0 1px 0 var(--hi), 0 2px 0 var(--edge), 0 6px 8px -6px var(--drop);
+  box-shadow: var(--rim), 0 2px 0 var(--edge), calc(var(--lxn, 0) * -4px) calc(6px + var(--lyn, -.3) * -2px) 8px -6px var(--drop);
 }
 :root:not([data-material="plain"]) .btn.primary {
   background-image: linear-gradient(to bottom, rgba(255, 255, 255, .26), rgba(255, 255, 255, .04) 48%, rgba(0, 0, 0, .14));
@@ -2291,7 +2295,7 @@ button.pp-stat:hover:not(:disabled) { border-color: var(--accent); }
 :root:not([data-material="plain"]) .btn:not(.ghost, :disabled):active { transform: translateY(2px); box-shadow: inset 0 2px 5px var(--well); filter: brightness(.96); }
 :root:not([data-material="plain"]) :is(.input, .search-trigger) { box-shadow: inset 0 2px 4px -1px var(--well), 0 1px 0 var(--hi); }
 :root:not([data-material="plain"]) .input:focus { box-shadow: inset 0 2px 4px -1px var(--well), 0 0 0 3px var(--accent-soft); }
-:root:not([data-material="plain"]) .tab.active { box-shadow: 0 1px 0 var(--bg), 0 -5px 8px -5px var(--drop), inset 0 1px 0 var(--hi); }
+:root:not([data-material="plain"]) .tab.active { box-shadow: 0 1px 0 var(--bg), 0 -5px 8px -5px var(--drop), var(--rim); }
 :root:not([data-material="plain"]) .world-mark {
   background-image: radial-gradient(circle at 30% 22%, rgba(255, 255, 255, .6), transparent 48%), linear-gradient(to bottom, transparent 52%, rgba(0, 0, 0, .28));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), inset 0 -2px 3px rgba(0, 0, 0, .3), 0 3px 0 color-mix(in srgb, var(--accent) 45%, #000), 0 7px 10px -4px var(--drop);
@@ -2304,10 +2308,10 @@ button.pp-stat:hover:not(:disabled) { border-color: var(--accent); }
 }
 
 /* cards: they lift, lean toward the pointer and catch a sheen */
-:root:not([data-material="plain"]) .card { position: relative; box-shadow: var(--panel-shadow), var(--m-sheets, 0 0 transparent); transition: border-color .15s, transform .12s ease-out, box-shadow .2s; }
+:root:not([data-material="plain"]) .card { position: relative; box-shadow: var(--panel-shadow), var(--rim), var(--cast), var(--m-sheets, 0 0 transparent); transition: border-color .15s, transform .12s ease-out, box-shadow .2s; }
 :root:not([data-material="plain"]):not([data-ambience~="still"]) .card:hover {
   transform: perspective(900px) translateY(-3px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
-  box-shadow: var(--panel-shadow), var(--m-sheets, 0 0 transparent), 0 26px 32px -22px var(--drop);
+  box-shadow: var(--panel-shadow), var(--rim), var(--cast), var(--m-sheets, 0 0 transparent), 0 26px 32px -22px var(--drop);
 }
 :root:not([data-material="plain"]) .card:active { transform: perspective(900px) translateY(0); }
 :root:not([data-material="plain"]) .card::after {
@@ -2316,7 +2320,7 @@ button.pp-stat:hover:not(:disabled) { border-color: var(--accent); }
 }
 :root:not([data-material="plain"]) .card:hover::after { opacity: 1; }
 /* the ambience sits behind the app and shifts the other way with the pointer */
-:root[data-depth="on"] .ambience { transform: translate3d(calc(var(--px, 0) * -14px), calc(var(--py, 0) * -9px), 0) scale(1.05); transition: transform .6s ease-out; }
+:root[data-depth="on"] .ambience { transform: translate3d(calc(var(--lxn, 0) * -14px), calc(var(--lyn, 0) * -9px), 0) scale(1.05); transition: transform .6s ease-out; }
 
 /* paper and cloth: the featured card is the top of a small stack */
 :root:is([data-material="paper"], [data-material="cloth"]) .home-grid .card.lead { --m-sheets: 3px 4px 0 -1px var(--panel), 3px 4px 0 0 var(--border), 6px 8px 0 -2px var(--panel), 6px 8px 0 -1px var(--border), 9px 12px 0 -3px var(--panel), 9px 12px 0 -2px var(--border); }
@@ -2364,7 +2368,7 @@ button.pp-stat:hover:not(:disabled) { border-color: var(--accent); }
 /* ----- the dark themes build a scene: a layer in front of the sky and behind the app, which the pointer moves further than the sky ----- */
 :root[data-material]:not([data-material="plain"]) .ambience::after { content: ''; position: absolute; pointer-events: none; transition: transform .6s ease-out; }
 :root[data-ambience~="still"] .ambience::after { animation: none !important; }
-:root[data-depth="on"][data-material]:not([data-material="plain"]) .ambience::after { transform: translate3d(calc(var(--px, 0) * 22px), calc(var(--py, 0) * 12px), 0); }
+:root[data-depth="on"][data-material]:not([data-material="plain"]) .ambience::after { transform: translate3d(calc(var(--lxn, 0) * 22px), calc(var(--lyn, 0) * 12px), 0); }
 /* Void: a grid floor running away to the horizon */
 :root[data-material="scan"] .ambience::after {
   left: -60%; right: -60%; bottom: -8%; height: 52%; transform-origin: 50% 100%;
@@ -2372,7 +2376,7 @@ button.pp-stat:hover:not(:disabled) { border-color: var(--accent); }
   -webkit-mask-image: linear-gradient(to top, #000 0, rgba(0, 0, 0, .55) 35%, transparent 90%); mask-image: linear-gradient(to top, #000 0, rgba(0, 0, 0, .55) 35%, transparent 90%);
   transform: perspective(360px) rotateX(64deg); animation: grid-run 5s linear infinite; opacity: .95;
 }
-:root[data-depth="on"][data-material="scan"] .ambience::after { transform: perspective(360px) rotateX(64deg) translateX(calc(var(--px, 0) * -40px)); }
+:root[data-depth="on"][data-material="scan"] .ambience::after { transform: perspective(360px) rotateX(64deg) translateX(calc(var(--lxn, 0) * -40px)); }
 @keyframes grid-run { to { background-position: 0 64px, 0 0; } }
 /* Underdark: stalactites hanging in front of the glow */
 [data-theme="underdark"] .ambience::after {
@@ -2414,7 +2418,7 @@ button.pp-stat:hover:not(:disabled) { border-color: var(--accent); }
 @media print { .ambience::after { display: none; } }
 
 /* the title leans with the pointer, as if it stood off the page */
-:root[data-depth="on"]:not([data-material="plain"]) .home-head h1 { transform: perspective(800px) rotateY(calc(var(--px, 0) * 8deg)) rotateX(calc(var(--py, 0) * -5deg)); transform-origin: 0 60%; transition: transform .4s ease-out; }
+:root[data-depth="on"]:not([data-material="plain"]) .home-head h1 { transform: perspective(800px) rotateY(calc(var(--lxn, 0) * 8deg)) rotateX(calc(var(--lyn, 0) * -5deg)); transform-origin: 0 60%; transition: transform .4s ease-out; }
 
 /* a light that follows the pointer across the whole app */
 :root[data-depth="on"][data-atmosphere="full"]:not([data-material="plain"]):not(:has(.tt-bar))::after {
@@ -2429,6 +2433,55 @@ button.pp-stat:hover:not(:disabled) { border-color: var(--accent); }
 }
 :root:not([data-material="plain"]) .card:hover::before { opacity: 1; }
 @media print { :root::after { display: none !important; } }
+
+/* ----- the page is an object ----- */
+/* a sheet under the text: stacked leaves of paper, a stitched leather tome, a stone slab, a pane of glass */
+@media (min-width: 901px) {
+  :root:not([data-material="plain"]) .page[class*="width-"] > .page-main {
+    position: relative; padding: 28px 36px 36px; margin: -28px -36px 0; border-radius: 14px;
+    background-color: var(--m-panel-bg, var(--panel)); background-image: var(--m-panel, var(--m-surface), var(--grain-faint)); background-size: auto, 240px 240px;
+    border: 1px solid var(--m-panel-border, var(--border));
+    box-shadow: var(--panel-shadow), var(--rim), var(--cast), var(--m-leaves, 0 0 transparent);
+  }
+}
+:root:is([data-material="paper"], [data-material="cloth"]) { --m-leaves: 3px 4px 0 -1px var(--panel), 3px 4px 0 0 var(--border), 6px 8px 0 -2px var(--panel), 6px 8px 0 -1px var(--border), 9px 12px 0 -3px var(--panel), 9px 12px 0 -2px var(--border); }
+:root[data-material="leather"] { --m-leaves: 4px 5px 0 -1px color-mix(in srgb, var(--text) 55%, var(--bg)), 4px 5px 0 0 rgba(0, 0, 0, .55), 7px 9px 0 -2px color-mix(in srgb, var(--text) 42%, var(--bg)), 7px 9px 0 -1px rgba(0, 0, 0, .55), 10px 13px 0 -3px color-mix(in srgb, var(--text) 30%, var(--bg)); }
+:root[data-material="stone"] { --m-leaves: 0 6px 0 -1px rgba(0, 0, 0, .55), 0 7px 0 -1px rgba(255, 255, 255, .06), 0 9px 0 -2px rgba(0, 0, 0, .4); }
+/* a ribbon marks the place in the tome */
+:root[data-material="leather"] .page[class*="width-"] > .page-main::after {
+  content: ''; position: absolute; top: -8px; right: 48px; width: 17px; height: 84px; pointer-events: none;
+  background: linear-gradient(to right, color-mix(in srgb, var(--danger) 62%, #000), var(--danger) 42%, color-mix(in srgb, var(--danger) 62%, #000));
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 85%, 0 100%);
+}
+/* a page is turned, not faded in */
+@media (min-width: 901px) {
+  :root[data-atmosphere="full"]:is([data-material="paper"], [data-material="cloth"], [data-material="leather"]) .page[class*="width-"] > .page-main { animation: page-turn .6s cubic-bezier(.2, .7, .2, 1); transform-origin: 0 50%; }
+}
+@keyframes page-turn { from { opacity: 0; transform: perspective(1700px) rotateY(-42deg); filter: brightness(.7); } 55% { opacity: 1; } }
+/* stone: letters carved into the slab, the cut catching the light of the pointer */
+:root[data-material="stone"] .article .ProseMirror :is(h1, h2, h3) {
+  text-shadow: calc(var(--lxn, 0) * 1px) calc(var(--lyn, -1) * 1px) 0 rgba(0, 0, 0, .85), calc(var(--lxn, 0) * -1px) calc(var(--lyn, -1) * -1px) 0 rgba(255, 255, 255, .15);
+}
+/* a card leans, and what is on it stands off its face */
+:root[data-depth="on"]:not([data-material="plain"]):not([data-ambience~="still"]) .card:hover { transform-style: preserve-3d; }
+:root[data-depth="on"]:not([data-material="plain"]):not([data-ambience~="still"]) .card:hover > * { transform: translateZ(18px); }
+:root[data-depth="on"]:not([data-material="plain"]):not([data-ambience~="still"]) .card:hover > .title { transform: translateZ(30px); }
+:root:not([data-material="plain"]) .card > * { transition: transform .2s ease-out; }
+
+/* ----- glass over the live backdrop (Backdrop.tsx) -----
+   Only while the shader is drawing: the surfaces turn into panes of glass that let it through. */
+.backdrop { display: none; }
+:root[data-backdrop-live] .backdrop { display: block; position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+:root[data-backdrop-live]:not(:has(.tt-bar)) body { background: transparent; }
+:root[data-backdrop-live]:not(:has(.tt-bar)) {
+  --m-side-bg: color-mix(in srgb, var(--bg-side) 62%, transparent);
+  --m-panel-bg: color-mix(in srgb, var(--panel) 72%, transparent);
+}
+:root[data-backdrop-live]:not(:has(.tt-bar)) :is(.sidebar, .tabbar) { backdrop-filter: blur(16px) saturate(1.25); -webkit-backdrop-filter: blur(16px) saturate(1.25); }
+:root[data-backdrop-live]:not(:has(.tt-bar)) :is(.card, .page-rail .section, .dialog, .menu, .hover-card, .page[class*="width-"] > .page-main) { backdrop-filter: blur(12px) saturate(1.3); -webkit-backdrop-filter: blur(12px) saturate(1.3); }
+:root[data-backdrop-live]:not(:has(.tt-bar)) { --m-body: transparent; }
+:root:has(.tt-bar) .backdrop { display: none; }
+@media print { .backdrop { display: none !important; } }
 
 /* printing and the lowest atmosphere keep none of it */
 @media print { .card::after, .main::before { display: none; } }

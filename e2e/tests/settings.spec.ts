@@ -496,3 +496,22 @@ test('a GM turns features off for the world, they disappear, and they come back 
   await app.keyboard.type('/dice')
   await expect(app.locator('.suggest')).toContainText('Dice roll')
 })
+
+test('dark themes get a live backdrop and a page sheet; flat themes and older saved looks keep working', { tag: '@feature:settings.depth' }, async ({ app }) => {
+  const look = () => app.evaluate(() => ({ ...document.documentElement.dataset }))
+  await openSettings(app, 'Appearance')
+  await app.getByRole('button', { name: 'Switch to Void theme' }).click()
+  await expect.poll(look).toMatchObject({ backdrop: 'nebula' })
+  await app.getByRole('button', { name: 'Switch to Sepia theme' }).click()
+  await expect.poll(look).toMatchObject({ material: 'plain', backdrop: 'none' })
+  await expect(app.locator('html[data-backdrop-live]')).toHaveCount(0)
+  // a look saved before backdrops existed has none and still loads
+  await app.evaluate(() => { localStorage.setItem('theme', 'void'); localStorage.setItem('look', JSON.stringify({ material: 'scan', ornament: 'none', ambience: 'stars' })) })
+  await app.reload()
+  await expect.poll(look).toMatchObject({ theme: 'void', material: 'scan' })
+  const atmosphere = app.getByRole('group', { name: 'Atmosphere' })
+  await openSettings(app, 'Appearance')
+  await atmosphere.getByRole('button', { name: 'Off' }).click()
+  await expect.poll(look).toMatchObject({ material: 'plain', backdrop: 'none' })
+  await atmosphere.getByRole('button', { name: 'Full' }).click()
+})

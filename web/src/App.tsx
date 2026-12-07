@@ -9,6 +9,7 @@ import { CopyDialog } from './components/CopyDialog'
 import { ImportDialog } from './components/ImportDialog'
 import { GraphView } from './components/Graph'
 import { Ambience } from './components/Ambience'
+import { Backdrop } from './components/Backdrop'
 import { setWorldFonts } from './fonts'
 import { usePrefs } from './lib/prefs'
 import { Lightbox } from './components/Lightbox'
@@ -306,8 +307,8 @@ export function App() {
   useEffect(() => setWorldFonts(user ? font : null), [user, font?.body, font?.display])
   useEffect(() => { if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('/sw.js').catch(() => {}) }, [])
   if (!authChecked) return null
-  if (!user) return <><Ambience /><Login /><DialogHost /></>
+  if (!user) return <><Backdrop /><Ambience /><Login /><DialogHost /></>
   // a screen for a table that meets in person: only the map, the way the party sees it
   if (screen) return <><TableScreen ws={screen.ws} table={screen.table} /><DialogHost /></>
-  return <><Ambience /><Shell /><Ambience layer="mood" /><DialogHost /></>
+  return <><Backdrop /><Ambience /><Shell /><Ambience layer="mood" /><DialogHost /></>
 }

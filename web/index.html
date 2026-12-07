@@ -18,7 +18,7 @@
         var css = localStorage.getItem('custom-css')
         if (css) { var st = document.createElement('style'); st.id = 'custom-themes'; st.textContent = css; document.head.appendChild(st) }
         var look = JSON.parse(localStorage.getItem('look') || 'null')
-        if (look) { d.material = look.material; d.ornament = look.ornament; d.ambience = look.ambience }
+        if (look) { d.material = look.material; d.ornament = look.ornament; d.ambience = look.ambience; if (look.backdrop) d.backdrop = look.backdrop }
       } catch (e) {}
     </script>
   </head>

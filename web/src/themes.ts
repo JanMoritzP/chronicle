@@ -10,7 +10,10 @@ export type Ambience = 'none' | 'embers' | 'stars' | 'dust' | 'leaves' | 'petals
 export type AtmosphereLevel = 'full' | 'still' | 'off'
 export const ATMOSPHERES: [AtmosphereLevel, string][] = [['full', 'Full'], ['still', 'Still'], ['off', 'Off']]
 
-export interface Look { material: Material; ornament: Ornament; ambience: Ambience }
+/** A live shader behind the app (Backdrop.tsx), for dark themes only. Optional: a look without one, such as every look saved before it existed, has none. */
+export type Backdrop = 'none' | 'nebula' | 'caustic' | 'fire' | 'ink' | 'aurora' | 'mist'
+
+export interface Look { material: Material; ornament: Ornament; ambience: Ambience; backdrop?: Backdrop }
 export interface Theme { id: string; name: string; dark: boolean; swatch: [string, string, string]; look?: Look; /** a short line for the picker */ about?: string }
 
 // The actual colour values live in styles.css as [data-theme="<id>"] blocks. To add a theme: add a block there and an entry here.
@@ -25,14 +28,14 @@ export const THEMES: Theme[] = [
   { id: 'fey', name: 'Feywild', dark: false, swatch: ['#f3eff9', '#7a4cc2', '#2a2140'], look: { material: 'paper', ornament: 'flourish', ambience: 'fireflies' }, about: 'Pale violet with drifting motes' },
   { id: 'sepia', name: 'Sepia', dark: false, swatch: ['#f4ecd8', '#7a5a2e', '#2b2216'], look: { material: 'plain', ornament: 'none', ambience: 'none' }, about: 'Flat and still, like an e-reader' },
   { id: 'clear', name: 'Clear', dark: false, swatch: ['#f6f7f9', '#0a5fa8', '#16191d'], look: { material: 'plain', ornament: 'none', ambience: 'none' }, about: 'Blue and orange in place of red and green' },
-  { id: 'tavern', name: 'Tavern', dark: true, swatch: ['#2a211b', '#c58f55', '#eadcc8'], look: { material: 'leather', ornament: 'flourish', ambience: 'embers' } },
-  { id: 'ink', name: 'Ink', dark: true, swatch: ['#1c1d21', '#9a8cff', '#e4e4ea'], look: { material: 'wash', ornament: 'flourish', ambience: 'ink' } },
-  { id: 'forest', name: 'Forest', dark: true, swatch: ['#1b2420', '#7fb089', '#dbe8dd'], look: { material: 'moss', ornament: 'flourish', ambience: 'fireflies' } },
-  { id: 'dusk', name: 'Dusk', dark: true, swatch: ['#241f2d', '#c08ad8', '#e8e0f0'], look: { material: 'vellum', ornament: 'flourish', ambience: 'stars' } },
-  { id: 'slate', name: 'Slate', dark: true, swatch: ['#1f252b', '#6aa6c9', '#dde6ec'], look: { material: 'stone', ornament: 'flourish', ambience: 'rain' } },
-  { id: 'crypt', name: 'Crypt', dark: true, swatch: ['#15100f', '#d8505c', '#ece2d0'], look: { material: 'stone', ornament: 'flourish', ambience: 'embers' }, about: 'Bone and blood by candlelight' },
-  { id: 'underdark', name: 'Underdark', dark: true, swatch: ['#111316', '#5fd3b2', '#dde3e6'], look: { material: 'stone', ornament: 'flourish', ambience: 'fireflies' }, about: 'Glowing fungus in deep caves' },
-  { id: 'void', name: 'Void', dark: true, swatch: ['#0a0f1a', '#3fd0ff', '#d8e6f7'], look: { material: 'scan', ornament: 'none', ambience: 'stars' }, about: 'A starship screen' },
+  { id: 'tavern', name: 'Tavern', dark: true, swatch: ['#2a211b', '#c58f55', '#eadcc8'], look: { material: 'leather', ornament: 'flourish', ambience: 'embers', backdrop: 'fire' } },
+  { id: 'ink', name: 'Ink', dark: true, swatch: ['#1c1d21', '#9a8cff', '#e4e4ea'], look: { material: 'wash', ornament: 'flourish', ambience: 'ink', backdrop: 'ink' } },
+  { id: 'forest', name: 'Forest', dark: true, swatch: ['#1b2420', '#7fb089', '#dbe8dd'], look: { material: 'moss', ornament: 'flourish', ambience: 'fireflies', backdrop: 'mist' } },
+  { id: 'dusk', name: 'Dusk', dark: true, swatch: ['#241f2d', '#c08ad8', '#e8e0f0'], look: { material: 'vellum', ornament: 'flourish', ambience: 'stars', backdrop: 'aurora' } },
+  { id: 'slate', name: 'Slate', dark: true, swatch: ['#1f252b', '#6aa6c9', '#dde6ec'], look: { material: 'stone', ornament: 'flourish', ambience: 'rain', backdrop: 'mist' } },
+  { id: 'crypt', name: 'Crypt', dark: true, swatch: ['#15100f', '#d8505c', '#ece2d0'], look: { material: 'stone', ornament: 'flourish', ambience: 'embers', backdrop: 'fire' }, about: 'Bone and blood by candlelight' },
+  { id: 'underdark', name: 'Underdark', dark: true, swatch: ['#111316', '#5fd3b2', '#dde3e6'], look: { material: 'stone', ornament: 'flourish', ambience: 'fireflies', backdrop: 'caustic' }, about: 'Glowing fungus in deep caves' },
+  { id: 'void', name: 'Void', dark: true, swatch: ['#0a0f1a', '#3fd0ff', '#d8e6f7'], look: { material: 'scan', ornament: 'none', ambience: 'stars', backdrop: 'nebula' }, about: 'A starship screen' },
   { id: 'contrast', name: 'High contrast', dark: true, swatch: ['#000000', '#ffd60a', '#ffffff'], look: { material: 'plain', ornament: 'none', ambience: 'none' }, about: 'White on black, the strongest contrast' },
 ]
 
@@ -194,6 +197,8 @@ export function renderLook() {
   root.theme = t ? id : 'parchment'
   root.material = look.material
   root.atmosphere = level
+  // only on a dark theme: the shader adds light to the background, which a light one cannot take
+  root.backdrop = level === 'off' || !t?.dark ? 'none' : look.backdrop ?? 'none'
   root.ornament = look.ornament
   root.ambience = ambience
   root.mood = mood?.id ?? 'none'
@@ -202,7 +207,7 @@ export function renderLook() {
   store('shown-theme', root.theme)
   // with Auto and no world look, index.html picks light or dark itself, so a device that switched overnight starts right
   store('shown-auto', !wl?.follows && themeChoice() === 'auto' ? JSON.stringify(autoPair()) : '')
-  store('look', JSON.stringify({ material: look.material, ornament: look.ornament, ambience }))
+  store('look', JSON.stringify({ material: look.material, ornament: look.ornament, ambience, backdrop: root.backdrop }))
   window.dispatchEvent(new Event('chronicle-look'))
 }
 

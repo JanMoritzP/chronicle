@@ -1,11 +1,14 @@
 import { atmosphereLevel } from '../themes'
 
 // The pointer's part in a theme's 3D: cards lean toward it and catch a sheen (--rx, --ry, --mx, --my on the card), and the
-// ambience behind the app shifts a little the other way (--px, --py on <html>), so the layers sit at different depths.
+// ambience behind the app shifts a little the other way (--lxn, --lyn on <html>, the pointer from -1 to 1), so the layers sit at different depths.
 // Only with a mouse or pen, only at the Full atmosphere and never when the system asks for less motion. Themes without a
 // material ("plain") have no depth rules, so the variables do nothing there.
 
 const TILT = 5
+
+/** Where the pointer is, 0 to 1 across the window, for the backdrop shader. */
+export const pointer = { x: 0.5, y: 0.3 }
 let card: HTMLElement | null = null
 let frame = 0
 
@@ -24,10 +27,13 @@ export function startDepth() {
     frame = 0
     const e = last
     if (!e) return
+    pointer.x = e.clientX / window.innerWidth
+    pointer.y = e.clientY / window.innerHeight
+    // the one light of the app: every raised surface casts its shadow away from it and lights its edge facing it
+    root.style.setProperty('--lxn', ((pointer.x - 0.5) * 2).toFixed(2))
+    root.style.setProperty('--lyn', ((pointer.y - 0.5) * 2).toFixed(2))
     root.style.setProperty('--lx', `${e.clientX}px`)
     root.style.setProperty('--ly', `${e.clientY}px`)
-    root.style.setProperty('--px', ((e.clientX / window.innerWidth - 0.5) * 2).toFixed(3))
-    root.style.setProperty('--py', ((e.clientY / window.innerHeight - 0.5) * 2).toFixed(3))
     const target = (e.target as Element | null)?.closest<HTMLElement>('.card')
     if (target !== card) release()
     if (!target) return
