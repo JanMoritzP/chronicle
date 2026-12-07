@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.124.0 (2026-12-07)
+
+### Features
+- export a character as the printable 5e character sheet PDF; the server owner adds the blank sheet once in Settings
+
 ## 0.123.3 (2026-12-07)
 
 ### Bug Fixes
