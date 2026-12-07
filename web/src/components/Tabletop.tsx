@@ -44,6 +44,7 @@ const CALLS = false
 import { Replay } from './Replay'
 import { TokenActions, TokenBars, TokenLook } from './TokenLook'
 import { TablesAndDecks } from './TableDecks'
+import { openRoadScene, takeRoadScene } from '../tabletop/roadScene'
 import { AREA_PRESETS, LIGHT_PRESETS, LightSourcePanel, SceneLights } from './TableLight'
 import { ChatPanel, CombatPanel, TurnTimer, LinkPage, PagePicture, SightLight, TokenSheet, TokenStats } from './TableParts'
 import { Select } from './Select'
@@ -101,6 +102,9 @@ export function TableView({ screen }: { screen?: { table: string | null } } = {}
   const on = { combat: useFeature('combat'), encounters: useFeature('encounters'), handouts: useFeature('handouts'), games: useFeature('decks') }
   const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia('(max-width: 900px)').matches)
   useEffect(() => { setPanelOpen(!narrow) }, [narrow])
+  // an encounter met while travelling on the world map opens as a scene once the GM is here
+  const you = useTable((s) => s.you)
+  useEffect(() => { if (screen || !wsId || role !== 'gm' || !you) return; const r = takeRoadScene(wsId); if (r) openRoadScene(r) }, [wsId, role, you, screen])
   const host = useRef<HTMLDivElement>(null)
   const styleRef = useRef({ color: '#ff5252', width: 4 })
   const gmOnlyRef = useRef(false)

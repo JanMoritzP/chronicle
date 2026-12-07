@@ -142,6 +142,7 @@ Type **/** at the start of a line or after a space. The menu lists everything in
 - **Pin a page to a map.** \`/pin\` in a page marks where it is on a map, and the marker opens the page.
 - **Things that change over time.** A marker can move or change with the date in the world.
 - **Travel time.** Give a map a scale, and the Measure tool tells how long a way takes on foot, on horseback, by cart, by ship or by airship.
+- **Travelling with the party.** In a marker's settings, tick **This is the party**. Then the **Travel** tool (for GMs, on a map with a scale) moves it: pick the pace, click where the party goes and confirm. The date in the world moves on by the time the way takes. A region can have **Encounters on the road**: a roll table and how likely an encounter is each day. Each day the party spends in the region rolls once, and what they meet is listed in **The journey**. **Open at the table** makes a scene for it; if the result names a saved encounter, its creatures wait on the scene, hidden.
 - **Keep things from the players.** A marker or a timeline event can be hidden from players.
 - **Timeline and calendar.** **Timeline** lists every event. Give a page a date with \`/teven\`, or add events on the timeline. Make the world's own calendar with its months, weeks and years.
 - **Relations.** \`/relation\` links a page to a parent, spouse, sibling, ally, rival or any relation you name. **Relations** draws family trees and diagrams.

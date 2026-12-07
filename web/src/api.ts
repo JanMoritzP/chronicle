@@ -199,6 +199,11 @@ export const api = {
   createItem: (mapId: string, b: any) => req<MapItem>('POST', `/api/maps/${mapId}/items`, b),
   patchItem: (id: string, b: any) => req<MapItem>('PATCH', `/api/items/${id}`, b),
   deleteItem: (id: string) => req('DELETE', `/api/items/${id}`),
+  rollTables: (ws: string) => req<{ id: string; name: string; secret: boolean }[]>('GET', `/api/workspaces/${ws}/rolltables`),
+  travel: (mapId: string, b: { item: string; to: [number, number]; pace: string }) => req<{
+    item: MapItem; meters: number; hours: number; took: string; pace: string; clock: { t: number; hour: number } | null
+    encounters: { day: number; region: string; table: string; text: string; encounter: { id: string; name: string } | null }[]
+  }>('POST', `/api/maps/${mapId}/travel`, b),
   pagePins: (id: string) => req<{ id: string; mapId: string; mapName: string; kind: string }[]>('GET', `/api/pages/${id}/pins`),
   calendar: (ws: string) => req<{ custom: boolean; calendar: Calendar }>('GET', `/api/workspaces/${ws}/calendar`),
   saveCalendar: (ws: string, c: Calendar) => req('PUT', `/api/workspaces/${ws}/calendar`, c),

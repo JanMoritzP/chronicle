@@ -1292,6 +1292,12 @@ async function handle(c: Conn, m: ClientMessage) {
       const row = sceneRow(id, ws)!
       for (const x of inWorld(ws)) send(x, { t: 'scene', scene: sceneFor(x, row), ...(!st.active ? { active: id } : {}) })
       for (const x of inWorld(ws)) if (!st.active && !x.scene) { x.scene = id; sendView(x) }
+      // an encounter met on the road comes out in the middle of its new scene, hidden until the GM shows it
+      if (m.encounter && encounterRow(m.encounter, W(ws))) {
+        const sc = sceneRow(id, ws)!
+        await handle(c, { t: 'encounter.stage', id: m.encounter, sceneId: id, x: Math.round(sc.width / 2 - sc.grid_size * 2.5), y: Math.round(sc.height / 2), hidden: true, combat: false })
+      }
+      send(c, { t: 'scene.made', id })
       return
     }
     case 'scene.update': {

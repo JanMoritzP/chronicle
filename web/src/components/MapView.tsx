@@ -1,13 +1,14 @@
 import L from 'leaflet'
-import { useCan } from '../lib/access'
+import { useCan, useIsGm } from '../lib/access'
 import 'leaflet/dist/leaflet.css'
 import {
-  ChevronRight, Hexagon, Layers as LayersIcon, MapPin, MousePointer2, Plus, Route, Ruler, Settings2, Trash2, Eye, EyeOff, Clock,
+  ChevronRight, Hexagon, Layers as LayersIcon, MapPin, MousePointer2, Plus, Route, Ruler, Settings2, Trash2, Eye, EyeOff, Clock, Footprints, X,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
-import { itemTimes, itemStateAt, journeyAt, journeyTimes, niceNumber, pathLength, formatDistance, formatMeters, isPoint, PACES, travelTime, savedPace, savePace, visitedText, type PaceId } from '../lib/mapTime'
+import { dist, itemTimes, itemStateAt, journeyAt, journeyTimes, niceNumber, pathLength, formatDistance, formatMeters, isPoint, PACES, travelTime, savedPace, savePace, visitedText, type PaceId } from '../lib/mapTime'
 import { liveBus } from '../lib/bus'
+import { formatDate } from '../lib/calendar'
 import { alertDialog, askText, confirmDialog } from '../lib/dialog'
 import { startMapUpload } from '../lib/mapUpload'
 import { useWorld } from '../lib/world'
@@ -18,8 +19,10 @@ import { DEFAULT_COLOR, MapInspector } from './MapInspector'
 import { isHidden } from './ThingAccess'
 import { TimeBar, type TimeTick } from './TimeBar'
 import { Select } from './Select'
+import { queueRoadScene } from '../tabletop/roadScene'
 
-type Tool = 'select' | 'point' | 'line' | 'polygon' | 'measure'
+type Tool = 'select' | 'point' | 'line' | 'polygon' | 'measure' | 'travel'
+type Trip = Awaited<ReturnType<typeof api.travel>>
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
 const MIN_VERTS = { line: 2, polygon: 3 }
@@ -61,6 +64,9 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
   // markers, paths and areas; the map itself (its layers, settings and scale) is a permission of its own
   const canEdit = useCan('markers')
   const canMap = useCan('maps')
+  const gm = useIsGm()
+  const tableOn = useFeature('tabletop')
+  const [trip, setTrip] = useState<Trip | null>(null)
   const maxZoom = full.maxZoom ?? 0
 
   const el = useRef<HTMLDivElement>(null)
@@ -92,6 +98,8 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
   const scale = full.scale
 
   const selectedItem = full.items.find((i) => i.id === selected) ?? null
+  const party = (selectedItem?.style.party && selectedItem.kind === 'point' ? selectedItem : null) ?? full.items.find((i) => i.kind === 'point' && i.style.party) ?? null
+  const partyRef = useRef(party); partyRef.current = party
   const pageTitle = useCallback((pid: string | null) => (pid ? pages.find((p) => p.id === pid)?.title || '' : ''), [pages])
   const labelOf = (i: MapItem) => i.title || pageTitle(i.pageId)
 
@@ -317,14 +325,15 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
 
   // ---------- drawing + measuring ----------
   const measuring = tool === 'measure'
+  const travelling = tool === 'travel'
   const drawing = tool === 'line' || tool === 'polygon'
 
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
-    if (drawing || measuring) map.doubleClickZoom.disable(); else map.doubleClickZoom.enable()
+    if (drawing || measuring || travelling) map.doubleClickZoom.disable(); else map.doubleClickZoom.enable()
     map.getContainer().style.cursor = tool === 'select' ? '' : 'crosshair'
-  }, [tool, drawing, measuring])
+  }, [tool, drawing, measuring, travelling])
 
   const cursorRef = useRef<L.LatLng | null>(null)
   const paintDraft = useCallback((pts: Pt[]) => {
@@ -342,7 +351,8 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
     lls.forEach((ll) => L.circleMarker(ll, { radius: 4, color, fillColor: '#fff', fillOpacity: 1, weight: 2, interactive: false }).addTo(g))
   }, [toLL, tool, measuring])
   useEffect(() => { paintDraft(draft) }, [draft, paintDraft])
-  useEffect(() => { setDraft([]); cursorRef.current = null }, [tool])
+  // travelling draws from the party to the pointer
+  useEffect(() => { cursorRef.current = null; setDraft(tool === 'travel' && partyRef.current && isPoint(partyRef.current.geometry) ? [partyRef.current.geometry] : []) }, [tool])
 
   const createItem = useCallback(async (kind: MapItem['kind'], geometry: Geometry, extra: Partial<MapItem> = {}) => {
     try {
@@ -360,6 +370,7 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
     const p = fromLL(ll)
     const t = toolRef.current
     if (t === 'select') { setSelected(null); return }
+    if (t === 'travel') { void travelTo(p); return }
     if (t === 'point') {
       const pid = pendingPageRef.current
       createItem('point', p, pid ? { pageId: pid, title: '' } : {})
@@ -369,7 +380,7 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
     setDraft((d) => [...d, p])
   }
   handleMoveRef.current = (ll) => {
-    if (!drawing && !measuring) return
+    if (!drawing && !measuring && !travelling) return
     cursorRef.current = ll
     if (draftPts.current.length) paintDraft(draftPts.current)
   }
@@ -386,6 +397,32 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
 
   const measureLen = useMemo(() => pathLength(draft), [draft])
 
+  // ---------- travel: the party goes where the GM clicks, the clock moves on, the regions on the way roll for encounters ----------
+  const travelTo = async (to: Pt) => {
+    const pt = partyRef.current
+    if (!pt || !isPoint(pt.geometry) || !scale) return
+    const m = dist(pt.geometry, to) * scale
+    const p = PACES.find((x) => x.id === pace)!
+    if (!(await confirmDialog(`${formatMeters(m)} ${p.label.toLowerCase()}, about ${travelTime(m, pace)}. The date in the world moves on, and the regions on the way roll for encounters.`, { title: `Travel with ${labelOf(pt) || 'the party'}?`, okLabel: 'Travel' }))) return
+    try {
+      const r = await api.travel(full.id, { item: pt.id, to, pace })
+      setFull((f) => f && { ...f, items: f.items.map((i) => (i.id === r.item.id ? r.item : i)) })
+      setTrip(r)
+      setTool('select')
+    } catch (e: any) { alertDialog(e.message ?? 'The party could not travel.') }
+  }
+  const openAtTable = (e: Trip['encounters'][number]) => {
+    const wsId = useStore.getState().wsId
+    if (!wsId) return
+    queueRoadScene({
+      ws: wsId, name: e.encounter?.name ?? `${e.region}, day ${e.day}`, encounter: e.encounter?.id,
+      notes: `${e.text}
+
+Met on the road through ${e.region}, on day ${e.day} of the journey (${e.table}).`,
+    })
+    nav({ type: 'tabletop' })
+  }
+
   // ---------- keyboard ----------
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -393,12 +430,12 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
       if (t?.closest?.('input, textarea, select, [contenteditable="true"]')) return
       if (e.ctrlKey || e.metaKey || e.altKey) return
       if (e.key === 'Escape') {
-        if (draftPts.current.length) setDraft([])
+        if (draftPts.current.length && toolRef.current !== 'travel') setDraft([])
         else if (toolRef.current !== 'select') setTool('select')
         else setSelected(null)
         setPendingPage(null)
       } else if (e.key === 'Enter') finishRef.current()
-      else if (e.key === 'Backspace' && draftPts.current.length) { e.preventDefault(); setDraft((d) => d.slice(0, -1)) }
+      else if (e.key === 'Backspace' && draftPts.current.length && toolRef.current !== 'travel') { e.preventDefault(); setDraft((d) => d.slice(0, -1)) }
       else if (e.key === 'Delete' && selected && canEdit) deleteSelected()
     }
     window.addEventListener('keydown', onKey)
@@ -486,6 +523,7 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
         {toolBtn('line', <Route size={15} />, 'Line')}
         {toolBtn('polygon', <Hexagon size={15} />, 'Region')}
         {toolBtn('measure', <Ruler size={15} />, 'Measure', false)}
+        {gm && travelOn && scale && party && toolBtn('travel', <Footprints size={15} />, 'Travel')}
         <button className={`btn sm tool ${showLayers ? 'on' : ''}`} onClick={() => setShowLayers(!showLayers)}><LayersIcon size={15} /><span>Layers</span></button>
         <button className={`btn sm tool ${timeOn ? 'on' : ''}`} title="Show the time bar" onClick={() => setTimeOn(!timeOn)}><Clock size={15} /><span>Time</span></button>
         {canMap && <button className="icon-btn" title="Map settings" onClick={() => setShowSettings(!showSettings)}><Settings2 size={16} /></button>}
@@ -514,6 +552,29 @@ function MapCanvas({ full, setFull, reload, focusItem, place }: {
             {draft.length > 1 && !scale && canMap && <button className="btn sm" onClick={calibrate}>Use as scale…</button>}
             {draft.length > 0 && <button className="btn sm" onClick={() => setDraft([])}>Clear</button>}
             {!scale && <span className="muted"> · no scale set yet</span>}
+          </div>
+        )}
+        {travelling && (
+          <div className="map-hint">
+            Click where {(party && labelOf(party)) || 'the party'} goes. Esc cancels.
+            <span className="map-travel">
+              <Select value={pace} onChange={(v) => { setPace(v as PaceId); savePace(v as PaceId) }} title="How the party travels">
+                {PACES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+              </Select>
+            </span>
+          </div>
+        )}
+        {trip && (
+          <div className="map-panel trip" aria-label="The journey">
+            <div className="row"><b className="grow">The journey</b><button className="icon-btn" title="Close" onClick={() => setTrip(null)}><X size={15} /></button></div>
+            <span>{formatMeters(trip.meters)} {trip.pace}: {trip.took}.{trip.clock ? ` It is now ${formatDate(cal, trip.clock.t)}, ${String(trip.clock.hour).padStart(2, '0')}:00.` : ' The world keeps no date yet, so no clock moved.'}</span>
+            {trip.encounters.length ? trip.encounters.map((e, i) => (
+              <div key={i} className="trip-meet">
+                <small className="muted">Day {e.day} · {e.region} · {e.table}</small>
+                <span>{e.text}</span>
+                {tableOn && <button className="btn sm" onClick={() => openAtTable(e)}>{e.encounter ? `Open at the table with ${e.encounter.name}` : 'Open at the table'}</button>}
+              </div>
+            )) : <span className="muted">Nothing met them on the road.</span>}
           </div>
         )}
         <div className="map-scale">

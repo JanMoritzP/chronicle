@@ -10,6 +10,13 @@ import { config } from '../config.js'
 import { db, now } from '../db.js'
 import { parseRule, seesThing } from '../pageAccess.js'
 import { uid } from '../pages.js'
+import { worldRole } from '../access.js'
+import { withInline } from '../chat.js'
+import { cryptoRng } from '../dice.js'
+import { publishWorld } from '../live.js'
+import { parseEntries, pick } from '../tables.js'
+import { encountersOf } from './encounters.js'
+import { hoursText, namedEncounter, PACES, regionChecks, travelHours, type Pt } from '../travel.js'
 
 const MAX_MAP_BYTES = 600 * 1024 * 1024
 const EXT: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/avif': '.avif' }
@@ -280,6 +287,70 @@ export async function mapRoutes(app: FastifyInstance) {
       now(), id,
     )
     return itemOut(db.prepare('SELECT * FROM map_items WHERE id = ?').get(id) as ItemRow)
+  })
+
+  // ---------- travel: the party's marker moves, the world clock with it, and the regions on the way roll their tables ----------
+  app.get('/api/workspaces/:ws/rolltables', { preHandler: requireUser }, async (req, reply) => {
+    const { ws } = req.params as { ws: string }
+    if (worldRole(req.user!, ws) !== 'gm') return reply.code(403).send({ error: 'Only a GM sees the roll tables.' })
+    return (db.prepare('SELECT id, name, secret FROM roll_tables WHERE workspace_id = ? ORDER BY name COLLATE NOCASE').all(ws) as { id: string; name: string; secret: number }[])
+      .map((t) => ({ id: t.id, name: t.name, secret: !!t.secret }))
+  })
+
+  app.post('/api/maps/:id/travel', { preHandler: requireEditor }, async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const b = z.object({ item: z.string(), to: pt, pace: z.string().max(20).default('foot') }).safeParse(req.body)
+    if (!b.success) return reply.code(400).send({ error: 'bad request' })
+    const map = db.prepare('SELECT * FROM maps WHERE id = ?').get(id) as MapRow | undefined
+    if (!map) return reply.code(404).send({ error: 'not found' })
+    const ws = map.workspace_id
+    if (worldRole(req.user!, ws) !== 'gm') return reply.code(403).send({ error: 'Only a GM moves the party across the map.' })
+    if (!map.scale_m_per_px) return reply.code(400).send({ error: 'Set the scale of this map first, so the distance is known.' })
+    const item = db.prepare("SELECT * FROM map_items WHERE id = ? AND map_id = ? AND kind = 'point'").get(b.data.item, id) as ItemRow | undefined
+    if (!item) return reply.code(404).send({ error: 'That marker is not on this map.' })
+    const from = JSON.parse(item.geometry) as Pt
+    const to = b.data.to as Pt
+    const pace = PACES[b.data.pace] ? b.data.pace : 'foot'
+    const meters = Math.hypot(to[0] - from[0], to[1] - from[1]) * map.scale_m_per_px
+    const { days, hours } = travelHours(meters, pace)
+
+    // the regions crossed, each rolled once a day spent in it, at "1 in N"
+    const known = encountersOf(ws)
+    const tables = new Map((db.prepare('SELECT id, name, entries FROM roll_tables WHERE workspace_id = ?').all(ws) as { id: string; name: string; entries: string }[]).map((t) => [t.id, t]))
+    const met: { day: number; region: string; table: string; text: string; encounter: { id: string; name: string } | null }[] = []
+    for (const r of db.prepare("SELECT * FROM map_items WHERE map_id = ? AND kind = 'polygon'").all(id) as ItemRow[]) {
+      const style = JSON.parse(r.style) as { encounters?: { table?: unknown; chance?: unknown } }
+      const table = typeof style.encounters?.table === 'string' ? tables.get(style.encounters.table) : undefined
+      if (!table) continue
+      const chance = Math.min(100, Math.max(1, Math.round(Number(style.encounters?.chance) || 6)))
+      const entries = parseEntries(table.entries)
+      for (const day of regionChecks(from, to, JSON.parse(r.geometry) as Pt[], days)) {
+        if (cryptoRng(chance) !== 1) continue
+        const hit = pick(entries, cryptoRng)
+        if (!hit) continue
+        const text = withInline(entries[hit.index].text, cryptoRng).map((p) => (p.t === 'roll' ? String(p.roll.total) : p.text)).join('').trim()
+        const enc = namedEncounter(text, known)
+        met.push({ day, region: r.title || 'A region', table: table.name, text, encounter: enc ? { id: enc.id, name: enc.name } : null })
+      }
+    }
+    met.sort((x, y) => x.day - y.day)
+
+    db.prepare('UPDATE map_items SET geometry = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(to), now(), item.id)
+    // the date in the world moves on, when the world keeps one
+    const row = db.prepare('SELECT settings FROM workspaces WHERE id = ?').get(ws) as { settings: string } | undefined
+    let world: { clock?: { t?: unknown; hour?: unknown }; nextSession?: unknown } = {}
+    try { world = JSON.parse(row?.settings ?? '{}') } catch { /* keep none */ }
+    let clock: { t: number; hour: number } | null = null
+    if (hours && world.clock && Number.isInteger(world.clock.t)) {
+      const h = (Number(world.clock.hour) || 0) + hours
+      clock = { t: (world.clock.t as number) + Math.floor(h / 24), hour: h % 24 }
+      db.prepare('UPDATE workspaces SET settings = ? WHERE id = ?').run(JSON.stringify({ ...world, clock }), ws)
+      publishWorld(ws, { k: 'time', clock, nextSession: world.nextSession ?? null })
+    }
+    return {
+      item: itemOut(db.prepare('SELECT * FROM map_items WHERE id = ?').get(item.id) as ItemRow),
+      meters, hours, took: hoursText(hours), pace: PACES[pace].label, clock, encounters: met,
+    }
   })
 
   app.delete('/api/items/:id', { preHandler: requireEditor }, async (req, reply) => {

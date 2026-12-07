@@ -886,6 +886,8 @@ table.simple td, table.simple th { padding: 6px 8px; border-bottom: 1px solid va
 .map-panel.layers { left: 12px; top: 50px; }
 .map-panel.settings { right: 12px; }
 .map-panel.inspector-wrap { right: 12px; width: 310px; }
+.map-panel.trip { left: 12px; top: 50px; width: 300px; font-size: 13.5px; }
+.trip-meet { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; border-top: 1px solid var(--border); padding-top: 8px; margin-top: 2px; }
 .map-panel a { cursor: pointer; color: var(--link); }
 .layer-row .active-layer { font-weight: 600; color: var(--accent); }
 .layer-row span.grow { cursor: pointer; }

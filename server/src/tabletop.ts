@@ -269,7 +269,7 @@ export const statPatch = z.object({
 
 export const clientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('view'), sceneId: id }),
-  z.object({ t: z.literal('scene.create'), name: z.string().min(1).max(120).optional(), patch: scenePatch.optional() }),
+  z.object({ t: z.literal('scene.create'), name: z.string().min(1).max(120).optional(), patch: scenePatch.optional(), /** a saved encounter set out on the new scene, hidden, as travel on the world map opens it */ encounter: id.optional() }),
   z.object({ t: z.literal('scene.update'), id, patch: scenePatch }),
   z.object({ t: z.literal('scene.delete'), id }),
   /** a copy at this table, or at another table of the world (null: the world's own) */

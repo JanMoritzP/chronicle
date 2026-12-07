@@ -147,6 +147,13 @@ export function MapInspector(p: Props) {
         </div>
       )}
 
+      {gm && travelOn && item.kind === 'point' && (
+        <label className="row" style={{ marginBottom: 10, alignItems: 'flex-start' }}><input type="checkbox" disabled={!canEdit} checked={!!item.style.party}
+          onChange={(e) => { const { party: _p, ...style } = item.style; p.onUpdate({ style: e.target.checked ? { ...style, party: true } : style }) }} />
+          <span>This is the party. <span className="muted">Travel moves it, and the date in the world with it.</span></span></label>
+      )}
+      {gm && travelOn && item.kind === 'polygon' && <RoadEncounters item={item} canEdit={canEdit} onUpdate={p.onUpdate} />}
+
       {gm && (
         <ThingAccess rule={item.access} onChange={(rule) => {
           p.onUpdate({ access: rule })
@@ -260,6 +267,37 @@ export function MapInspector(p: Props) {
               )
             })}
           </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const CHANCES = [2, 3, 4, 6, 8, 10, 12, 20]
+
+/** A region can name a roll table: a party travelling through it rolls for an encounter each day it spends there. */
+function RoadEncounters({ item, canEdit, onUpdate }: { item: MapItem; canEdit: boolean; onUpdate: (patch: Partial<MapItem>) => void }) {
+  const wsId = useStore((s) => s.wsId)
+  const [tables, setTables] = useState<{ id: string; name: string }[] | null>(null)
+  useEffect(() => { if (wsId) api.rollTables(wsId).then(setTables).catch(() => setTables([])) }, [wsId])
+  const enc = (item.style.encounters ?? null) as { table?: string; chance?: number } | null
+  const set = (next: { table?: string; chance?: number } | null) => {
+    const { encounters: _e, ...style } = item.style
+    onUpdate({ style: next?.table ? { ...style, encounters: next } : style })
+  }
+  return (
+    <div className="field"><span>Encounters on the road</span>
+      {tables && !tables.length ? <span className="muted">Make a roll table at the table first, under Tables and decks.</span> : (
+        <div className="row">
+          <Select className="grow" value={enc?.table ?? ''} disabled={!canEdit} onChange={(v) => set(v ? { table: v, chance: enc?.chance ?? 6 } : null)} title="The table rolled for this region">
+            <option value="">None</option>
+            {(tables ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </Select>
+          {enc?.table && (
+            <Select value={String(enc.chance ?? 6)} disabled={!canEdit} onChange={(v) => set({ ...enc, chance: Number(v) })} title="How likely an encounter is">
+              {CHANCES.map((n) => <option key={n} value={String(n)}>1 in {n} a day</option>)}
+            </Select>
+          )}
         </div>
       )}
     </div>

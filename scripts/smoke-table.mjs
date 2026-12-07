@@ -2278,6 +2278,45 @@ check('deleting the active scene moves the table to another', gone?.active === c
   check('talking as oneself shows no one', !pa.since(plain, (m) => m.t === 'speaker').length)
 }
 
+// travel on the world map: the party marker moves, the date with it, and a region on the way rolls its table
+{
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+  const fd = new FormData()
+  fd.append('name', 'Travel map')
+  fd.append('file', new Blob([png], { type: 'image/png' }), 'travel.png')
+  const map = await (await fetch(base + `/api/workspaces/${ws}/maps`, { method: 'POST', headers: { cookie: gmCookie }, body: fd })).json()
+  const party = (await call('POST', `/api/maps/${map.id}/items`, { kind: 'point', geometry: [0, 0], title: 'The party', style: { party: true } }, gmCookie)).data
+  const enc = (await call('POST', `/api/workspaces/${ws}/encounters`, { name: 'Goblin ambush' + suffix, party: [3], monsters: [{ pageId: pg.id, count: 3 }] }, gmCookie)).data
+  check('without a scale nobody can travel', (await call('POST', `/api/maps/${map.id}/travel`, { item: party.id, to: [117, 0], pace: 'foot' }, gmCookie)).status === 400)
+  await call('PATCH', `/api/maps/${map.id}`, { scale: 1000 }, gmCookie)
+  gm.send({ t: 'rolltable.save', name: 'Marsh road' + suffix, entries: `A goblin ambush${suffix} in the reeds`, secret: true })
+  await sleep(300)
+  const tables = (await call('GET', `/api/workspaces/${ws}/rolltables`, null, gmCookie)).data
+  const marsh = tables.find((t) => t.name === 'Marsh road' + suffix)
+  check('the GM lists the roll tables for the regions', !!marsh)
+  check('players do not', (await call('GET', `/api/workspaces/${ws}/rolltables`, null, alice.cookie)).status === 403)
+  await call('POST', `/api/maps/${map.id}/items`, { kind: 'polygon', title: 'The Marsh', geometry: [[40, -20], [76, -20], [76, 20], [40, 20]], style: { encounters: { table: marsh.id, chance: 1 } } }, gmCookie)
+  await call('PATCH', `/api/workspaces/${ws}`, { settings: { clock: { t: 200, hour: 6 } } }, gmCookie)
+  check('players cannot move the party', (await call('POST', `/api/maps/${map.id}/travel`, { item: party.id, to: [117, 0], pace: 'foot' }, alice.cookie)).status === 403)
+  const trip = (await call('POST', `/api/maps/${map.id}/travel`, { item: party.id, to: [117, 0], pace: 'foot' }, gmCookie)).data
+  check('117 km on foot takes three days', trip?.hours === 72 && trip.took === '3 days', JSON.stringify(trip && { hours: trip.hours, took: trip.took }))
+  check('the party marker is where it went', trip?.item?.geometry?.[0] === 117)
+  const clock = (await call('GET', '/api/workspaces', null, gmCookie)).data.find((w) => w.id === ws)?.settings?.clock
+  check('the date in the world moves on with it', clock?.t === 203 && clock?.hour === 6, JSON.stringify(clock))
+  const met = trip?.encounters ?? []
+  check('the marsh rolls once for each day spent in it, on day 2', met.length === 1 && met[0].day === 2 && met[0].region === 'The Marsh', JSON.stringify(met))
+  check('and the result names the saved encounter', met[0]?.encounter?.id === enc.id, JSON.stringify(met[0]?.encounter))
+  // opened at the table, the encounter comes out on a scene of its own, hidden
+  let n = gm.mark()
+  gm.send({ t: 'scene.create', name: 'Goblin ambush on the road', patch: { notes: met[0]?.text ?? '' }, encounter: enc.id })
+  const made = await gm.until((m, i) => i >= n && m.t === 'scene.made')
+  const staged = gm.since(n, (m) => m.t === 'staged').at(-1)
+  check('an encounter met on the road opens as a scene with its creatures set out', !!made?.id && staged?.count === 3, JSON.stringify(staged))
+  gm.send({ t: 'scene.delete', id: made.id })
+  await call('PATCH', `/api/workspaces/${ws}`, { settings: { clock: null } }, gmCookie)
+  await sleep(200)
+}
+
 for (const c of [gm, gm2, pa, pb, sp]) c.sock.close()
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await call('DELETE', `/api/workspaces/${ws2}`, null, gmCookie)
