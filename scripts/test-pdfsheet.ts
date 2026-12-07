@@ -31,6 +31,11 @@ const hero: Sheet = {
     ...Array.from({ length: 40 }, (_, i) => ({ name: `Trinket number ${i + 1}`, qty: 1, equipped: false, note: '' })),
   ],
   currency: { cp: 0, sp: 12, ep: 0, gp: 45, pp: 1 },
+  details: {
+    age: '27', height: '5 ft. 9 in.', eyes: 'Grey', hair: 'Black', faction: 'The Harpers',
+    traits: 'I quote old sayings.\nI am always calm.', ideals: 'Knowledge.', bonds: 'My mentor.', flaws: 'Curious to a fault.',
+    allies: 'Sister Garaele', backstory: 'Raised in Candlekeep.', features: 'Darkvision 60 ft.', treasure: 'A silver locket',
+  },
   features: {
     traits: Array.from({ length: 14 }, (_, i) => ({ name: `Trait ${i + 1}`, text: longText })),
     actions: [
@@ -50,7 +55,7 @@ const plan = characterPdfFields(hero)
 const t = plan.text
 check('who the character is', t.CharacterName === 'Mira Ashveil' && t['CharacterName 2'] === 'Mira Ashveil' && t['Race '] === 'Half-Elf' && t.PlayerName === 'Jan' && t.XP === '2900' && t.Inspiration === 'X')
 check('classes with their levels and subclass', t.ClassLevel === 'Fighter 3 (Eldritch Knight) / Warlock 2', t.ClassLevel)
-check('scores, modifiers and the proficiency bonus', t.STR === '16' && t.STRmod === '+3' && t['DEXmod '] === '+2' && t.WISmod === '−1' && t.ProfBonus === '+3')
+check('scores, modifiers and the proficiency bonus', t.STR === '+3' && t.STRmod === '16' && t.DEX === '+2' && t['DEXmod '] === '14' && t.WIS === '−1' && t.ProfBonus === '+3')
 check('saving throws and their marks', t['ST Strength'] === '+6' && t['ST Dexterity'] === '+2' && plan.checks.includes('Check Box 11') && plan.checks.includes('Check Box 19') && !plan.checks.includes('Check Box 18'))
 check('skills, expertise and their marks', t.Athletics === '+6' && t.Arcana === '+7' && t['Stealth '] === '+2' && plan.checks.includes('Check Box 26') && plan.checks.includes('Check Box 25') && plan.checks.includes('Check Box 40') && !plan.checks.includes('Check Box 23'))
 check('passive perception', t.Passive === '9')
@@ -67,6 +72,9 @@ check('cantrips and spells by level, prepared marked', t['Spells 1014'] === 'Eld
 check('more spells than rows: the last row lists the rest', t['Spells 1033'] === 'Ritual 10, Ritual 11, Ritual 12, Ritual 13, Ritual 14', t['Spells 1033'])
 const feats = plan.boxes.find((b) => b.field === 'Features and Traits')!.lines
 check('features: traits, then actions and bonus actions with their uses', feats[0].startsWith('Trait 1. You can push') && feats.includes(`Action Surge (action) (once a short or long rest). ${longText}`) && feats.at(-1) === 'Second Wind (bonus action) (once a short or long rest). Regain 1d10 + 3 hit points.')
+check('looks and the faction on the second page', t.Age === '27' && t.Height === '5 ft. 9 in.' && t.Eyes === 'Grey' && t.FactionName === 'The Harpers' && t.Skin === undefined)
+const box = (f: string) => plan.boxes.find((b) => b.field === f)?.lines.join(' | ')
+check('personality, allies and backstory, a line each', box('PersonalityTraits ') === 'I quote old sayings. | I am always calm.' && box('Bonds') === 'My mentor.' && box('Allies') === 'Sister Garaele' && box('Backstory') === 'Raised in Candlekeep.')
 check('an empty sheet has nothing odd in it', (() => { const p = characterPdfFields(emptyCharacter('5e')); return p.text.CharacterName === undefined && p.text.ClassLevel === undefined && p.text['Spellcasting Class 2'] === undefined && p.checks.length === 0 })())
 
 const plain = await PDFDocument.create()
@@ -91,9 +99,14 @@ const doc = await PDFDocument.load(out)
 const form = doc.getForm()
 const txt = (n: string) => form.getTextField(n).getText() ?? ''
 check('the filled PDF reads back', txt('CharacterName') === 'Mira Ashveil' && txt('Wpn1 Damage') === '1d8+3 slashing' && form.getCheckBox('Check Box 26').isChecked() && !form.getCheckBox('Check Box 23').isChecked())
-check('a minus sign and characters the font lacks are replaced', txt('WISmod') === '-1' && txt('ProficienciesLang').includes('Languages: Common, Elvish, ??') && txt('ProficienciesLang').includes('Smith’s tools'))
-check('long equipment goes on to the treasure box', txt('Equipment').startsWith('Longsword (equipped)\n10 Torch (in Backpack)') && txt('Treasure').includes('Trinket number 40') && !txt('Equipment').includes('Trinket number 40'))
-check('long features go on to the second page', txt('Features and Traits').startsWith('Trait 1.') && txt('Feat+Traits').includes('Second Wind') && !txt('Features and Traits').includes('Second Wind'))
+check('a minus sign and characters the font lacks are replaced', txt('WIS') === '-1' && txt('ProficienciesLang').includes('Languages: Common, Elvish, ??') && txt('ProficienciesLang').includes('Smith’s tools'))
+check('long equipment goes on to the treasure box, before the treasure', txt('Equipment').startsWith('Longsword (equipped)\n10 Torch (in Backpack)') && /Trinket number 40\n\nA silver locket$/.test(txt('Treasure')) && !txt('Equipment').includes('Trinket number 40'), JSON.stringify(txt('Treasure').slice(-40)))
+check('long features go on to the second page, before the additional ones', txt('Features and Traits').startsWith('Trait 1.') && txt('Feat+Traits').includes('Second Wind') && txt('Feat+Traits').endsWith('Darkvision 60 ft.') && !txt('Features and Traits').includes('Second Wind'))
+check('the details fill the second page', txt('Age') === '27' && txt('PersonalityTraits ') === 'I quote old sayings.\nI am always calm.' && txt('Backstory') === 'Raised in Candlekeep.')
+const quiet = (await PDFDocument.load(await characterPdf({ ...emptyCharacter('5e'), details: { treasure: 'Only treasure' } }, template))).getForm()
+check('treasure alone, with no equipment to spill', quiet.getTextField('Treasure').getText() === 'Only treasure' && !quiet.getTextField('Equipment').getText())
+const pixel = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0))
+check('the portrait and the faction symbol go in their frames', (await characterPdf(hero, template, { portrait: { bytes: pixel, png: true }, symbol: { bytes: pixel, png: true } })).length > out.length)
 check('the form stays fillable', form.getFields().length > 300)
 check('a sheet with no name and nothing else still fills', (await characterPdf(emptyCharacter('5e'), template)).length > 100000)
 if (process.argv[3]) fs.writeFileSync(process.argv[3], out)

@@ -1393,14 +1393,13 @@ button.cs-roll:disabled { cursor: default; }
 .cs-skill { width: 100%; position: relative; }
 .cs-skill-hit { position: absolute; inset: 0; width: 100%; border: 0; background: transparent; border-radius: inherit; cursor: pointer; }
 .cs-skill .sheet-link { position: relative; color: inherit; }
-.cs-mark { width: 14px; color: var(--accent); }
 .cs-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; margin: 6px 0; }
 .cs-slot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
 .cs-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .cs-items li { display: flex; align-items: center; gap: 6px; }
 .cs-items .sv-text { flex: 1; }
 .cs-notes { margin: 4px 0; white-space: pre-wrap; }
-.cs-wrap, .cs-add { margin: 8px 0; }
+.cs-add { margin: 8px 0; }
 
 /* ---------- tabletop on a phone ---------- */
 .tt { overscroll-behavior: none; }
@@ -1585,8 +1584,6 @@ button.cs-roll:disabled { cursor: default; }
 .tt-card-row { display: flex; gap: 8px; align-items: baseline; padding: 3px 10px; border-top: 1px solid var(--border); }
 .tt-card-row b { min-width: 64px; font-weight: 600; opacity: .8; }
 
-.cs-libadd { margin: 4px 0; }
-.cs-libadd-hits { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px; }
 
 .tt-msg .tt-keep { opacity: .35; font-size: 11px; padding: 0 4px; }
 .tt-msg:hover .tt-keep, .tt-msg .tt-keep:focus-visible { opacity: .8; }
@@ -1698,7 +1695,6 @@ button.cs-roll:disabled { cursor: default; }
 .cs-facts { gap: 6px; margin-top: 2px; }
 .cs-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); font-size: 13px; color: var(--text); }
 .cs-pill > b { font-weight: 500; color: var(--muted); }
-.cs-insp input { accent-color: var(--accent); }
 .cs-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
 .cs-tools .grow { flex: 1; }
 
@@ -1723,7 +1719,6 @@ button.cs-roll:disabled { cursor: default; }
 .cs-hp .cs-hpfields { justify-content: center; font: 600 1.3rem/1.1 var(--font-display); gap: 6px; }
 .cs-hp .cs-hpfields .sv-num { font: inherit; width: 64px !important; }
 .cs-hp .cs-hpfields .sv-mini .sv-num { font: 500 14px/1 system-ui, sans-serif; width: 44px !important; }
-.cs-hpmax { color: var(--muted); }
 .cs-hd, .cs-ds { font-size: 12px; justify-content: center; }
 
 .cs-abilities { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
@@ -1739,7 +1734,6 @@ button.cs-roll:disabled { cursor: default; }
 .cs-skillgrid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1px 14px; }
 .cs-skill { padding: 4px 6px; font-size: 13px; }
 .cs-skill b { font-variant-numeric: tabular-nums; }
-.cs-mark { font-size: 11px; }
 .cs-slots { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 .cs-slot { padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
 .cs-slot > b { font-size: 11px; font-weight: 600; color: var(--muted); width: 100%; }
@@ -1761,6 +1755,127 @@ button.cs-roll:disabled { cursor: default; }
 }
 
 /* a person page without a sheet yet */
+/* the 5e character sheet, laid out as the printed sheet: labelled boxes in three columns, on three pages (CharacterSheet.tsx) */
+.cs.pp { display: flex; flex-direction: column; }
+.cs.has-banner > .pp-page { background: color-mix(in srgb, var(--panel) 82%, transparent); }
+.pp-label { display: block; font: 600 10px/1.3 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.pp-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px; align-items: stretch; }
+.pp-namebox { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--panel) 85%, transparent); min-width: 0; }
+.pp-name { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.pp-name > .cs-name, .pp-name > .pp-value, .pp-name > .sv-text { border-bottom: 1px solid var(--border); padding-bottom: 2px; }
+.pp-namebox .cs-portrait { width: 64px; height: 64px; }
+.pp-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--panel) 85%, transparent); }
+.pp-fact { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pp-fact > .pp-value { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 8px; min-height: 26px; padding-bottom: 2px; border-bottom: 1px solid var(--border); font-size: 14px; }
+.pp-fact > .pp-value > .sv-text, .pp-fact .cs-class .sv-text { min-width: 80px; }
+.pp-classes > .pp-value { font-family: var(--font-display); }
+.pp-looks { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+.pp-tabs { display: flex; gap: 2px; margin-top: 4px; border-bottom: 1px solid var(--border); }
+.pp-tabs > button { border: 0; background: transparent; padding: 7px 14px; margin-bottom: -1px; border-bottom: 2px solid transparent; font: 600 13px/1.2 system-ui, sans-serif; color: var(--muted); cursor: pointer; }
+.pp-tabs > button:hover { color: var(--text); }
+.pp-tabs > button.on { color: var(--text); border-bottom-color: var(--accent); }
+.pp-page { padding: 14px 18px 18px; }
+.pp-main { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.pp-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.pp-full { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 12px; }
+.pp-box { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); min-width: 0; }
+.pp-box > .pp-label { text-align: center; margin-top: auto; padding-top: 4px; }
+.pp-body { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; line-height: 1.5; min-width: 0; }
+.pp-body > p { margin: 0 0 6px; }
+.pp-body > p:last-child, .pp-body > .cs-notes { margin: 0; }
+.pp-body h5 { margin: 6px 0 2px; font: 600 10.5px/1.2 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.pp-small { font-size: 12px; margin: 4px 0 0; }
+/* abilities down the left, each a box with the modifier large and the score in the oval below */
+.pp-stats { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 10px; align-items: start; }
+.pp-abilities { display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: 12px; background: color-mix(in srgb, var(--border) 40%, transparent); }
+.pp-ability { display: flex; flex-direction: column; align-items: center; padding: 6px 4px 0; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); text-align: center; }
+.pp-ability > b { font: 600 9px/1.2 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.pp-mod { width: 100%; border: 0; background: transparent; color: inherit; font: 600 1.7rem/1.15 var(--font-display); border-radius: 8px; padding: 0; }
+.pp-mod:hover:not(:disabled), .pp-cell:hover:not(:disabled) { background: var(--bg-hover); color: var(--accent); }
+.pp-mod:disabled, .pp-cell:disabled, .pp-row:disabled { cursor: default; }
+.pp-score, .cs .pp-ability > .sv-num { display: inline-block; min-width: 44px; margin-bottom: -10px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); font-size: 13px; text-align: center; color: var(--text); }
+.pp-statside { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pp-pill { display: flex; align-items: stretch; min-height: 34px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); overflow: hidden; }
+.pp-pill-val { display: grid; place-items: center; flex: none; width: 40px; border-right: 1px solid var(--border); background: var(--panel); font: 600 1.05rem/1 var(--font-display); }
+.pp-pill-val input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.pp-pill-label { display: flex; align-items: center; padding: 0 10px; font: 600 10.5px/1.2 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+label.pp-pill { cursor: pointer; }
+.pp-list > .pp-body { gap: 0; }
+.cs .pp-row { display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px 4px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; position: relative; }
+.cs .pp-row:hover { background: var(--bg-hover); }
+.pp-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--muted); }
+.pp-dot.on { background: var(--accent); border-color: var(--accent); }
+.pp-dot.on.e { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent); }
+.pp-num { flex: none; min-width: 26px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--border); }
+.pp-profs .pp-body > p { margin: 0 0 4px; }
+/* armor class, initiative and speed; hit points, hit dice and death saves */
+.pp-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pp-stat { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 78px; min-width: 0; padding: 8px 4px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: inherit; font: inherit; text-align: center; }
+button.pp-stat { cursor: pointer; }
+button.pp-stat:hover:not(:disabled) { border-color: var(--accent); }
+.pp-big { font: 600 1.6rem/1.1 var(--font-display); }
+.pp-big small { font-size: .55em; color: var(--muted); }
+.pp-word { font-size: 1.05rem; }
+.cs .pp-stat > .sv-num, .cs .pp-hp .pp-body > .sv-num, .cs .pp-temp .pp-body > .sv-num { font: 600 1.4rem/1.1 var(--font-display); }
+.pp-shield { position: relative; border: 0; background: transparent; }
+.pp-shield > svg { position: absolute; inset: 0; margin: auto; height: 100%; width: auto; max-width: 100%; }
+.pp-shield > svg path { fill: var(--bg); stroke: var(--border); stroke-width: 2; }
+.pp-shield > :not(svg) { position: relative; }
+.pp-under { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: -4px 0 0; font-size: 12px; }
+.pp-hp .pp-body, .pp-temp .pp-body, .pp-hd .pp-body, .pp-ds .pp-body { align-items: center; }
+.pp-hpmax { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; padding-bottom: 3px; border-bottom: 1px dashed var(--border); font-size: 12px; color: var(--muted); }
+.pp-hpmax b { color: var(--text); }
+.pp-hp .tt-hpbar { width: 100%; }
+.pp-temp .pp-body { min-height: 36px; justify-content: center; }
+.pp-duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pp-ds .cs-ds small { min-width: 64px; text-align: right; color: var(--muted); }
+/* attacks as the table of the printed sheet, each number a roll */
+.pp-atk { width: 100%; border-collapse: separate; border-spacing: 0 3px; font-size: 13px; }
+.pp-atk th { padding: 0 6px; font: 600 9.5px/1.2 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); text-align: left; }
+.pp-atk td { padding: 3px 6px; background: var(--panel); }
+.pp-atk td:first-child { border-radius: 6px 0 0 6px; }
+.pp-atk td:last-child { border-radius: 0 6px 6px 0; }
+.pp-cell { border: 0; background: transparent; color: inherit; font: inherit; padding: 0 3px; border-radius: 4px; cursor: pointer; }
+/* equipment: the coins in a column beside the list, as on paper */
+.pp-gear .pp-body { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; }
+.pp-gear.editing .pp-body { grid-template-columns: minmax(0, 1fr); }
+.pp-coins { display: flex; flex-direction: column; gap: 4px; }
+.pp-gear.editing .pp-coins { flex-direction: row; flex-wrap: wrap; gap: 6px 12px; }
+.pp-coin { display: flex; align-items: center; gap: 6px; }
+.pp-coin > span { display: grid; place-items: center; width: 30px; height: 24px; border: 1px solid var(--border); border-radius: 50%; background: var(--panel); font: 600 9.5px/1 system-ui, sans-serif; color: var(--muted); }
+.pp-coin > b { min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--border); }
+.pp-gear-list { min-width: 0; }
+.pp-persona .pp-body { min-height: 3.2em; }
+.pp-feats .pp-body { min-height: 8em; }
+/* details: looks, backstory, allies and treasure */
+.pp-details, .pp-spells { display: flex; flex-direction: column; gap: 12px; }
+.pp-detailgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.pp-picture { width: 100%; max-height: 300px; object-fit: cover; border-radius: 8px; }
+.pp-tall .pp-body { min-height: 16em; }
+.pp-faction { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 4px; }
+.pp-symbol { position: relative; flex: none; }
+.pp-symbol > img { display: block; width: 64px; height: 64px; object-fit: contain; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+.pp-symbol > .icon-btn { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; background: var(--panel); }
+/* spells: one box for each level, its slots in the head */
+.pp-spellgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; align-items: start; margin: 4px 0; }
+.pp-spellgrid .spell-list { grid-template-columns: minmax(0, 1fr); }
+.pp-spellhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-bottom: 6px; margin-bottom: 2px; border-bottom: 1px solid var(--border); }
+.pp-spellhead > b { font: 600 11px/1.2 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.pp-lvl { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); font: 600 1rem/1 var(--font-display); }
+.pp-slots { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 12px; }
+.pp-slot { display: flex; flex-direction: column; gap: 2px; }
+.pp-slot > small { font: 600 9px/1.2 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.pp-slot > b { font-size: 1rem; }
+@container (max-width: 980px) {
+  .pp-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pp-main > .pp-col:nth-child(3) { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pp-main > .pp-col:nth-child(3) > .pp-feats { grid-column: 1 / -1; }
+}
+@container (max-width: 640px) {
+  .pp-top, .pp-main, .pp-detailgrid, .pp-main > .pp-col:nth-child(3) { grid-template-columns: minmax(0, 1fr); }
+  .pp-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pp-page { padding: 12px; }
+}
 .cs-start { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0 22px; padding: 16px 18px; border: 1px dashed var(--border); border-radius: 12px; background: var(--panel); }
 .cs-start > div:first-child { display: flex; flex-direction: column; gap: 2px; max-width: 420px; }
 .cs-start-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -1868,9 +1983,6 @@ button.cs-roll:disabled { cursor: default; }
 .cs > :not(.cs-banner) { position: relative; }
 .cs.has-banner .cs-head { background: linear-gradient(180deg, transparent 0, color-mix(in srgb, var(--panel) 55%, transparent) 70%, var(--panel)); padding-top: 120px; }
 .cs.has-banner .cs-head .cs-name { text-shadow: 0 1px 8px var(--panel), 0 0 2px var(--panel); }
-.cs.has-banner > section { background: color-mix(in srgb, var(--panel) 82%, transparent); }
-.cs-top { display: flex; gap: 14px; align-items: flex-end; }
-.cs-top > .cs-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .cs-portrait { width: 88px; height: 88px; border-radius: 50%; object-fit: cover; border: 3px solid var(--panel); box-shadow: var(--shadow); flex: none; background: var(--bg); }
 .cs-pics { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .cs-pic { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 2px; border: 1px solid var(--border); border-radius: 99px; background: color-mix(in srgb, var(--panel) 85%, transparent); font-size: 12px; }
@@ -1891,7 +2003,6 @@ button.cs-roll:disabled { cursor: default; }
 .spell-limits { display: grid; gap: 4px; margin: 8px 0; font-size: 13px; }
 .spell-limit { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .spell-limit .over { color: var(--danger); font-weight: 600; }
-.spell-level h5 { margin: 10px 0 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
 .spell-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px 14px; }
 .spell-list li { display: flex; align-items: center; gap: 6px; min-height: 26px; font-size: 14px; }
 .spell-list li.unprepared .sheet-link, .spell-list li.unprepared > span:not(.muted) { opacity: .6; }
@@ -2402,7 +2513,6 @@ table.perms.sees .perms-folder { font-weight: 600; }
 table.perms.sees .perms-what { white-space: nowrap; }
 table.perms.sees .perms-lock { margin-left: 6px; vertical-align: -1px; color: var(--muted); }
 .cs-uses { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; vertical-align: middle; }
-.cs-speeds { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .cs-xp-ready { background: var(--accent-soft, var(--bg-hover)); color: var(--accent); font-weight: 600; }
 .cb-level { align-items: center; gap: 12px; margin-top: 12px; }
 .cb-level .input { width: 72px; }

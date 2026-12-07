@@ -21,6 +21,17 @@ export function attackNumbers(s: Sheet, a: AttackData): { hit: number; damage: n
   return { hit: m + (a.prof === false ? 0 : proficiency(s)) + (a.magic ?? 0) + (a.toHit ?? 0), damage: m + (a.magic ?? 0) + (a.toDamage ?? 0) }
 }
 
+/** An attack's damage as the attack rows of the paper sheet show it: the dice to roll ("1d8+3", or "4" for a flat amount) and with the type ("1d8+3 slashing"). */
+export function attackDamage(s: Sheet, a: AttackData): { roll: string; text: string } {
+  const { damage } = attackNumbers(s, a)
+  const first = (a.note ?? '').split(',')[0].trim().toLowerCase()
+  const type = DAMAGE_TYPES.has(first) ? first : ''
+  const roll = /^\d+d\d+$/i.test(a.damage.trim())
+    ? `${a.damage.trim()}${damage ? (damage > 0 ? `+${damage}` : `-${-damage}`) : ''}`
+    : String(Math.max(1, (Number(a.damage) || 0) + damage))
+  return { roll, text: `${roll}${type ? ` ${type}` : ''}` }
+}
+
 /**
  * The text of an attack in stat block wording, which the table reads its rolls from:
  * "Weapon attack: +5 to hit. Hit: 7 (1d8 + 3) slashing damage. Versatile (1d10)."

@@ -142,6 +142,17 @@ export interface CharacterPart {
   spellList?: SpellEntry[]
   inventory?: InventoryItem[]
   currency?: Currency
+  details?: CharacterDetails
+}
+
+/** What the paper sheet asks besides the numbers, all free text: its second page and the four boxes of personality on the first. */
+export interface CharacterDetails {
+  traits?: string; ideals?: string; bonds?: string; flaws?: string
+  age?: string; height?: string; weight?: string; eyes?: string; skin?: string; hair?: string
+  appearance?: string; allies?: string; faction?: string; backstory?: string
+  /** additional features and traits, written in by hand */
+  features?: string
+  treasure?: string
 }
 
 export interface Sheet extends CharacterPart {

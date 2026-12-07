@@ -101,13 +101,14 @@ Type **/** at the start of a line or after a space. The menu lists everything in
 
 - **A player character.** Make a **Player character** page (or **New character**). It offers a character sheet: build one, start blank or import one.
 - **The character builder.** Walks through class, species, background, ability scores and skills, then asks only what your choices need: a subclass, a fighting style, a lineage, an Origin feat, languages, spells and a kit or gold. It makes characters above level 1 too, by the 2014 or 2024 rules, and offers homebrew and Open5e classes, species and backgrounds.
+- **Laid out as the paper sheet.** A 5e character sheet looks like the printed three-page 5e character sheet, in your theme's colours: **Character** (abilities, saves, skills, combat, attacks, equipment, personality, features), **Details** (looks, appearance, backstory, allies and faction, treasure) and **Spells** (casting numbers, then slots and spells by level).
 - **A sheet that does the maths.** Attacks with their to hit and damage, saves, skills, armor class from what is worn and equipped, speed, uses of class features, hit points, spell slots (Pact Magic apart) and experience to the next level.
 - **Play from the sheet.** Click any number to roll it. Cast a spell to spend a slot (it asks which when a higher one would do) and roll its damage. Track hit points, hit dice, death saves, rests, inspiration, items, coins, weight and attunement.
 - **Level up.** The level up button adds hit points, hit dice, slots and class features, and asks for subclasses, expertise, feats or an Epic Boon where the rules give them.
 - **Spells.** Pick spells from the class list, count them as known or prepared, and prepare them for the day.
 - **Import and export a character.** From Foundry, D&D Beyond, Roll20 or Pathbuilder (Pathfinder 2e), and out as a file, or as the printable 5e character sheet (Export as PDF).
 - **Who plays it.** A character names who plays it; that person may change its sheet. A GM can turn a Person page into a player character.
-- **Pictures.** A portrait, a token picture and a banner behind the sheet.
+- **Pictures.** A portrait, a token picture and a banner behind the sheet, and a faction symbol on the Details tab.
 - **Monsters.** A Monster page starts from a creature of the library or a blank stat block, and its numbers are changed in place. Legendary actions, recharges and uses per day are counted.
 - **Rules and other systems.** Settings, Worlds picks the rules a world plays by: D&D 5e (2014), D&D 5e (2024) or Pathfinder 2e. A system pack brings another system, with its own fields, conditions, damage types, tables and macros.
 

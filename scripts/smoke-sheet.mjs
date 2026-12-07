@@ -115,6 +115,14 @@ r = await call('PATCH', `/api/pages/${heroId}`, { propsPatch: { sheet: { 'profs'
 check('an unknown ability is refused', r.status === 400)
 r = await call('PATCH', `/api/pages/${heroId}`, { propsPatch: { sheet: { 'inventory': Array.from({ length: 201 }, () => ({ name: 'x', qty: 1, equipped: false, note: '' })) } } })
 check('an endless inventory is refused', r.status === 400)
+// the details of the second page of the paper sheet
+r = await call('PATCH', `/api/pages/${heroId}`, { propsPatch: { sheet: { 'details.traits': 'I quote old sayings.', 'details.age': '112', 'details.faction': 'The Harpers' } } })
+check('details are saved by path', r.status === 200)
+r = await call('PATCH', `/api/pages/${heroId}`, { propsPatch: { sheet: { 'details.age': null } } })
+r = await call('GET', `/api/pages/${heroId}`)
+check('and kept, a cleared one gone', r.data.props.sheet.details?.traits === 'I quote old sayings.' && r.data.props.sheet.details.faction === 'The Harpers' && !('age' in r.data.props.sheet.details), JSON.stringify(r.data.props.sheet.details))
+r = await call('PATCH', `/api/pages/${heroId}`, { propsPatch: { sheet: { 'details.age': 'x'.repeat(41) } } })
+check('an over-long detail is refused', r.status === 400)
 // a creature's habitat and its legendary actions a round
 r = await call('PATCH', `/api/pages/${id}`, { propsPatch: { sheet: { habitat: 'Hills, Mountain', legendaryUses: 4 } } })
 check('habitat and legendary actions a round are saved', r.status === 200)

@@ -8,13 +8,10 @@ export type AbilityKey = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
 export const ABILITY_KEYS: AbilityKey[] = ['str', 'dex', 'con', 'int', 'wis', 'cha']
 export const SHEET_SECTIONS = ['combat', 'abilities', 'skills', 'spells', 'features', 'extra', 'gear'] as const
 export type SheetSection = (typeof SHEET_SECTIONS)[number]
-export const SECTION_NAMES: Record<SheetSection, string> = { combat: 'Armor, hit points and speed', abilities: 'Abilities', skills: 'Skills', spells: 'Spellcasting', features: 'Features and attacks', extra: 'Extra fields', gear: 'Equipment' }
 
-/** Where each section of a character sheet goes and which are hidden, from a pack's layout: the named ones first in their order, the others after in the usual order. */
-export function layoutOf(layout: PackData['sheetLayout']): { order: Record<SheetSection, number>; hidden: Set<SheetSection> } {
-  const first = [...new Set(layout?.order ?? [])]
-  const all = [...first, ...SHEET_SECTIONS.filter((s) => !first.includes(s))]
-  return { order: Object.fromEntries(all.map((s, i) => [s, i + 1])) as Record<SheetSection, number>, hidden: new Set(layout?.hidden ?? []) }
+/** The sections of a character sheet a pack leaves out. The sheet is laid out as the printed one, so a pack's `order` (from before) no longer moves anything. */
+export function layoutOf(layout: PackData['sheetLayout']): { hidden: Set<SheetSection> } {
+  return { hidden: new Set(layout?.hidden ?? []) }
 }
 
 export interface SheetField { id: string; label: string; kind: 'number' | 'text' | 'check' }
@@ -76,7 +73,7 @@ export interface Rules {
   /** extra fields the pack adds to a character sheet */
   sheetFields: SheetField[]
   /** the order of the sections of a character sheet and the ones left out */
-  sheetLayout: { order: Record<SheetSection, number>; hidden: Set<SheetSection> }
+  sheetLayout: { hidden: Set<SheetSection> }
   /** the installed pack in use, if any */
   pack: PackData | null
 }

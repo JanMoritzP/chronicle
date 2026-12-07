@@ -682,6 +682,7 @@ function PageEditor({ page, anchor, onReload }: { page: FullPage; anchor?: strin
               banner: typeof props.data?.banner === 'string' ? props.data.banner : undefined,
               portrait: typeof props.portrait === 'string' ? props.portrait : undefined,
               token: typeof props.data?.token === 'string' ? props.data.token : undefined,
+              symbol: typeof props.data?.symbol === 'string' ? props.data.symbol : undefined,
               ...(readOnly ? {} : { set: (k: PictureKey, url: string | null) => setTypeValue(k, url), pick: pickImage }),
             }} /></>
         ) : pageType?.id === 'pc' && !readOnly && !zen && on.characters ? (

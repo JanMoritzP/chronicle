@@ -49,6 +49,13 @@ const character = {
   custom: z.record(z.string().regex(/^[a-z][a-z0-9-]{0,19}$/), z.union([text(300), z.number().min(-1e9).max(1e9), z.boolean()])).refine((o) => Object.keys(o).length <= 24, 'too many fields').optional(),
   inventory: z.array(z.object({ name: text(120), qty: count(99999), equipped: z.boolean(), note: text(300), weight: z.number().min(0).max(100000).optional(), attuned: z.boolean().optional(), charges: z.object({ used: int(0, 999), max: int(0, 999) }).optional(), acBonus: int(-5, 10).optional(), in: text(120).optional(), weightless: z.boolean().optional(), saveBonus: int(-5, 10).optional(), spellBonus: int(-5, 10).optional() })).max(200).optional(),
   currency: z.object({ cp: count(10_000_000), sp: count(10_000_000), ep: count(10_000_000), gp: count(10_000_000), pp: count(10_000_000) }).optional(),
+  /** what the paper sheet asks besides the numbers: personality, looks, allies, backstory, treasure */
+  details: z.object({
+    traits: text(2000).optional(), ideals: text(2000).optional(), bonds: text(2000).optional(), flaws: text(2000).optional(),
+    age: text(40).optional(), height: text(40).optional(), weight: text(40).optional(), eyes: text(40).optional(), skin: text(40).optional(), hair: text(40).optional(),
+    appearance: text(4000).optional(), allies: text(8000).optional(), faction: text(120).optional(), backstory: text(20000).optional(),
+    features: text(8000).optional(), treasure: text(8000).optional(),
+  }).optional(),
 }
 
 const rank = int(0, 4)

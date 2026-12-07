@@ -1,5 +1,5 @@
 import { PDFButton, PDFCheckBox, PDFDocument, PDFTextField, StandardFonts, drawEllipse, rgb, type PDFField, type PDFFont } from 'pdf-lib'
-import { attackNumbers, attacksPerAction } from './derived'
+import { attackDamage, attackNumbers, attacksPerAction } from './derived'
 import {
   ABILITIES, SKILLS, abilityMod, armorClass, initiativeBonus, passivePerception, proficiency, saveBonus, signed, skillBonus, spellAttack, spellDC, usesOf, walkSpeed,
   type Ability, type Feature, type Sheet,
@@ -10,7 +10,8 @@ import {
 // The field names are the PDF's own, odd spaces included. The form stays fillable, so a player can go on writing in it.
 
 const ABILITY_NAME: Record<Ability, string> = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' }
-const SCORE: Record<Ability, [score: string, mod: string, save: string, saveMark: string]> = {
+/** The big box of each ability takes the modifier and the oval below it the score, as the app's sheet shows them. */
+const SCORE: Record<Ability, [mod: string, score: string, save: string, saveMark: string]> = {
   str: ['STR', 'STRmod', 'ST Strength', 'Check Box 11'],
   dex: ['DEX', 'DEXmod ', 'ST Dexterity', 'Check Box 18'],
   con: ['CON', 'CONmod', 'ST Constitution', 'Check Box 19'],
@@ -42,12 +43,15 @@ const SPELL_PAGE: { rows: string[]; marks?: string[]; slots?: number }[] = [
   { slots: 27, rows: ['10108', '10107', '10109', '101010', '101011', '101012', '101013'], marks: ['327', '326', '3079', '3080', '3081', '3082', '3083'] },
 ]
 
-const BOXES = ['AttacksSpellcasting', 'ProficienciesLang', 'Equipment', 'Treasure', 'Features and Traits', 'Feat+Traits']
+/** The details of the second page: one-line fields, and boxes of several lines. */
+const LOOKS = { age: 'Age', height: 'Height', weight: 'Weight', eyes: 'Eyes', skin: 'Skin', hair: 'Hair', faction: 'FactionName' } as const
+const PERSONA = { traits: 'PersonalityTraits ', ideals: 'Ideals', bonds: 'Bonds', flaws: 'Flaws', allies: 'Allies', backstory: 'Backstory' } as const
+const BOXES = ['AttacksSpellcasting', 'ProficienciesLang', 'Equipment', 'Treasure', 'Features and Traits', 'Feat+Traits', ...Object.values(PERSONA)]
 /** Every field the export writes, to check an uploaded PDF before it is kept. */
 const TEXT_FIELDS = [
   'CharacterName', 'CharacterName 2', 'ClassLevel', 'Background', 'PlayerName', 'Race ', 'Alignment', 'XP', 'Inspiration', 'ProfBonus', 'Passive',
   'AC', 'Initiative', 'Speed', 'HPMax', 'HPCurrent', 'HPTemp', 'HDTotal', 'HD', 'CP', 'SP', 'EP', 'GP', 'PP',
-  'Spellcasting Class 2', 'SpellcastingAbility 2', 'SpellSaveDC  2', 'SpellAtkBonus 2',
+  'Spellcasting Class 2', 'SpellcastingAbility 2', 'SpellSaveDC  2', 'SpellAtkBonus 2', ...Object.values(LOOKS),
   ...Object.values(SCORE).flatMap((x) => x.slice(0, 3)), ...Object.values(SKILL_FIELD), ...WEAPON_ROWS.flat(), ...BOXES,
   ...SPELL_PAGE.flatMap((b) => [...b.rows.map((r) => `Spells ${r}`), ...(b.slots ? [`SlotsTotal ${b.slots}`, `SlotsRemaining ${b.slots}`] : [])]),
 ]
@@ -70,8 +74,8 @@ export async function templateProblem(bytes: ArrayBuffer | Uint8Array): Promise<
   return `This PDF is not the fillable 5e character sheet Chronicle knows: ${missing.length} of its fields are missing, such as ${missing.slice(0, 3).map((n) => `"${n.trim()}"`).join(', ')}. Use 5E_CharacterSheet_Fillable.pdf, the three-page sheet.`
 }
 
-/** A box of several lines; what does not fit goes on in `spill`, a box on the second page. */
-export interface PdfBox { field: string; lines: string[]; spill?: string }
+/** A box of several lines; what does not fit goes on in `spill`, a box on the second page, before what the player wrote there (`after`). */
+export interface PdfBox { field: string; lines: string[]; spill?: { field: string; after: string[] } }
 export interface PdfPlan { text: Record<string, string>; checks: string[]; boxes: PdfBox[] }
 
 const usageText = (f: Feature) => {
@@ -84,12 +88,7 @@ const featureLine = (f: Feature, kind = '') => `${f.name}${kind}${usageText(f)}.
 
 /** A weapon attack as the sheet's attack rows show it: its bonus, and its damage with the damage type. */
 function weapon(s: Sheet, f: Feature): [name: string, bonus: string, damage: string] {
-  const a = f.attack!
-  const { hit, damage } = attackNumbers(s, a)
-  const type = (a.note ?? '').split(',')[0].trim()
-  const dice = /^\d+d\d+$/i.test(a.damage.trim())
-  const amount = dice ? `${a.damage.trim()}${damage ? (damage > 0 ? `+${damage}` : `-${-damage}`) : ''}` : String(Math.max(1, (Number(a.damage) || 0) + damage))
-  return [f.name, signed(hit), `${amount}${type ? ` ${type}` : ''}`]
+  return [f.name, signed(attackNumbers(s, f.attack!).hit), attackDamage(s, f.attack!).text]
 }
 
 /** What goes where on the PDF, from the sheet alone: no PDF library, so it can be tested on its own. */
@@ -112,9 +111,9 @@ export function characterPdfFields(s: Sheet): PdfPlan {
   put('ProfBonus', signed(proficiency(s)))
 
   for (const a of ABILITIES) {
-    const [score, mod, save, mark] = SCORE[a]
-    put(score, s.abilities[a])
+    const [mod, score, save, mark] = SCORE[a]
     put(mod, signed(abilityMod(s.abilities[a])))
+    put(score, s.abilities[a])
     put(save, signed(saveBonus(s, a)))
     if (profs.saves.includes(a)) checks.push(mark)
   }
@@ -164,6 +163,12 @@ export function characterPdfFields(s: Sheet): PdfPlan {
     ...s.features.reactions.map((f) => featureLine(f, ' (reaction)')),
   ]
 
+  // the second page: looks, personality, allies and story
+  const d = s.details ?? {}
+  for (const [k, field] of Object.entries(LOOKS)) put(field, d[k as keyof typeof LOOKS])
+  /** What the player wrote, as lines; a blank line stays as a gap between paragraphs. */
+  const lines = (t: string | undefined) => (t?.trim() ? t.trim().split('\n').map((l) => l.trim()) : [])
+
   // the spell page
   const spells = s.spellList ?? []
   const casting = [...new Set(spells.map((x) => x.class?.trim()).filter((x): x is string => !!x))]
@@ -200,8 +205,9 @@ export function characterPdfFields(s: Sheet): PdfPlan {
     boxes: [
       { field: 'AttacksSpellcasting', lines: attackLines },
       { field: 'ProficienciesLang', lines: proficiencies },
-      { field: 'Equipment', lines: equipment, spill: 'Treasure' },
-      { field: 'Features and Traits', lines: features, spill: 'Feat+Traits' },
+      { field: 'Equipment', lines: equipment, spill: { field: 'Treasure', after: lines(d.treasure) } },
+      { field: 'Features and Traits', lines: features, spill: { field: 'Feat+Traits', after: lines(d.features) } },
+      ...Object.entries(PERSONA).map(([k, field]) => ({ field, lines: lines(d[k as keyof typeof PERSONA]) })),
     ],
   }
 }
@@ -221,16 +227,18 @@ function wrap(font: PDFFont, size: number, width: number, lines: string[]): stri
   return out
 }
 type Rect = { width: number; height: number }
+export type PdfImage = { bytes: Uint8Array; png: boolean }
 // pdf-lib draws a multiline field inside a border and a padding, its lines 1.2 times the font height apart. Helvetica is not
 // embedded, and a viewer without it draws a stand-in that can be a little wider: the lines keep some room to the right.
 const inner = (r: Rect) => ({ width: (r.width - 6) * 0.95, height: r.height - 4 })
 const fits = (font: PDFFont, size: number, r: Rect, lines: string[]) => wrap(font, size, inner(r).width, lines).length * font.heightAtSize(size) * 1.2 <= inner(r).height
 
 /**
- * The filled PDF. `template` is the blank form, checked with `templateProblem` when it was uploaded; `portrait` a PNG or JPEG for the character picture on the second page.
+ * The filled PDF. `template` is the blank form, checked with `templateProblem` when it was uploaded; `images` the portrait and the faction symbol
+ * for their frames on the second page, each a PNG or JPEG.
  * Text the PDF's standard font cannot draw (a minus sign, letters outside Western European) is replaced, so the export never fails on it.
  */
-export async function characterPdf(s: Sheet, template: ArrayBuffer | Uint8Array, portrait?: { bytes: Uint8Array; png: boolean } | null): Promise<Uint8Array<ArrayBuffer>> {
+export async function characterPdf(s: Sheet, template: ArrayBuffer | Uint8Array, images: { portrait?: PdfImage | null; symbol?: PdfImage | null } = {}): Promise<Uint8Array<ArrayBuffer>> {
   const doc = await PDFDocument.load(template)
   const form = doc.getForm()
   const font = await doc.embedFont(StandardFonts.Helvetica)
@@ -266,23 +274,24 @@ export async function characterPdf(s: Sheet, template: ArrayBuffer | Uint8Array,
   }
   for (const box of plan.boxes) {
     const lines = box.lines.map(clean)
-    if (!lines.length) continue
     let fit = lines.length
     if (box.spill) {
-      // the first page at 7 points takes what it can; the rest goes on to the second page
+      // the first page at 7 points takes what it can; the rest goes on to the second page, ahead of what the player wrote there
       const r = form.getTextField(box.field).acroField.getWidgets()[0].getRectangle()
       fit = 0
       while (fit < lines.length && fits(font, 7, r, lines.slice(0, fit + 1))) fit++
-      fit = Math.max(1, fit)
-      if (fit < lines.length) setBox(box.spill, lines.slice(fit))
+      fit = Math.min(lines.length, Math.max(1, fit))
+      const after = box.spill.after.map(clean)
+      const rest = [...lines.slice(fit), ...(fit < lines.length && after.length ? [''] : []), ...after]
+      if (rest.length) setBox(box.spill.field, rest)
     }
-    setBox(box.field, lines.slice(0, fit))
+    if (fit) setBox(box.field, lines.slice(0, fit))
   }
 
-  if (portrait) {
-    const img = portrait.png ? await doc.embedPng(portrait.bytes) : await doc.embedJpg(portrait.bytes)
-    const frame = form.getFieldMaybe('CHARACTER IMAGE')
-    if (frame instanceof PDFButton) frame.setImage(img)
+  for (const [field, picture] of [['CHARACTER IMAGE', images.portrait], ['Faction Symbol Image', images.symbol]] as const) {
+    if (!picture) continue
+    const frame = form.getFieldMaybe(field)
+    if (frame instanceof PDFButton) frame.setImage(picture.png ? await doc.embedPng(picture.bytes) : await doc.embedJpg(picture.bytes))
   }
   if (s.name.trim()) doc.setTitle(clean(s.name.trim()))
   // only the fields written above get new appearances: pdf-lib would redraw every check box it did not touch as a square,

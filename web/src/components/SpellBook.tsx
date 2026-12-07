@@ -1,5 +1,5 @@
 import { BookOpen, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { alertDialog } from '../lib/dialog'
 import { loadHomebrew, type HomebrewOption } from '../lib/homebrew'
@@ -16,8 +16,9 @@ import { EntryLink, SpellLinks } from './SheetLinks'
 import { CastButton } from './CastButton'
 import type { SheetPatch } from './SheetView'
 
-// The spells of a character: the list by level, with what each casting class may have (known or prepared, see lib/spells.ts),
-// a box to prepare a spell for the day, and a picker with the spells of the class from the library.
+// The spells of a character, laid out like the spell page of the paper sheet: a block for each level, cantrips first, each with its
+// slots in the head (`slotHead`), what each casting class may have (known or prepared, see lib/spells.ts), a box to prepare a spell
+// for the day, and a picker with the spells of the class from the library.
 
 const key = (s: string) => s.trim().toLowerCase()
 const levelName = (l: number) => (l === 0 ? 'Cantrips' : `Level ${l}`)
@@ -137,8 +138,11 @@ function SpellPicker({ sheet, rules, setList, onClose }: { sheet: Sheet; rules: 
   )
 }
 
-/** The spell list of a character sheet. `canSet`: the person may change the sheet (preparing works outside the form too). */
-export function SpellBook({ sheet, edit, canSet, act, roll }: { sheet: Sheet; edit: boolean; canSet: boolean; act: (p: SheetPatch) => void; roll?: (expr: string, label: string) => void }) {
+/**
+ * The spell list of a character sheet. `canSet`: the person may change the sheet (preparing works outside the form too).
+ * `slotHead` draws the slots of a level in its block's head.
+ */
+export function SpellBook({ sheet, edit, canSet, act, roll, slotHead }: { sheet: Sheet; edit: boolean; canSet: boolean; act: (p: SheetPatch) => void; roll?: (expr: string, label: string) => void; slotHead?: (level: number) => ReactNode }) {
   const rules = useSpellRules(sheet)
   const index = useLibrary((s) => s.index)
   const list = sheet.spellList ?? []
@@ -160,14 +164,18 @@ export function SpellBook({ sheet, edit, canSet, act, roll }: { sheet: Sheet; ed
     const added = found.filter((s) => !list.some((x) => same(x, s))).map((s) => (rules.length === 1 && rules[0].mode === 'known' ? { ...s, prepared: undefined } : s))
     act({ spellList: [...list, ...added].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)), spells: rest })
   }
-  const levels = [...new Set(list.map((s) => s.level))].sort((a, b) => a - b)
+  // the levels the character has spells or slots of, every level while the sheet is edited
+  const slotted = (sheet.spellcasting?.slots ?? []).reduce((n, s, i) => (s.total > 0 ? i + 1 : n), 0)
+  const top = edit ? 9 : Math.max(0, slotted, sheet.spellcasting?.pact?.level ?? 0, ...list.map((s) => s.level))
+  const levels = Array.from({ length: top + 1 }, (_, l) => l)
 
   return (
     <>
       <Limits rules={rules} list={list} />
+      <div className="pp-spellgrid">
       {levels.map((l) => (
-        <div key={l} className="spell-level" role="group" aria-label={levelName(l)}>
-          <h5>{levelName(l)}</h5>
+        <div key={l} className="spell-level pp-box" role="group" aria-label={levelName(l)}>
+          <div className="pp-spellhead"><span className="pp-lvl" aria-hidden>{l}</span>{l === 0 ? <b>Cantrips</b> : slotHead ? slotHead(l) : <b>{levelName(l)}</b>}</div>
           <ul className="spell-list">
             {list.filter((s) => s.level === l).map((s, i) => {
               const r = ruleOf(s)
@@ -193,6 +201,7 @@ export function SpellBook({ sheet, edit, canSet, act, roll }: { sheet: Sheet; ed
           </ul>
         </div>
       ))}
+      </div>
       {canSet && (
         <div className="spell-actions">
           {rules.length > 0 && <button className="btn sm" onClick={() => setPicking(true)}><BookOpen size={13} style={{ verticalAlign: -2 }} /> Class spells</button>}
