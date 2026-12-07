@@ -1361,7 +1361,7 @@ export class TableEngine {
   private applyTokenVisibility() {
     if (this.gmView) return
     // a hidden token is the GM's secret, even from the GM looking through a player's eyes
-    for (const v of this.views.values()) v.box.visible = !(this.preview && v.token.hidden) && (this.isViewer(v.token) || this.fog.isVisible({ x: v.token.x, y: v.token.y }))
+    for (const v of this.views.values()) v.box.visible = !(this.preview && v.token.hidden) && (this.isViewer(v.token) || this.fog.isTokenVisible(v.token))
   }
 
   /** Draws the polygon so far, with its next side following the pointer. */

@@ -82,5 +82,20 @@ check('one terrain wall is seen past, a second one is not', names(visibleTokens(
 const lookout = tok('lookout', 700, 300, [], { sharedSight: true })
 check('a token that shares its sight shows the party what it sees', names(visibleTokens(scene(), [], [tok('hero', 200, 300, ['p1']), lookout, tok('farther', 800, 300)], 'p1')) === 'farther,hero,lookout' && names(visibleTokens(scene(), [wall(500, 0, 500, 600)], [tok('hero', 200, 300, ['p1']), lookout, tok('farther', 800, 300)], 'p1')) === 'farther,hero,lookout')
 check('without it the same token is just another creature behind a wall', names(visibleTokens(scene(), [wall(500, 0, 500, 600)], [tok('hero', 200, 300, ['p1']), tok('lookout', 700, 300), tok('farther', 800, 300)], 'p1')) === 'hero')
+
+// a token is seen when any part of it is, not only its centre; the fog over the map covers the rest on the player's screen
+{
+  const hero = tok('hero', 100, 300, ['p1'])
+  const goat = { ...tok('goat', 500, 300), size: 1 }
+  check('a wall that hides only the middle of a token does not hide all of it', names(visibleTokens(scene(), [wall(300, 0, 300, 305)], [hero, goat], 'p1')) === 'goat,hero')
+  check('a wall that hides all of it still does', names(visibleTokens(scene(), [wall(300, 0, 300, 400)], [hero, goat], 'p1')) === 'hero')
+  // in the dark: the lamp's shadow edge from the end of a wall runs through the goat's middle, the viewer stands where the way is clear
+  const viewer = tok('hero', 100, 560, ['p1'])
+  const lamp = tok('lamp', 100, 300, [], { light: { dim: 30 } })
+  const dark = scene({ darkness: 1 })
+  check('a token half in the shadow of a light is seen by its lit half', names(visibleTokens(dark, [wall(300, 0, 300, 305)], [viewer, lamp, goat], 'p1')) === 'goat,hero,lamp')
+  check('a token wholly in the shadow is not', !visibleTokens(dark, [wall(300, 0, 300, 400)], [viewer, lamp, goat], 'p1')!.has('goat'))
+  check('a bigger token is seen by more of it', names(visibleTokens(scene(), [wall(300, 0, 300, 330)], [hero, { ...goat, size: 3 }], 'p1')) === 'goat,hero' && names(visibleTokens(scene(), [wall(300, 0, 300, 330)], [hero, goat], 'p1')) === 'hero')
+}
 console.log(failed ? `\n${failed} failed` : '\nall passed')
 process.exit(failed ? 1 : 0)

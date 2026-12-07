@@ -1,5 +1,6 @@
 import { coneOf, pointInPolygon, sightWithAreas, visibility, type Obscure, type Pt, type Seg } from './visibility.js'
 import { inReveal, type RevealShape } from '../../web/src/tabletop/reveal.js'
+import { footprintPoints } from '../../web/src/tabletop/footprint.js'
 
 // Who may be told where a token is. On a scene with fog or darkness a player is only sent the tokens their own tokens can see:
 // in the line of sight (walls block it) and lit (by the sky, a light, or darkvision). It mirrors what their screen draws
@@ -9,7 +10,7 @@ export interface SightScene { width: number; height: number; gridSize: number; d
 /** A wall for sight: a one-way wall blocks the view of whoever is on its far side only. */
 export type SightWall = Seg & { oneway?: boolean; /** how high, in the scene's unit: a token higher up sees over it (0 or none: to the ceiling) */ top?: number }
 export interface SightToken {
-  id: string; x: number; y: number; owners: string[]
+  id: string; x: number; y: number; owners: string[]; /** in grid cells: a bigger token is seen by more of it */ size?: number
   data: { /** the whole party sees through this token */ sharedSight?: boolean; elevation?: number; vision?: { sight?: number | null; dark?: number; blind?: number; true?: number }; light?: { bright?: number; dim?: number; angle?: number; dir?: number }; /** a placed area of fog or magical darkness */ obscure?: ObscureData }
 }
 
@@ -26,7 +27,7 @@ export function obscuresOf(tokens: { x: number; y: number; data: { obscure?: Obs
 
 /** What one player's tokens see right now: the outlines of the areas in view and in light. Cheap to ask about any point. */
 export interface Rect { x: number; y: number; w: number; h: number; shape?: RevealShape | null }
-export interface Sight { mine: Set<string>; seen: Pt[][]; lit: Pt[][]; dark: boolean; /** areas the GM showed the players */ reveals: Rect[] }
+export interface Sight { mine: Set<string>; seen: Pt[][]; lit: Pt[][]; dark: boolean; /** areas the GM showed the players */ reveals: Rect[]; /** pixels per grid cell, for how big a token is */ cell: number }
 
 /** Is the scene one where players only see part of the map? */
 export const foggy = (s: Pick<SightScene, 'fog' | 'darkness'>) => s.fog || s.darkness > 0
@@ -61,15 +62,15 @@ export function buildSight(scene: SightScene, walls: SightWall[], tokens: SightT
     // darkvision, blindsight and truesight all see in the dark within their reach
     for (const t of mine) { const v = t.data.vision; const d = Math.max(v?.dark ?? 0, v?.blind ?? 0, v?.true ?? 0); if (d > 0) carve(t, px(d)) }
   }
-  return { mine: new Set(mine.map((t) => t.id)), seen, lit, dark, reveals }
+  return { mine: new Set(mine.map((t) => t.id)), seen, lit, dark, reveals, cell: scene.gridSize }
 }
 
 /** May this player be told about the token? Their own always; others only when in view and, in the dark, in light. */
-export function canSee(sight: Sight | null, t: Pick<SightToken, 'id' | 'x' | 'y'>): boolean {
+export function canSee(sight: Sight | null, t: Pick<SightToken, 'id' | 'x' | 'y' | 'size'>): boolean {
   if (!sight || sight.mine.has(t.id)) return true
-  if (sight.reveals.some((r) => inReveal(r, t))) return true
-  if (!sight.seen.some((poly) => pointInPolygon(t, poly))) return false
-  return !sight.dark || sight.lit.some((poly) => pointInPolygon(t, poly))
+  // any part of the token will do: the fog drawn over the map covers the rest on the player's screen
+  return footprintPoints(t, sight.cell).some((p) => sight.reveals.some((r) => inReveal(r, p))
+    || (sight.seen.some((poly) => pointInPolygon(p, poly)) && (!sight.dark || sight.lit.some((poly) => pointInPolygon(p, poly)))))
 }
 
 /** The ids of the tokens a player may be told about, or null when everything may be sent. */

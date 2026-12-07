@@ -1,4 +1,5 @@
 import { BlurFilter, ColorMatrixFilter, Container, Graphics, RenderTexture, Sprite, Texture, type Application, type MeshSimple } from 'pixi.js'
+import { footprintPoints } from './footprint'
 import type { Pt } from './grid'
 import type { Scene } from './state'
 import { coneOf, pointInPolygon, sightWithAreas, visibility, type Obscure, type Seg } from './visibility'
@@ -244,6 +245,12 @@ export class FogLayer {
   reset() { void this.loadExplored(null) }
 
   /** Can this point be seen right now? Used to hide tokens in the dark and behind walls. */
+  /** Is any part of a token in view and in light (footprint.ts)? The fog over the map covers the parts that are not. */
+  isTokenVisible(t: { x: number; y: number; size?: number }): boolean {
+    if (!this.enabled || this.mode === 'gm' || !this.scene) return true
+    return footprintPoints(t, this.scene.gridSize).some((p) => this.isVisible(p))
+  }
+
   isVisible(p: Pt): boolean {
     if (!this.enabled || this.mode === 'gm') return true
     if (!this.seen.some((poly) => pointInPolygon(p, poly))) return false
