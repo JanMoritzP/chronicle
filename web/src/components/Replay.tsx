@@ -1,11 +1,15 @@
 import { Pause, Play, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { colorFor } from '../lib/collab'
-import { describe, mainScene, standingAt, type ReplayEvent } from '../tabletop/replay'
+import { alertDialog } from '../lib/dialog'
+import { useStore } from '../store'
+import { describe, mainScene, standingAt } from '../tabletop/replay'
+import { momentsOf } from '../tabletop/battle'
+import { canRecord, drawStanding, fightsOf, recordFight, saveFile, writeReport, FRAME_W, type ReplayData } from '../tabletop/battleReport'
+import { Select } from './Select'
 
 // The last session played back: tokens moving over the map as they did, with the chat beside it. The GM account only.
 
-interface Data { events: ReplayEvent[]; chat: { ts: number; name: string; kind: string; text: string }[]; scenes: { id: string; name: string; bg: string; width: number; height: number }[] }
+type Data = ReplayData
 
 export function Replay({ wsId, tableId, onClose }: { wsId: string; tableId?: string | null; onClose: () => void }) {
   const [data, setData] = useState<Data | null>(null)
@@ -15,6 +19,11 @@ export function Replay({ wsId, tableId, onClose }: { wsId: string; tableId?: str
   const canvas = useRef<HTMLCanvasElement>(null)
   const bg = useRef<HTMLImageElement | null>(null)
   const [bgReady, setBgReady] = useState(0)
+  const [fightAt, setFightAt] = useState<number | null>(null)
+  const [busy, setBusy] = useState('')
+  const fights = useMemo(() => (data ? fightsOf(data.events) : []), [data])
+  const fight = fightAt !== null ? fights[fightAt] ?? null : null
+  const moments = useMemo(() => (data && fight ? momentsOf(data.events, data.chat, fight) : []), [data, fight])
 
   useEffect(() => { fetch(`/api/workspaces/${wsId}/replay${tableId ? `?table=${encodeURIComponent(tableId)}` : ''}`).then((r) => r.json()).then((d: Data) => { setData(d); setSceneId(mainScene(d.events)); setAt(0) }).catch(() => setData({ events: [], chat: [], scenes: [] })) }, [wsId, tableId])
   const scene = data?.scenes.find((s) => s.id === sceneId) ?? null
@@ -35,20 +44,32 @@ export function Replay({ wsId, tableId, onClose }: { wsId: string; tableId?: str
   useEffect(() => {
     const c = canvas.current
     if (!c || !scene) return
-    const W = 880, H = Math.round((880 * scene.height) / scene.width)
-    c.width = W; c.height = H
-    const ctx = c.getContext('2d')!
-    ctx.fillStyle = '#15131a'; ctx.fillRect(0, 0, W, H)
-    if (bg.current) ctx.drawImage(bg.current, 0, 0, W, H)
-    const k = W / scene.width
-    for (const t of stand) {
-      ctx.globalAlpha = t.hidden ? 0.45 : 1
-      ctx.beginPath(); ctx.arc(t.x * k, t.y * k, 11, 0, Math.PI * 2); ctx.fillStyle = colorFor(t.id); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.stroke()
-      ctx.globalAlpha = 1
-      ctx.font = '12px sans-serif'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3
-      ctx.strokeText(t.name, t.x * k + 14, t.y * k + 4); ctx.fillText(t.name, t.x * k + 14, t.y * k + 4)
-    }
+    c.width = FRAME_W; c.height = Math.round((FRAME_W * scene.height) / scene.width)
+    drawStanding(c.getContext('2d')!, scene, bg.current, stand)
   }, [stand, scene, bgReady])
+
+  const pickFight = (v: string) => {
+    if (v === '') { setFightAt(null); return }
+    const f = fights[Number(v)]
+    setFightAt(Number(v)); setPlaying(false)
+    if (f) { if (f.scene) setSceneId(f.scene); setAt(f.from + 1) }
+  }
+  const report = async () => {
+    const wsId = useStore.getState().wsId
+    if (!data || !fight || !wsId) return
+    setBusy('Writing the report…')
+    try { if (await writeReport(wsId, data, fight)) onClose() } catch (e: any) { alertDialog(e.message ?? 'The report could not be written.') } finally { setBusy('') }
+  }
+  const video = async () => {
+    if (!data || !fight) return
+    setBusy('Recording… 0%')
+    try {
+      const blob = await recordFight(data, fight, (f) => setBusy(`Recording… ${Math.round(f * 100)}%`))
+      if (!blob?.size) { alertDialog('This browser could not record the fight.'); return }
+      const name = (data.scenes.find((s) => s.id === fight.scene)?.name ?? 'fight').replace(/[^\w -]+/g, '').trim() || 'fight'
+      saveFile(blob, `Battle at ${name}.webm`)
+    } finally { setBusy('') }
+  }
 
   const now = at > 0 ? data?.events[at - 1] : undefined
   const atEnd = !!data && at >= data.events.length
@@ -70,6 +91,15 @@ export function Replay({ wsId, tableId, onClose }: { wsId: string; tableId?: str
             )}
           </>
         )}
+        {fights.length > 0 && (
+          <Select value={fightAt === null ? '' : String(fightAt)} onChange={pickFight} title="Fights in this session">
+            <option value="">All of the session</option>
+            {fights.map((f, i) => <option key={i} value={String(i)}>Fight {i + 1}: {data?.scenes.find((s) => s.id === f.scene)?.name ?? 'a scene'}, {f.rounds} {f.rounds === 1 ? 'round' : 'rounds'}</option>)}
+          </Select>
+        )}
+        {fight && !busy && <button className="btn sm" title="A page with how the fight went, a picture of how it ended and its key moments" onClick={report}>Battle report</button>}
+        {fight && !busy && canRecord() && <button className="btn sm" title="A short video of the fight to share" onClick={video}>Save as a video</button>}
+        {busy && <span className="muted" role="status" style={{ fontSize: 12 }}>{busy}</span>}
         <span className="grow" />
         <button className="btn" aria-label="Close the replay" onClick={onClose}><X size={14} /></button>
       </div>
@@ -82,10 +112,17 @@ export function Replay({ wsId, tableId, onClose }: { wsId: string; tableId?: str
               <canvas ref={canvas} aria-label="The map" style={{ width: '100%', maxWidth: 880, borderRadius: 8 }} />
               <p role="status" aria-live="polite">{now ? describe(now) : 'The start of the session'}</p>
             </div>
+            {fight ? (
+              <ul className="replay-chat" aria-label="Key moments of the fight">
+                {moments.map((m, i) => <li key={i} className={data.events[at - 1] && m.ts <= data.events[at - 1].ts ? '' : 'muted'}><b>Round {m.round}</b> {m.text}</li>)}
+                {!moments.length && <li className="muted">Nobody was hurt in this fight.</li>}
+              </ul>
+            ) : (
             <ul className="replay-chat" aria-label="What was said">
               {said.map((m, i) => <li key={i}><b>{m.name}</b> {m.kind === 'whisper' ? <em>(whispers)</em> : null} {m.text}</li>)}
               {!said.length && <li className="muted">Nothing said yet.</li>}
             </ul>
+            )}
           </div>
         )}
       </div>

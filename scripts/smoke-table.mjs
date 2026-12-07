@@ -2317,6 +2317,35 @@ check('deleting the active scene moves the table to another', gone?.active === c
   await sleep(200)
 }
 
+// battle reports: a fight is noted in the replay log, from its start through each turn to its end
+{
+  gm.send({ t: 'scene.create', name: 'Battle ground' + suffix })
+  const scene = (await gm.until((m) => m.t === 'scene' && m.scene.name === 'Battle ground' + suffix)).scene.id
+  gm.send({ t: 'view', sceneId: scene })
+  await gm.until((m) => m.t === 'view' && m.sceneId === scene)
+  gm.send({ t: 'token.add', sceneId: scene, token: { name: 'Brawler A', x: 100, y: 100 } })
+  gm.send({ t: 'token.add', sceneId: scene, token: { name: 'Brawler B', x: 200, y: 100 } })
+  const a = (await gm.until((m) => m.t === 'token' && m.token.name === 'Brawler A')).token
+  const b = (await gm.until((m) => m.t === 'token' && m.token.name === 'Brawler B')).token
+  gm.send({ t: 'combat.control', action: 'clear' })
+  gm.send({ t: 'combat.add', tokenIds: [a.id, b.id] })
+  gm.send({ t: 'combat.roll' })
+  await sleep(200)
+  gm.send({ t: 'combat.control', action: 'start' })
+  gm.send({ t: 'combat.control', action: 'next' })
+  gm.send({ t: 'combat.control', action: 'next' })
+  gm.send({ t: 'combat.control', action: 'end' })
+  await sleep(400)
+  const log = (await call('GET', `/api/workspaces/${ws}/replay`, null, gmCookie)).data
+  const fight = log.events.filter((e) => e.kind === 'fight' || e.kind === 'turn').slice(-5)
+  check('a fight is noted in the replay: its start, each turn and its end', fight[0]?.kind === 'fight' && fight[0].state === 'start' && fight[0].scene === scene && fight[0].names?.length === 2
+    && fight.filter((e) => e.kind === 'turn').length === 3 && fight.at(-1)?.state === 'end' && fight.at(-1)?.round === 2, JSON.stringify(fight))
+  check('the replay chat tells which rolls were natural 20s and 1s', log.chat.every((m) => 'crit' in m))
+  gm.send({ t: 'combat.control', action: 'clear' })
+  gm.send({ t: 'scene.delete', id: scene })
+  await sleep(200)
+}
+
 for (const c of [gm, gm2, pa, pb, sp]) c.sock.close()
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await call('DELETE', `/api/workspaces/${ws2}`, null, gmCookie)

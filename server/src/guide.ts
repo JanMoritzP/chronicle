@@ -250,6 +250,7 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 - **Jukebox.** Play sound files or streams for everyone, in playlists, tied to a scene if you like. Everyone sets their own volume. The GM sets how loud each track plays and how long tracks take to fade in and out, and what plays keeps playing after the server restarts.
 - **Sound board.** The lightning button on a track puts it on the sound board. A click there plays it once for everyone, over the music: a door, thunder, a scream.
 - **Recap and replay.** Write a recap from the table chat into the session page, and replay the last session: tokens moving, hit points and what was said.
+- **Battle reports.** In the replay, pick a fight from the list. It shows the fight's key moments round by round: hits and healing, who went down and got up, natural 20s and 1s rolled in the open. **Battle report** writes a page with how the fight went, a picture of how it ended and those moments. **Save as a video** records a short video of the fight to share with the group.
 
 ### Running the room
 

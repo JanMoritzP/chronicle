@@ -1,7 +1,7 @@
 // Playing a session back: from the notes the table kept (tokens put down, moved, hurt and taken away, scenes shown), where everything stood at any
 // moment. Pure functions, tested without a browser.
 
-export interface ReplayEvent { ts: number; kind: string; scene: string | null; id?: string; name?: string; x?: number; y?: number; fx?: number; fy?: number; hidden?: boolean; value?: number | null; max?: number | null }
+export interface ReplayEvent { ts: number; kind: string; scene: string | null; id?: string; name?: string; x?: number; y?: number; fx?: number; fy?: number; hidden?: boolean; value?: number | null; max?: number | null; state?: 'start' | 'end'; round?: number; names?: string[] }
 export interface Standing { id: string; name: string; x: number; y: number; hidden: boolean; hp: number | null; hpMax: number | null }
 
 /** Where the tokens of a scene stood after the first `upto` events. A token that was already there when the session began first appears where its first move left from. */
@@ -39,6 +39,8 @@ export function describe(e: ReplayEvent): string {
     case 'move': return `${e.name || 'A token'} moves`
     case 'hp': return `${e.name || 'A token'} is at ${e.value ?? '?'}${e.max ? ` of ${e.max}` : ''} hit points`
     case 'scene': return `The table moves to ${e.name || 'another scene'}`
+    case 'fight': return e.state === 'end' ? 'The fight is over' : 'A fight begins'
+    case 'turn': return `Round ${e.round ?? 1}: ${e.name || 'someone'}'s turn`
     default: return e.kind
   }
 }

@@ -984,6 +984,16 @@ function logEvent(ws: string, kind: string, sceneId: string | null, data: Record
   } catch { /* the replay is a nicety: a failed note must not stop play */ }
 }
 
+/** A fight in the replay log, for battle reports: when it began and ended, and whose turn each was in which round. */
+function noteFight(ws: string, kind: 'start' | 'turn' | 'end', combat: Combat) {
+  const at = combat.list.find((x) => x.id === combat.turn)
+  const tok = combat.list.map((x) => (x.tokenId ? tokenRow(x.tokenId, ws) : undefined)).find(Boolean)
+  const scene = tok?.sceneId ?? stateOf(ws).active
+  if (kind === 'start') logEvent(ws, 'fight', scene, { state: 'start', round: combat.round, names: combat.list.map((x) => x.name) })
+  if (kind === 'end') logEvent(ws, 'fight', scene, { state: 'end', round: combat.round })
+  if (kind !== 'end' && at && combat.active) logEvent(ws, 'turn', scene, { name: at.name, round: combat.round })
+}
+
 function emitToken(ws: string, before: TokenRow | null, after: TokenRow | null) {
   const sceneId = (after ?? before)!.sceneId
   if (!before && after) logEvent(ws, 'add', sceneId, { id: after.id, name: after.name, x: after.x, y: after.y, hidden: after.hidden })
@@ -2560,6 +2570,7 @@ async function handle(c: Conn, m: ClientMessage) {
       if (m.action === 'start') {
         const started = startCombat(combat, surpriseSkips(ws))
         saveCombat(ws, started)
+        if (started.active && !combat.active) noteFight(ws, 'start', started)
         if (surpriseSkips(ws)) for (const x of surprisedPassed(combat, started)) postChat(ws, c.user.id, x.name, x.hidden ? 'gmroll' : 'emote', [], [{ t: 'text', text: 'is surprised and loses this turn' }])
         announceTurn(ws, c.user.id, started)
         fireTurn(ws, c.user.id, started)
@@ -2570,6 +2581,7 @@ async function handle(c: Conn, m: ClientMessage) {
         const next = advance(combat, 1, surpriseSkips(ws))
         const lost = surpriseSkips(ws) ? surprisedPassed(combat, next) : []
         saveCombat(ws, next)
+        noteFight(ws, 'turn', next)
         for (const x of lost) postChat(ws, c.user.id, x.name, x.hidden ? 'gmroll' : 'emote', [], [{ t: 'text', text: 'is surprised and loses this turn' }])
         if (combat.active && next.round > combat.round) { tickEffects(ws, c.user.id); fireEvent(ws, c.user.id, 'round') }
         announceTurn(ws, c.user.id, next)
@@ -2577,7 +2589,7 @@ async function handle(c: Conn, m: ClientMessage) {
         return
       }
       if (m.action === 'prev') return saveCombat(ws, advance(combat, -1))
-      if (m.action === 'end') { combatSummary(ws, c.user.id, combat); return saveCombat(ws, endCombat(combat)) }
+      if (m.action === 'end') { combatSummary(ws, c.user.id, combat); if (combat.active) noteFight(ws, 'end', combat); return saveCombat(ws, endCombat(combat)) }
       return saveCombat(ws, emptyCombat())
     }
     case 'loot.give': {
