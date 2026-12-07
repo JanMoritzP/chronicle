@@ -220,6 +220,7 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 - **For everyone.** **Larger text** in the Table panel makes the name plates on the map, the chat and the panels bigger, on this device. When your system asks for less motion, the map holds still: no falling weather, drifting fog, flickering lights or effects. A screen reader is told what the map shows, whose turn it is, and where a token went when moved with the arrow keys; the tokens are listed under **Token**.
 - **A bad connection.** When the table loses its connection it says so at the top and tries again by itself. What you write in chat and where you move your tokens meanwhile waits and is sent when the table is back (for up to two minutes).
 - **Voice and video.** Talk and see each other at the table.
+- **Playing by post.** Switch on **Play by post** in the Table panel, and a fight can go on over days: whoever is away is told when their turn comes, on the home page, as a mark on **Tabletop** in the sidebar and, if you allow it, by the browser. Under **Between sessions** players write what their character does until the next game; the GM answers when they can, and the player is told. Sitting down at the table clears what waited there.
 
 ### Combat and rules
 

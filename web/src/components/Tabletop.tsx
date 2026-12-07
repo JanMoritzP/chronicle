@@ -44,6 +44,8 @@ const CALLS = false
 import { Replay } from './Replay'
 import { TokenActions, TokenBars, TokenLook } from './TokenLook'
 import { TablesAndDecks } from './TableDecks'
+import { Downtime } from './TableDowntime'
+import { askForSystemNotices } from '../lib/notices'
 import { openRoadScene, takeRoadScene } from '../tabletop/roadScene'
 import { AREA_PRESETS, LIGHT_PRESETS, LightSourcePanel, SceneLights } from './TableLight'
 import { ChatPanel, CombatPanel, TurnTimer, LinkPage, PagePicture, SightLight, TokenSheet, TokenStats } from './TableParts'
@@ -1225,10 +1227,12 @@ function TablePanel() {
     ['rememberMet', 'The characters meet the people of the wiki they come upon (a "met" relation)'],
     ['rememberTime', 'Rests move the hour at the table and the date in the world'],
     ['rememberPlaces', 'Places played are marked as visited on the world map'],
+    ['byPost', 'Play by post: whoever is away is told when their turn comes, and when their downtime is answered'],
   ] as const, [])
   return (
     <div className="tt-form">
       {gm && <FoundPages wsId={wsId} waiting />}
+      {role !== 'spectator' && <Fold id="table-downtime" title="Between sessions"><Downtime /><SystemNotices /></Fold>}
       {gm && <Fold id="table-cues" title="Cue sheet"><CueSheet keyNext={loadKeys().cueNext} keyBack={loadKeys().cueBack} /></Fold>}
       <b><Swords size={13} /> At the table</b>
       <ul className="tt-people">
@@ -1407,4 +1411,14 @@ function WallPickTools({ pick, at, unit, onClear }: { pick: import('../tabletop/
       <button className="btn sm danger" onClick={() => { sendTable({ t: 'wall.delete', ids: ids.slice(0, 200) }); onClear() }}>Delete</button>
     </>
   )
+}
+
+/** Lets the browser show a notice when your turn comes or your downtime is answered while Chronicle is in the background. */
+function SystemNotices() {
+  const byPost = useTable((s) => !!s.settings.byPost)
+  const [state, setState] = useState(() => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission))
+  if (!byPost || state === 'unsupported') return null
+  if (state === 'granted') return <small className="muted">This browser tells you when your turn comes while Chronicle is in the background.</small>
+  if (state === 'denied') return <small className="muted">This browser was told not to show notices from Chronicle. Its site settings can allow them again.</small>
+  return <button className="btn sm" onClick={async () => setState(await askForSystemNotices())}>Tell me in this browser when my turn comes</button>
 }

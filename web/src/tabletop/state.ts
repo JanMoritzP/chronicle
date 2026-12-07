@@ -21,7 +21,7 @@ export interface Token {
 /** A light the GM put on the map (with the light tool, the map editor or a map file): not a creature, only light. */
 export const isLightSource = (t: Pick<Token, 'data'>) => t.data?.lightSource === true || t.data?.editorLight === true
 export interface Settings {
-  gms: string[]; assistants?: string[]; playersMoveOwn: boolean; playersCreateTokens: boolean; playersEditOwnStats: boolean; playersOpenDoors: boolean; playersDraw: boolean; playersPing: boolean; playersRuler: boolean; playersSummon?: boolean; wallsBlockMovement?: boolean; showCursors: boolean; sharedVision: boolean; spectatorsFog?: boolean; healthWords?: boolean; rememberMet?: boolean; rememberTime?: boolean; rememberPlaces?: boolean
+  gms: string[]; assistants?: string[]; playersMoveOwn: boolean; playersCreateTokens: boolean; playersEditOwnStats: boolean; playersOpenDoors: boolean; playersDraw: boolean; playersPing: boolean; playersRuler: boolean; playersSummon?: boolean; wallsBlockMovement?: boolean; showCursors: boolean; sharedVision: boolean; spectatorsFog?: boolean; healthWords?: boolean; rememberMet?: boolean; rememberTime?: boolean; rememberPlaces?: boolean; byPost?: boolean
   /** at 0 hit points a token fades, goes under the living, and (a creature nobody plays) leaves the fight */
   downFade?: boolean; downUnder?: boolean; downOut?: boolean
   banned?: string[]; muted?: string[]
@@ -55,6 +55,7 @@ export interface Trigger { id: string; name: string; scene: string | null; x: nu
 export interface RegionArea { kind: string; points: { x: number; y: number }[] }
 /** What a cue does when played: the hour, the sound stopped, the scene, tracks started, tokens shown and hidden, a handout, words. */
 export interface CueSteps { hour?: number | null; stopOthers?: boolean; scene?: string | null; play?: string[]; show?: string[]; hide?: string[]; handout?: string | null; say?: string }
+export interface Downtime { id: string; user: string; name: string; text: string; outcome: string; done: boolean; at: number; updated: number }
 export interface Cue { id: string; name: string; steps: CueSteps }
 export interface Track { id: string; name: string; url: string; loop: boolean; /** starts when this scene is shown to the table */ scene?: string | null; /** how loud it plays for everyone, 0 to 1 */ volume?: number; /** a sound of the board: heard once on a click */ board?: boolean }
 export interface Pin { id: string; x: number; y: number; label: string; pageId: string | null; gmOnly: boolean }
@@ -71,7 +72,7 @@ export type InlinePart = { t: 'text'; text: string } | { t: 'roll'; roll: RollJs
 export type ChatPart = InlinePart | { t: 'card'; title: string; rows: { label: string; parts: InlinePart[] }[] }
 export interface ChatMsg { id: string; ts: number; userId: string; name: string; kind: 'say' | 'roll' | 'gmroll' | 'blindroll' | 'emote' | 'whisper' | 'ooc'; to: string[]; parts: ChatPart[] }
 
-export const DEFAULT_SETTINGS: Settings = { gms: [], assistants: [], playersMoveOwn: true, playersCreateTokens: false, playersEditOwnStats: true, playersOpenDoors: false, playersDraw: true, playersPing: true, playersRuler: true, playersSummon: true, wallsBlockMovement: true, showCursors: true, sharedVision: false, spectatorsFog: true, healthWords: false, downFade: true, downUnder: true, downOut: false, rememberMet: true, rememberTime: true, rememberPlaces: true, automation: { damage: false, concentration: false, deathSaves: false, attacks: false } }
+export const DEFAULT_SETTINGS: Settings = { gms: [], assistants: [], playersMoveOwn: true, playersCreateTokens: false, playersEditOwnStats: true, playersOpenDoors: false, playersDraw: true, playersPing: true, playersRuler: true, playersSummon: true, wallsBlockMovement: true, showCursors: true, sharedVision: false, spectatorsFog: true, healthWords: false, downFade: true, downUnder: true, downOut: false, rememberMet: true, rememberTime: true, rememberPlaces: true, byPost: false, automation: { damage: false, concentration: false, deathSaves: false, attacks: false } }
 
 interface TableState {
   conn: Conn
@@ -137,6 +138,8 @@ interface TableState {
   speaking: { name: string; pageId: string; title: string; portrait: string; notes: { heading: string; text: string }[] } | null
   /** the GM's cue sheet, and the cue played last */
   cues: { cues: Cue[]; at: string | null }
+  /** what the characters do between sessions: your own, or all of them for a GM */
+  downtime: Downtime[]
   /** the outlines of difficult terrain and of places with no weather on this scene, from its regions */
   regions: { terrain: RegionArea[]; quiet: RegionArea[] }
   /** the handout open on this person's screen */
@@ -150,7 +153,7 @@ interface TableState {
 
 export const useTable = create<TableState>(() => ({
   conn: 'closed', waiting: 0, you: null, role: 'spectator', settings: DEFAULT_SETTINGS, scenes: [], active: null, sceneId: null, tokens: [], online: [], members: [],
-  selected: [], cursors: {}, rulers: {}, targets: {}, undo: { undo: 0, redo: 0, at: 0 }, chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, selectedDrawing: null, selectedPin: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, sound: null, triggers: [], cues: { cues: [], at: null }, speaker: null, speaking: null, regions: { terrain: [], quiet: [] }, shown: null, error: '', tableId: null, tables: [],
+  selected: [], cursors: {}, rulers: {}, targets: {}, undo: { undo: 0, redo: 0, at: 0 }, chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, selectedDrawing: null, selectedPin: null, walls: [], reveals: [], pins: [], ready: null, hiddenLayers: [], threats: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, sound: null, triggers: [], cues: { cues: [], at: null }, downtime: [], speaker: null, speaking: null, regions: { terrain: [], quiet: [] }, shown: null, error: '', tableId: null, tables: [],
 }))
 
 type Listener = (m: any) => void
@@ -168,7 +171,7 @@ export function applyMessage(m: any) {
       // after a reconnect the same scene comes back: what the person had selected stays selected
       set((s) => ({
         you: m.you, role: m.you.role, settings: { ...DEFAULT_SETTINGS, ...m.settings }, scenes: m.scenes, active: m.active, sceneId: m.sceneId,
-        handouts: m.handouts ?? [], rolltables: m.rolltables ?? [], decks: m.decks ?? [], jukebox: m.jukebox ?? { tracks: [], playing: [] }, ready: m.ready ?? null, triggers: m.triggers ?? [], cues: m.cueSheet ?? { cues: [], at: null }, tokens: m.tokens, online: m.online, members: m.members ?? [], chat: m.chat ?? [], chatMore: !!m.chatMore, chatFound: null, unread: 0, combat: m.combat ? localTurn(m.combat, m.now) : NO_COMBAT, drawings: m.drawings ?? [], tiles: m.tiles ?? [], selectedTile: m.sceneId === s.sceneId && (m.tiles ?? []).some((t: Tile) => t.id === s.selectedTile) ? s.selectedTile : null, walls: m.walls ?? [], lights: m.lights ?? [], fog: m.fog ?? null, forgets: m.forgets ?? [], regions: m.regions ?? { terrain: [], quiet: [] },
+        handouts: m.handouts ?? [], rolltables: m.rolltables ?? [], decks: m.decks ?? [], jukebox: m.jukebox ?? { tracks: [], playing: [] }, ready: m.ready ?? null, triggers: m.triggers ?? [], cues: m.cueSheet ?? { cues: [], at: null }, downtime: m.downtime ?? [], tokens: m.tokens, online: m.online, members: m.members ?? [], chat: m.chat ?? [], chatMore: !!m.chatMore, chatFound: null, unread: 0, combat: m.combat ? localTurn(m.combat, m.now) : NO_COMBAT, drawings: m.drawings ?? [], tiles: m.tiles ?? [], selectedTile: m.sceneId === s.sceneId && (m.tiles ?? []).some((t: Tile) => t.id === s.selectedTile) ? s.selectedTile : null, walls: m.walls ?? [], lights: m.lights ?? [], fog: m.fog ?? null, forgets: m.forgets ?? [], regions: m.regions ?? { terrain: [], quiet: [] },
         selected: m.sceneId === s.sceneId ? s.selected.filter((id) => m.tokens.some((t: Token) => t.id === id)) : [], cursors: {}, rulers: {}, targets: {},
       }))
       break
@@ -217,6 +220,7 @@ export function applyMessage(m: any) {
     case 'decks': set({ decks: m.decks }); break
     case 'triggers': set({ triggers: m.triggers }); break
     case 'cues': set({ cues: { cues: m.cues ?? [], at: m.at ?? null } }); break
+    case 'downtime': set({ downtime: m.list ?? [] }); break
     case 'speaker': set({ speaker: { name: m.name, portrait: m.portrait, at: Date.now() } }); break
     case 'speaking': set({ speaking: { name: m.name, pageId: m.pageId, title: m.title, portrait: m.portrait ?? '', notes: m.notes ?? [] } }); break
     case 'regions': set((s) => (m.sceneId === s.sceneId ? { regions: { terrain: m.terrain, quiet: m.quiet } } : {})); break
@@ -293,7 +297,7 @@ function open() {
 const tableKey = (ws: string) => `tt-table:${ws}`
 /** The table this browser last sat at in a world. */
 export const rememberedTable = (ws: string): string | null => { try { return localStorage.getItem(tableKey(ws)) || null } catch { return null } }
-function remember(ws: string, table: string | null) { try { if (table) localStorage.setItem(tableKey(ws), table); else localStorage.removeItem(tableKey(ws)) } catch { /* private window */ } }
+export function rememberTable(ws: string, table: string | null) { try { if (table) localStorage.setItem(tableKey(ws), table); else localStorage.removeItem(tableKey(ws)) } catch { /* private window */ } }
 
 /** The world's tables, asked again whenever one is added, renamed or removed. */
 export async function loadTables() {
@@ -315,7 +319,7 @@ export function joinTable(ws: string, table: string | null = rememberedTable(ws)
   wanted = ws
   wantedTable = table
   wantedScreen = screen
-  if (!screen) remember(ws, table)
+  if (!screen) rememberTable(ws, table)
   set({ tableId: table })
   open()
   void loadTables()
@@ -330,7 +334,7 @@ export function leaveTable() {
   const s = socket
   socket = null
   s?.close()
-  set({ conn: 'closed', waiting: 0, you: null, role: 'spectator', scenes: [], tokens: [], sceneId: null, active: null, selected: [], cursors: {}, rulers: {}, targets: {}, online: [], members: [], chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], cues: { cues: [], at: null }, speaker: null, speaking: null, shown: null, error: '', tables: [] })
+  set({ conn: 'closed', waiting: 0, you: null, role: 'spectator', scenes: [], tokens: [], sceneId: null, active: null, selected: [], cursors: {}, rulers: {}, targets: {}, online: [], members: [], chat: [], chatMore: false, chatFound: null, unread: 0, combat: NO_COMBAT, drawings: [], tiles: [], selectedTile: null, walls: [], reveals: [], pins: [], lights: [], fog: null, forgets: [], handouts: [], rolltables: [], decks: [], jukebox: { tracks: [], playing: [] }, triggers: [], cues: { cues: [], at: null }, downtime: [], speaker: null, speaking: null, shown: null, error: '', tables: [] })
 }
 
 /** Sends a message; an operation id comes back with a refusal so the cause can be shown. */

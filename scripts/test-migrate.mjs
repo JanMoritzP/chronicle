@@ -55,11 +55,11 @@ for (const [name, rollBack] of Object.entries(SCENARIOS)) {
     d.exec('DROP TABLE IF EXISTS asset_packs; DROP TABLE IF EXISTS dungeon_presets; DROP TABLE IF EXISTS world_permissions; DROP TABLE IF EXISTS user_world_prefs; DROP TABLE IF EXISTS boards')
     d.exec('DROP TABLE IF EXISTS scene_fog_forget')
     d.exec('ALTER TABLE scene_walls DROP COLUMN top; ALTER TABLE drawings DROP COLUMN token_id')
-    d.exec('DROP TABLE IF EXISTS jukebox_playing; DROP TABLE IF EXISTS page_discoveries; DROP TABLE IF EXISTS cues')
+    d.exec('DROP TABLE IF EXISTS jukebox_playing; DROP TABLE IF EXISTS page_discoveries; DROP TABLE IF EXISTS cues; DROP TABLE IF EXISTS notices; DROP TABLE IF EXISTS downtime')
     d.exec('ALTER TABLE pages DROP COLUMN created_by; ALTER TABLE zettels DROP COLUMN created_by; ALTER TABLE todos DROP COLUMN due; ALTER TABLE todos DROP COLUMN assignee; ALTER TABLE pages DROP COLUMN position')
     rollBack(d)
-    // the seventh step from the end only adds the page on what Chronicle can do to the worlds there are (none yet here)
-    d.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(version - 36))
+    // the eighth step from the end only adds the page on what Chronicle can do to the worlds there are (none yet here)
+    d.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(version - 37))
     d.close()
 
     proc = await start(dir)
@@ -112,8 +112,8 @@ for (const [name, rollBack] of Object.entries(SCENARIOS)) {
     // (and before the steps after it: shapes of shown areas, wall heights and spell areas on a token, regions, the kept jukebox)
     d.exec('DROP TABLE scene_fog_forget; ALTER TABLE scene_reveals DROP COLUMN shape; ALTER TABLE scene_walls DROP COLUMN top; ALTER TABLE drawings DROP COLUMN token_id')
     for (const col of ['shape', 'behaviours', 'terrain', 'no_weather']) d.exec(`ALTER TABLE triggers DROP COLUMN ${col}`)
-    d.exec('DROP TABLE jukebox_playing; ALTER TABLE tracks DROP COLUMN volume; ALTER TABLE tracks DROP COLUMN board; DROP TABLE page_discoveries; DROP TABLE cues')
-    d.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(version - 7))
+    d.exec('DROP TABLE jukebox_playing; ALTER TABLE tracks DROP COLUMN volume; ALTER TABLE tracks DROP COLUMN board; DROP TABLE page_discoveries; DROP TABLE cues; DROP TABLE notices; DROP TABLE downtime')
+    d.prepare("UPDATE meta SET value = ? WHERE key = 'schema_version'").run(String(version - 8))
     d.close()
 
     const guidesIn = (ws) => { const db2 = new Database(path.join(dir, 'dnd.db'), { readonly: true }); const r = db2.prepare('SELECT folder_id, deleted_at FROM pages WHERE workspace_id = ? AND title = ?').all(ws, GUIDE); db2.close(); return r }

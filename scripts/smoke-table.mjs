@@ -2346,6 +2346,71 @@ check('deleting the active scene moves the table to another', gone?.active === c
   await sleep(200)
 }
 
+// play by post: whoever is away is told when their turn comes and when their downtime is answered; sitting down at the table sees it
+{
+  const carol = await mkUser('carol', 'editor', [ws])
+  const noticesOf = async (u) => (await call('GET', '/api/notices', null, u.cookie)).data ?? []
+  gm.send({ t: 'settings.set', patch: { byPost: true } })
+  gm.send({ t: 'scene.create', name: 'Post ground' + suffix })
+  const scene = (await gm.until((m) => m.t === 'scene' && m.scene.name === 'Post ground' + suffix)).scene.id
+  gm.send({ t: 'view', sceneId: scene })
+  await gm.until((m) => m.t === 'view' && m.sceneId === scene)
+  gm.send({ t: 'token.add', sceneId: scene, token: { name: 'Carol PC', x: 100, y: 100, owners: [carol.id] } })
+  gm.send({ t: 'token.add', sceneId: scene, token: { name: 'Alice PC', x: 200, y: 100, owners: [alice.id] } })
+  const ct = (await gm.until((m) => m.t === 'token' && m.token.name === 'Carol PC')).token
+  const at = (await gm.until((m) => m.t === 'token' && m.token.name === 'Alice PC')).token
+  gm.send({ t: 'combat.control', action: 'clear' })
+  gm.send({ t: 'combat.add', tokenIds: [ct.id] })
+  gm.send({ t: 'combat.roll' })
+  await sleep(200)
+  gm.send({ t: 'combat.control', action: 'start' })
+  await sleep(300)
+  let waiting = await noticesOf(carol)
+  check('a player away from a table played by post is told their turn has come', waiting.length === 1 && waiting[0].kind === 'turn' && waiting[0].text.includes('Carol PC') && waiting[0].ws === ws, JSON.stringify(waiting))
+  gm.send({ t: 'combat.control', action: 'next' })
+  await sleep(300)
+  waiting = await noticesOf(carol)
+  check('a newer turn takes the place of the older notice', waiting.length === 1 && waiting[0].text.includes('round 2'), JSON.stringify(waiting))
+  gm.send({ t: 'combat.control', action: 'clear' })
+  gm.send({ t: 'combat.add', tokenIds: [at.id] })
+  gm.send({ t: 'combat.roll' })
+  await sleep(200)
+  gm.send({ t: 'combat.control', action: 'start' })
+  await sleep(300)
+  check('a player at the table is not sent a notice', !(await noticesOf(alice)).some((n) => n.kind === 'turn'))
+  gm.send({ t: 'combat.control', action: 'clear' })
+
+  // downtime: a player sees their own, the GM sees all
+  const pc = await open(carol.cookie, ws)
+  await pc.until((m) => m.t === 'snapshot')
+  await sleep(200)
+  check('sitting down at the table sees what waited there', (await noticesOf(carol)).length === 0)
+  pc.send({ t: 'downtime.post', text: 'Brew a potion of healing' })
+  pa.send({ t: 'downtime.post', text: 'Ask around the docks' })
+  await sleep(300)
+  const dtOf = (c) => c.msgs.filter((m) => m.t === 'downtime').at(-1)?.list ?? []
+  check('the GM sees the downtime of everyone', dtOf(gm).length >= 2 && dtOf(gm).some((d) => d.text === 'Brew a potion of healing'))
+  check('a player sees only their own', dtOf(pc).length === 1 && dtOf(pc)[0].text === 'Brew a potion of healing' && !dtOf(pa).some((d) => d.text === 'Brew a potion of healing'))
+  sp.send({ t: 'downtime.post', text: 'Watch', op: 'spdt' })
+  check('spectators cannot post downtime', !!(await sp.until((m) => m.t === 'nack' && m.op === 'spdt')))
+  pc.sock.close()
+  await sleep(200)
+  const brew = dtOf(gm).find((d) => d.text === 'Brew a potion of healing')
+  pa.send({ t: 'downtime.resolve', id: brew.id, outcome: 'Nope', op: 'padt' })
+  check('players cannot answer downtime', !!(await pa.until((m) => m.t === 'nack' && m.op === 'padt')))
+  gm.send({ t: 'downtime.resolve', id: brew.id, outcome: 'Two potions after three days' })
+  await sleep(300)
+  waiting = await noticesOf(carol)
+  check('the player away is told the GM answered', waiting.length === 1 && waiting[0].kind === 'downtime' && waiting[0].text.includes('Two potions'), JSON.stringify(waiting))
+  await call('POST', '/api/notices/seen', { ids: waiting.map((n) => n.id) }, carol.cookie)
+  check('a notice can be dismissed', (await noticesOf(carol)).length === 0)
+  check('nobody dismisses the notices of another person', (await call('POST', '/api/notices/seen', { ids: ['x'] }, alice.cookie)).status === 200 && (await noticesOf(alice)).every((n) => n.kind !== 'downtime' || !n.text.includes('Two potions')))
+  for (const d of dtOf(gm)) gm.send({ t: 'downtime.delete', id: d.id })
+  gm.send({ t: 'settings.set', patch: { byPost: false } })
+  gm.send({ t: 'scene.delete', id: scene })
+  await sleep(200)
+}
+
 for (const c of [gm, gm2, pa, pb, sp]) c.sock.close()
 await call('DELETE', `/api/workspaces/${ws}`, null, gmCookie)
 await call('DELETE', `/api/workspaces/${ws2}`, null, gmCookie)

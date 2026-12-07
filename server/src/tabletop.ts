@@ -39,6 +39,8 @@ export const settingsSchema = z.object({
   rememberMet: z.boolean().default(true),
   rememberTime: z.boolean().default(true),
   rememberPlaces: z.boolean().default(true),
+  /** Play by post: turns and downtime wait for days, and whoever is away is told when their turn comes. */
+  byPost: z.boolean().default(false),
   /** Accounts that may not sit at this table, and accounts that may not talk. */
   banned: z.array(z.string().max(64)).max(50).default([]),
   muted: z.array(z.string().max(64)).max(50).default([]),
@@ -56,7 +58,7 @@ export const settingsSchema = z.object({
 export const settingsPatch = z.object({
   gms: z.array(z.string().max(64)).max(20),
   assistants: z.array(z.string().max(64)).max(20),
-  playersMoveOwn: z.boolean(), playersCreateTokens: z.boolean(), playersEditOwnStats: z.boolean(), playersOpenDoors: z.boolean(), playersDraw: z.boolean(), playersPing: z.boolean(), playersRuler: z.boolean(), playersSummon: z.boolean(), wallsBlockMovement: z.boolean(), showCursors: z.boolean(), sharedVision: z.boolean(), spectatorsFog: z.boolean(), healthWords: z.boolean(), downFade: z.boolean(), downUnder: z.boolean(), downOut: z.boolean(), rememberMet: z.boolean(), rememberTime: z.boolean(), rememberPlaces: z.boolean(), banned: z.array(z.string().max(64)).max(50), muted: z.array(z.string().max(64)).max(50),
+  playersMoveOwn: z.boolean(), playersCreateTokens: z.boolean(), playersEditOwnStats: z.boolean(), playersOpenDoors: z.boolean(), playersDraw: z.boolean(), playersPing: z.boolean(), playersRuler: z.boolean(), playersSummon: z.boolean(), wallsBlockMovement: z.boolean(), showCursors: z.boolean(), sharedVision: z.boolean(), spectatorsFog: z.boolean(), healthWords: z.boolean(), downFade: z.boolean(), downUnder: z.boolean(), downOut: z.boolean(), rememberMet: z.boolean(), rememberTime: z.boolean(), rememberPlaces: z.boolean(), byPost: z.boolean(), banned: z.array(z.string().max(64)).max(50), muted: z.array(z.string().max(64)).max(50),
   automation: z.object({ damage: z.boolean(), concentration: z.boolean(), deathSaves: z.boolean(), attacks: z.boolean() }),
   hour: z.number().int().min(0).max(23),
   daylight: z.array(z.string().max(64)).max(200),
@@ -411,6 +413,9 @@ export const clientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('cue.save'), id: id.optional(), name: z.string().trim().min(1).max(60), steps: cueSteps }),
   z.object({ t: z.literal('cue.delete'), id }),
   z.object({ t: z.literal('cue.move'), id, to: z.number().int().min(0).max(500) }),
+  z.object({ t: z.literal('downtime.post'), text: z.string().trim().min(1).max(2000) }),
+  z.object({ t: z.literal('downtime.resolve'), id, outcome: z.string().trim().max(2000) }),
+  z.object({ t: z.literal('downtime.delete'), id }),
   z.object({ t: z.literal('cue.go'), id: z.union([id, z.literal('next'), z.literal('back')]) }),
   z.object({ t: z.literal('deck.save'), id: id.optional(), name: z.string().trim().min(1).max(60), cards: z.string().max(20000) }),
   z.object({ t: z.literal('deck.delete'), id }),

@@ -43,6 +43,7 @@ import { mapDocRoutes } from './routes/mapdocs.js'
 import { dungeonPresetRoutes } from './routes/dungeonpresets.js'
 import { accessRuleRoutes } from './routes/access.js'
 import { playRoutes } from './routes/play.js'
+import { noticeRoutes } from './notices.js'
 import { closeLibrary } from './library.js'
 import { pluginRoutes, startPlugins, stopPlugins } from './plugins.js'
 
@@ -110,6 +111,7 @@ await app.register(mapDocRoutes)
 await app.register(dungeonPresetRoutes)
 await app.register(accessRuleRoutes)
 await app.register(playRoutes)
+await app.register(noticeRoutes)
 await app.register(backupRoutes)
 await app.register(pluginRoutes)
 await startPlugins(app)

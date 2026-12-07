@@ -1,3 +1,4 @@
+import { useNotices } from '../lib/notices'
 import { useUnreadComments } from './Comments'
 import {
   BookOpen, Swords, CalendarDays, Check, ChevronDown, ChevronRight, ChevronsUpDown, CircleHelp, FilePlus2, FolderPlus, Hash, Home, Inbox, LayoutTemplate, Library, ListTodo, Lock, Map as MapIcon, MessageSquare, Network, Plus, ScrollText, Search, Settings, Shapes, Trash2, Upload, Users, Zap,
@@ -65,6 +66,7 @@ export function Sidebar() {
   const navigate = useStore((s) => s.navigate)
   const readOnly = user?.role === 'viewer'
   const worldGm = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role === 'gm')
+  const waiting = useNotices((s) => s.list.filter((n) => n.ws === wsId).length)
   const world = workspaces.find((w) => w.id === wsId)
   const [worldMenu, setWorldMenu] = useState<{ x: number; y: number; w: number } | null>(null)
   const types = useTypes()
@@ -269,7 +271,7 @@ export function Sidebar() {
       <div className="scroll">
         <nav className="nav-group" aria-label="Play">
           <NavItem icon={<Inbox size={15} />} label="Zettelkasten" feature="zettels" badge={unprocessed} to={{ type: 'zettels' }} />
-          <NavItem icon={<Swords size={15} />} label="Tabletop" feature="tabletop" to={{ type: 'tabletop' }} />
+          <NavItem icon={<Swords size={15} />} label="Tabletop" feature="tabletop" to={{ type: 'tabletop' }} badge={waiting} badgeTitle="Waiting for you at the table" />
           <NavItem icon={<BookOpen size={15} />} label="Sessions" feature="sessions" to={{ type: 'sessions' }} />
           {worldGm && <NavItem icon={<HeartPulse size={15} />} label="Party" feature="party" to={{ type: 'party' }} />}
           {worldGm && <NavItem icon={<ShieldCheck size={15} />} label="Permissions" to={{ type: 'permissions' }} />}

@@ -1,3 +1,4 @@
+import { WaitingNotices } from './WaitingNotices'
 import { Check, Download, FilePlus2, Pencil, Plus, UserPlus, RotateCcw, Search, Sparkles, Trash2, Upload, X, Zap } from 'lucide-react'
 import { usePrefs } from '../lib/prefs'
 import { WorldClockBar } from './WorldClock'
@@ -115,6 +116,7 @@ export function HomeView() {
       </header>
       <div className="home-now">
         <WorldClockBar compact hideEmpty />
+        <WaitingNotices />
         <NextSessionPanel compact />
         <PreviouslyOn compact />
         <WhatsNewCard />

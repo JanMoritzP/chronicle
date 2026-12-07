@@ -793,6 +793,32 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
   );
   CREATE INDEX cues_table ON cues(workspace_id, table_id, sort);
   `,
+  // play by post: what waits for someone while they are away (their turn, an answer), and what the characters do between sessions
+  `
+  CREATE TABLE notices (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    table_id TEXT,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    seen_at INTEGER
+  );
+  CREATE INDEX notices_user ON notices(user_id, seen_at);
+  CREATE TABLE downtime (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    table_id TEXT,
+    user_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    outcome TEXT NOT NULL DEFAULT '',
+    done INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX downtime_table ON downtime(workspace_id, table_id, created_at);
+  `,
 ]
 
 export const SCHEMA_VERSION = migrations.length

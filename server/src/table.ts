@@ -9,6 +9,7 @@ import { config } from './config.js'
 import { db, now } from './db.js'
 import { contentHooks, uid } from './pages.js'
 import { publishWorld } from './live.js'
+import { notify, seenAtTable, tableGms } from './notices.js'
 import { presenceChanged } from './presence.js'
 import { ALLOWED, AUDIO, VIDEO } from './routes/uploads.js'
 import { darknessAt } from './daylight.js'
@@ -827,6 +828,36 @@ function cuesFor(ws: string) {
   const last = rows.reduce<CueDb | null>((a, r) => (r.played_at && (!a || r.played_at > (a.played_at ?? 0)) ? r : a), null)
   return { cues: rows.map((r) => ({ id: r.id, name: r.name, steps: parse<Record<string, unknown>>(r.steps, {}) })), at: last?.id ?? null }
 }
+// ---------- play by post: downtime between sessions, and notices for whoever is away ----------
+
+interface DowntimeDb { id: string; user_id: string; text: string; outcome: string; done: number; created_at: number; updated_at: number }
+/** What the characters do between sessions: a player sees their own, a GM all of the table's. */
+function downtimeFor(c: Conn) {
+  if (c.role === 'spectator') return []
+  const rows = db.prepare('SELECT id, user_id, text, outcome, done, created_at, updated_at FROM downtime WHERE workspace_id = ? AND table_id IS ? ORDER BY created_at DESC LIMIT 200').all(W(c.ws), T(c.ws)) as DowntimeDb[]
+  const names = new Map(membersOf(c.ws).map((m) => [m.id, m.username]))
+  return rows.filter((r) => c.role === 'gm' || r.user_id === c.user.id)
+    .map((r) => ({ id: r.id, user: r.user_id, name: names.get(r.user_id) ?? 'Someone', text: r.text, outcome: r.outcome, done: !!r.done, at: r.created_at, updated: r.updated_at }))
+}
+const sendDowntime = (ws: string) => { for (const c of inWorld(ws)) send(c, { t: 'downtime', list: downtimeFor(c) }) }
+const here = (ws: string, userId: string) => inWorld(ws).some((x) => x.user.id === userId && !x.screen)
+/** The words for where a table is: the world, and the table's own name for an added one. */
+function tablePlace(ws: string) {
+  const world = (db.prepare('SELECT name FROM workspaces WHERE id = ?').get(W(ws)) as { name: string } | undefined)?.name ?? 'the world'
+  const table = T(ws) ? (db.prepare('SELECT name FROM tables WHERE id = ?').get(T(ws)) as { name: string } | undefined)?.name : null
+  return table ? `${table} in ${world}` : world
+}
+/** At a table played by post, the people whose turn it is are told if they are away: the players of the token, or its GMs for a creature nobody plays. */
+function noticeTurn(ws: string, combat: Combat) {
+  const { settings } = stateOf(ws)
+  const who = combat.list.find((x) => x.id === combat.turn)
+  if (!settings.byPost || !combat.active || !who) return
+  const t = who.tokenId ? tokenRow(who.tokenId, ws) : undefined
+  const players = t?.owners.filter((u) => u) ?? []
+  const to = players.length ? players : tableGms(W(ws), settings)
+  for (const u of new Set(to)) if (!here(ws, u)) notify(u, W(ws), T(ws), 'turn', `${players.length ? 'Your turn' : 'A turn for you to play'}: ${who.name}, round ${combat.round}, at ${tablePlace(ws)}.`)
+}
+
 const sendCues = (ws: string) => { const list = cuesFor(ws); for (const c of inWorld(ws)) if (c.role === 'gm') send(c, { t: 'cues', ...list }) }
 
 function sendTriggers(ws: string) {
@@ -971,8 +1002,10 @@ function sendSnapshot(c: Conn) {
   const chat = chatPage(c)
   send(c, {
     t: 'snapshot', you: { id: c.user.id, username: c.user.username, role: c.role, assistant: c.role === 'gm' && !isFullGm(c.user, c.wr, settings) }, settings, scenes: scenesOf(c.ws, c), active,
-    sceneId: c.scene, tokens: tokensFor(c, c.scene), online: onlineIn(c.ws, c.role === 'gm'), members: membersOf(c.ws), chat: chat.msgs, chatMore: chat.more, combat: visibleCombat(combatOf(c.ws), c.role === 'gm'), now: now(), handouts: handoutsFor(c), rolltables: rollTablesFor(c), decks: decksFor(c), jukebox: jukeboxFor(c.ws), ready: readyState(c.ws), ...(c.role === 'gm' ? { triggers: triggerRows(c.ws).map(triggerJson), cueSheet: cuesFor(c.ws) } : {}), ...sceneState(c),
+    sceneId: c.scene, tokens: tokensFor(c, c.scene), online: onlineIn(c.ws, c.role === 'gm'), members: membersOf(c.ws), chat: chat.msgs, chatMore: chat.more, combat: visibleCombat(combatOf(c.ws), c.role === 'gm'), now: now(), handouts: handoutsFor(c), rolltables: rollTablesFor(c), decks: decksFor(c), jukebox: jukeboxFor(c.ws), ready: readyState(c.ws), ...(c.role === 'gm' ? { triggers: triggerRows(c.ws).map(triggerJson), cueSheet: cuesFor(c.ws) } : {}), downtime: downtimeFor(c), ...sceneState(c),
   })
+  // sitting down at the table is seeing what waited here
+  if (!c.screen) seenAtTable(c.user.id, W(c.ws), T(c.ws))
 }
 
 /** After a token changed (or appeared, or went away) tell each viewer of its scene what they are entitled to know. */
@@ -1846,6 +1879,30 @@ async function handle(c: Conn, m: ClientMessage) {
       }
       return sendCues(ws)
     }
+    case 'downtime.post': {
+      if (c.role === 'spectator') return nack(c, m, 'Spectators can watch but not play.')
+      const n = (db.prepare('SELECT COUNT(*) AS n FROM downtime WHERE workspace_id = ? AND table_id IS ? AND done = 0').get(W(ws), T(ws)) as { n: number }).n
+      if (n >= 200) return nack(c, m, 'That is as much open downtime as a table keeps. Answer some first.')
+      const t = now()
+      db.prepare('INSERT INTO downtime(id,workspace_id,table_id,user_id,text,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run(uid(), W(ws), T(ws), c.user.id, m.text, t, t)
+      if (!gm) for (const u of tableGms(W(ws), stateOf(ws).settings)) if (u !== c.user.id && !here(ws, u)) notify(u, W(ws), T(ws), 'downtime', `${c.user.username} wrote what they do between sessions: ${m.text.slice(0, 120)}`)
+      return sendDowntime(ws)
+    }
+    case 'downtime.resolve': {
+      if (!gm) return nack(c, m, 'only the GM can do that')
+      const row = db.prepare('SELECT user_id, text FROM downtime WHERE id = ? AND workspace_id = ? AND table_id IS ?').get(m.id, W(ws), T(ws)) as { user_id: string; text: string } | undefined
+      if (!row) return nack(c, m, 'no such downtime')
+      db.prepare('UPDATE downtime SET outcome = ?, done = 1, updated_at = ? WHERE id = ?').run(m.outcome, now(), m.id)
+      if (row.user_id !== c.user.id && !here(ws, row.user_id)) notify(row.user_id, W(ws), T(ws), 'downtime', `The GM answered "${row.text.slice(0, 60)}": ${m.outcome.slice(0, 160) || 'done'}`)
+      return sendDowntime(ws)
+    }
+    case 'downtime.delete': {
+      const row = db.prepare('SELECT user_id, done FROM downtime WHERE id = ? AND workspace_id = ? AND table_id IS ?').get(m.id, W(ws), T(ws)) as { user_id: string; done: number } | undefined
+      if (!row) return nack(c, m, 'no such downtime')
+      if (!gm && (row.user_id !== c.user.id || row.done)) return nack(c, m, 'Only the GM takes away what was answered.')
+      db.prepare('DELETE FROM downtime WHERE id = ?').run(m.id)
+      return sendDowntime(ws)
+    }
     case 'cue.delete': {
       if (!gm) return nack(c, m, 'only the GM can do that')
       db.prepare('DELETE FROM cues WHERE id = ? AND workspace_id = ? AND table_id IS ?').run(m.id, W(ws), T(ws))
@@ -2573,6 +2630,7 @@ async function handle(c: Conn, m: ClientMessage) {
         if (started.active && !combat.active) noteFight(ws, 'start', started)
         if (surpriseSkips(ws)) for (const x of surprisedPassed(combat, started)) postChat(ws, c.user.id, x.name, x.hidden ? 'gmroll' : 'emote', [], [{ t: 'text', text: 'is surprised and loses this turn' }])
         announceTurn(ws, c.user.id, started)
+        noticeTurn(ws, started)
         fireTurn(ws, c.user.id, started)
         return
       }
@@ -2585,6 +2643,7 @@ async function handle(c: Conn, m: ClientMessage) {
         for (const x of lost) postChat(ws, c.user.id, x.name, x.hidden ? 'gmroll' : 'emote', [], [{ t: 'text', text: 'is surprised and loses this turn' }])
         if (combat.active && next.round > combat.round) { tickEffects(ws, c.user.id); fireEvent(ws, c.user.id, 'round') }
         announceTurn(ws, c.user.id, next)
+        noticeTurn(ws, next)
         fireTurn(ws, c.user.id, next)
         return
       }

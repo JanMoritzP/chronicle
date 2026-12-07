@@ -2,6 +2,7 @@ import { clientId } from '../api'
 import { useStore } from '../store'
 import { liveBus, pageSavedBus } from './bus'
 import { useWorld } from './world'
+import { addNotice, seenTable } from './notices'
 
 // parts of the app that keep their own copy of world data besides the store
 const WORLD_AREAS = new Set(['maps', 'layers', 'items', 'events', 'relations', 'calendar', 'access'])
@@ -52,6 +53,11 @@ export function openLive(wsId: string | null): () => void {
     } else if (ev.k === 'features') {
       // a GM turned features of the world on or off
       useStore.setState((s) => ({ workspaces: s.workspaces.map((w) => (w.id === wsId ? { ...w, settings: { newPageTodo: 'Fill me', ...w.settings, features: ev.features ?? {} } } : w)) }))
+    } else if (ev.k === 'notice') {
+      // a table played by post has something for this person: their turn, an answer
+      addNotice(ev.notice)
+    } else if (ev.k === 'notices-seen') {
+      seenTable(ev.ws, ev.table ?? null)
     } else if (ev.k === 'worlds') {
       st.refreshWorlds().catch(() => {})
     }
