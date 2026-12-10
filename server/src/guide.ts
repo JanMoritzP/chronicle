@@ -203,6 +203,7 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 - **Measure.** The ruler measures a distance; **Shift** keeps the last leg.
 - **Draw.** Lines, arrows, shapes and spell areas, with a fill strength. Marks can fade. Click a drawing with the select tool to change it in the side panel.
 - **Pins.** Pins on the map open pages.
+- **Pins that lead to a scene.** A pin can lead to another scene: the city on the world map, the dungeon under the inn. Choose the scene under **Leads to** when you place the pin, or click the pin later with the select tool. The pin gets a white ring on your map. Click it and **Move the players to…** takes the players and the table's screen there; **Look at it** shows it only to you. Players see the pin and its page, not where it leads.
 - **Ping and pull.** Ping a spot to show it to everyone, or bring everyone's view to where you look.
 - **Saved views.** Keep views of the map and jump back to them.
 - **Undo.** **Ctrl + Z** takes back changes to walls, props, pins, lights, tokens and drawings; **Ctrl + Y** makes them again.

@@ -442,7 +442,7 @@ export const clientMessage = z.discriminatedUnion('t', [
   z.object({ t: z.literal('draw.delete'), ids: z.array(id).min(1).max(100) }),
   /** moves a drawing by this much */
   z.object({ t: z.literal('draw.move'), id, dx: coord, dy: coord }),
-  z.object({ t: z.literal('pin.add'), sceneId: id, x: coord, y: coord, label: z.string().trim().min(1).max(60), pageId: id.nullable(), gmOnly: z.boolean() }),
+  z.object({ t: z.literal('pin.add'), sceneId: id, x: coord, y: coord, label: z.string().trim().min(1).max(60), pageId: id.nullable(), gmOnly: z.boolean(), goesTo: id.nullable().optional() }),
   z.object({ t: z.literal('pin.delete'), id }),
   /** changes a drawing after it was placed: its colour, width, fill or words, or its points (turning or stretching a spell area) */
   z.object({ t: z.literal('draw.update'), id, patch: z.object({
@@ -452,7 +452,7 @@ export const clientMessage = z.discriminatedUnion('t', [
     tokenId: id.nullable(),
   }).partial().strict() }),
   /** moves a pin or changes what it says, where it leads and who sees it */
-  z.object({ t: z.literal('pin.update'), id, patch: z.object({ x: coord, y: coord, label: z.string().trim().min(1).max(60), pageId: id.nullable(), gmOnly: z.boolean() }).partial().strict() }),
+  z.object({ t: z.literal('pin.update'), id, patch: z.object({ x: coord, y: coord, label: z.string().trim().min(1).max(60), pageId: id.nullable(), gmOnly: z.boolean(), goesTo: id.nullable() }).partial().strict() }),
   z.object({ t: z.literal('draw.clear'), sceneId: id }),
   z.object({ t: z.literal('tile.add'), sceneId: id, image: tileImage, x: coord, y: coord, w: z.number().min(8).max(20000).optional(), h: z.number().min(8).max(20000).optional(), layer: z.enum(['bg', 'overhead', 'gm']).optional(), layerId: z.string().regex(/^[A-Za-z0-9-]{1,40}$/).optional() }),
   z.object({ t: z.literal('tile.update'), id, patch: tilePatch }),

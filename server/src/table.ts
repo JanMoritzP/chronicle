@@ -471,9 +471,11 @@ interface DrawingDb { id: string; scene_id: string; user_id: string; kind: strin
 const drawingJson = (r: DrawingDb) => ({
   id: r.id, sceneId: r.scene_id, userId: r.user_id, kind: r.kind, points: parse<{ x: number; y: number }[]>(r.points, []), color: r.color, width: r.width, fill: r.fill, text: r.text, gmOnly: !!r.gm_only, terrain: !!r.terrain, ...(r.token_id ? { tokenId: r.token_id } : {}),
 })
-interface PinDb { id: string; x: number; y: number; label: string; page_id: string | null; gm_only: number }
-/** Pins on a scene; the GM's own are left out for everyone else. */
-const pinsFor = (c: Conn, scene: string | null) => !scene ? [] : (db.prepare('SELECT id, x, y, label, page_id, gm_only FROM scene_pins WHERE scene_id = ? AND workspace_id = ?').all(scene, W(c.ws)) as PinDb[]).filter((p) => c.role === 'gm' || !p.gm_only).map((p) => ({ id: p.id, x: p.x, y: p.y, label: p.label, pageId: p.page_id, gmOnly: !!p.gm_only }))
+interface PinDb { id: string; x: number; y: number; label: string; page_id: string | null; gm_only: number; goes_to: string | null }
+/** Pins on a scene; the GM's own are left out for everyone else. Only the GM is told the scene a pin leads to (one deleted since leads nowhere). */
+const pinsFor = (c: Conn, scene: string | null) => !scene ? [] : (db.prepare('SELECT id, x, y, label, page_id, gm_only, goes_to FROM scene_pins WHERE scene_id = ? AND workspace_id = ?').all(scene, W(c.ws)) as PinDb[])
+  .filter((p) => c.role === 'gm' || !p.gm_only)
+  .map((p) => ({ id: p.id, x: p.x, y: p.y, label: p.label, pageId: p.page_id, gmOnly: !!p.gm_only, ...(c.role === 'gm' ? { goesTo: p.goes_to && sceneRow(p.goes_to, c.ws) ? p.goes_to : null } : {}) }))
 const sendPins = (ws: string, sceneId: string) => { for (const c of inWorld(ws)) if (c.scene === sceneId) send(c, { t: 'pins', sceneId, pins: pinsFor(c, sceneId) }) }
 const drawingRow = (id: string) => { const r = db.prepare('SELECT * FROM drawings WHERE id = ?').get(id) as DrawingDb | undefined; return r ? drawingJson(r) : undefined }
 /** Drawings the GM keeps to themselves are left out for everyone else. */
@@ -2364,7 +2366,8 @@ async function handle(c: Conn, m: ClientMessage) {
       const row = db.prepare('SELECT scene_id AS s FROM scene_pins WHERE id = ? AND workspace_id = ?').get(m.id, W(ws)) as { s: string } | undefined
       if (!row) return nack(c, m, 'no such pin')
       if (m.patch.pageId && !db.prepare('SELECT 1 FROM pages WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL').get(m.patch.pageId, W(ws))) return nack(c, m, 'no such page')
-      const cols: Record<string, string> = { x: 'x', y: 'y', label: 'label', pageId: 'page_id', gmOnly: 'gm_only' }
+      if (m.patch.goesTo && (!sceneRow(m.patch.goesTo, ws) || m.patch.goesTo === row.s)) return nack(c, m, 'Choose another scene of this table.')
+      const cols: Record<string, string> = { x: 'x', y: 'y', label: 'label', pageId: 'page_id', gmOnly: 'gm_only', goesTo: 'goes_to' }
       const entries = Object.entries(m.patch).filter(([, v]) => v !== undefined)
       if (!entries.length) return
       remember(c, 'scene_pins', [m.id], undefined, entries.map(([k]) => cols[k]))
@@ -2378,8 +2381,9 @@ async function handle(c: Conn, m: ClientMessage) {
       if (!sceneRow(m.sceneId, ws)) return nack(c, m, 'no such scene')
       if (m.pageId && !db.prepare('SELECT 1 FROM pages WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL').get(m.pageId, W(ws))) return nack(c, m, 'no such page')
       if ((db.prepare('SELECT COUNT(*) AS n FROM scene_pins WHERE scene_id = ?').get(m.sceneId) as { n: number }).n >= 300) return nack(c, m, 'That is as many pins as a scene can keep.')
+      if (m.goesTo && (!sceneRow(m.goesTo, ws) || m.goesTo === m.sceneId)) return nack(c, m, 'Choose another scene of this table.')
       const pid = uid()
-      db.prepare('INSERT INTO scene_pins(id,scene_id,workspace_id,x,y,label,page_id,gm_only) VALUES(?,?,?,?,?,?,?,?)').run(pid, m.sceneId, W(ws), m.x, m.y, m.label, m.pageId, m.gmOnly ? 1 : 0)
+      db.prepare('INSERT INTO scene_pins(id,scene_id,workspace_id,x,y,label,page_id,gm_only,goes_to) VALUES(?,?,?,?,?,?,?,?,?)').run(pid, m.sceneId, W(ws), m.x, m.y, m.label, m.pageId, m.gmOnly ? 1 : 0, m.goesTo ?? null)
       remember(c, 'scene_pins', [pid], [])
       if (!m.gmOnly) discover(W(ws), m.pageId, `the pin ${m.label}`)
       return sendPins(ws, m.sceneId)

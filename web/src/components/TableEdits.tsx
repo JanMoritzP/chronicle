@@ -94,14 +94,37 @@ function AreaCarrier({ drawing }: { drawing: Drawing }) {
   )
 }
 
+/** The scene a pin leads to (the city on the world map), or none. */
+export function PinSceneSelect({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+  const scenes = useTable((s) => s.scenes)
+  const here = useTable((s) => s.sceneId)
+  return (
+    <Select className="input" value={value} onChange={onChange} title="Scene the pin leads to">
+      <option value="">Leads to no scene</option>
+      {scenes.filter((s) => s.id !== here).map((s) => <option key={s.id} value={s.id}>{s.folder ? `${s.folder} › ${s.name}` : s.name}</option>)}
+    </Select>
+  )
+}
+
 export function PinPanel({ pin }: { pin: Pin }) {
   const [label, setLabel] = useState(pin.label)
   useEffect(() => setLabel(pin.label), [pin.id, pin.label])
   const page = useStore((s) => (pin.pageId ? s.data.pages.find((p) => p.id === pin.pageId) : undefined))
+  const target = useTable((s) => (pin.goesTo ? s.scenes.find((x) => x.id === pin.goesTo) ?? null : null))
+  const active = useTable((s) => s.active)
   const patch = (p: Record<string, unknown>) => sendTable({ t: 'pin.update', id: pin.id, patch: p })
   return (
     <div className="tt-form" role="group" aria-label="Change the pin">
+      {target && (
+        <div className="tt-row">
+          {target.id === active
+            ? <span className="grow muted">The players are on {target.name}.</span>
+            : <button className="btn sm primary grow" title="Bring every player, and the table's screen, to that scene" onClick={() => sendTable({ t: 'scene.activate', id: target.id })}>Move the players to {target.name}</button>}
+          <button className="btn sm" title="Look at that scene yourself; the players stay where they are" onClick={() => sendTable({ t: 'view', sceneId: target.id })}>Look at it</button>
+        </div>
+      )}
       <label>Label<input className="input" maxLength={60} value={label} aria-label="Pin label" onChange={(e) => setLabel(e.target.value)} onBlur={() => label.trim() && label !== pin.label && patch({ label: label.trim() })} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} /></label>
+      <label>Leads to<PinSceneSelect value={pin.goesTo ?? ''} onChange={(v) => patch({ goesTo: v || null })} /></label>
       {pin.pageId
         ? <div className="tt-row"><span className="grow ellipsis">Opens “{page?.title || 'a page'}”</span><button className="btn sm" onClick={() => useStore.getState().navigate({ type: 'page', id: pin.pageId! })}>Open</button><button className="btn ghost sm" onClick={() => patch({ pageId: null })}>Not a page</button></div>
         : <PagePicker placeholder="Open a page when clicked…" onPick={(p: PageMeta) => patch({ pageId: p.id })} />}

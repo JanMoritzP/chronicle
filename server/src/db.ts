@@ -819,6 +819,8 @@ const migrations: (string | ((d: Database.Database) => void))[] = [
   );
   CREATE INDEX downtime_table ON downtime(workspace_id, table_id, created_at);
   `,
+  // a pin on a scene can lead to another scene (the city on the world map): the GM clicks it to take the table there
+  `ALTER TABLE scene_pins ADD COLUMN goes_to TEXT`,
 ]
 
 export const SCHEMA_VERSION = migrations.length

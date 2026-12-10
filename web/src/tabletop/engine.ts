@@ -1029,7 +1029,7 @@ export class TableEngine {
   /** Walls drawn as lines one after another, or as a rectangle in one drag. */
   setWallShape(shape: 'line' | 'rect' | 'select') { this.wallShape = shape; if (shape !== 'select' && this.wallSel.size) { this.wallSel.clear(); this.drawWalls() } }
   setWallSelection(ids: string[]) { this.wallSel = new Set(ids); this.drawWalls() }
-  /** Notes pinned to the scene. A pin with a page opens it when clicked. */
+  /** Notes pinned to the scene. A pin with a page opens it when clicked; one that leads to a scene is ringed. */
   setPins(list: Pin[]) {
     this.poke()
     this.pins = list
@@ -1041,6 +1041,8 @@ export class TableEngine {
       box.scale.set(1 / this.world.scale.x)
       const dot = new Graphics().circle(0, -10, 8).fill({ color: p.gmOnly ? 0xb36bff : 0xe0572e }).stroke({ width: 2, color: 0x000000, alpha: 0.7 })
       dot.poly([-5, -4, 0, 6, 5, -4]).fill({ color: p.gmOnly ? 0xb36bff : 0xe0572e })
+      // a pin that leads to another scene wears a ring (only the GM is told where pins lead)
+      if (p.goesTo) dot.circle(0, -10, 12).stroke({ width: 2, color: 0xffffff, alpha: 0.9 })
       const t = new Text({ text: p.label, style: { fontSize: 12, fill: 0xffffff, fontFamily: 'sans-serif', fontWeight: '700', stroke: { color: 0x000000, width: 3 } } })
       t.position.set(12, -18)
       box.addChild(dot, t)

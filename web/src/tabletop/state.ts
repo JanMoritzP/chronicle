@@ -58,7 +58,8 @@ export interface CueSteps { hour?: number | null; stopOthers?: boolean; scene?: 
 export interface Downtime { id: string; user: string; name: string; text: string; outcome: string; done: boolean; at: number; updated: number }
 export interface Cue { id: string; name: string; steps: CueSteps }
 export interface Track { id: string; name: string; url: string; loop: boolean; /** starts when this scene is shown to the table */ scene?: string | null; /** how loud it plays for everyone, 0 to 1 */ volume?: number; /** a sound of the board: heard once on a click */ board?: boolean }
-export interface Pin { id: string; x: number; y: number; label: string; pageId: string | null; gmOnly: boolean }
+/** goesTo: the scene the pin leads to, told only to the GM */
+export interface Pin { id: string; x: number; y: number; label: string; pageId: string | null; gmOnly: boolean; goesTo?: string | null }
 export interface Combatant { id: string; tokenId: string | null; name: string; init: number | null; hidden: boolean; done: boolean; reaction?: boolean; actions?: number; moved?: number; legendary?: number; note?: string; tie?: number; legendaryMax?: number; surprised?: boolean; ready?: string; recharge?: { name: string; min: number; spent: boolean }[] }
 /** turnAt: when the turn now played began, in this browser's clock */
 export interface Combat { active: boolean; round: number; turn: string | null; list: Combatant[]; turnAt?: number }
