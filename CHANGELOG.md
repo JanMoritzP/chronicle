@@ -2,6 +2,11 @@
 
 Newest first. The version in `electron/package.json` is the app version; the release notes on GitHub are what the in-app update dialog shows, so keep each entry short and in plain words. Sections after 0.2.0 are written by `scripts/release.mjs` from the commit subjects, so the commit messages carry the release notes.
 
+## 0.128.0 (2026-12-11)
+
+### Features
+- import pages from a Chronicle page file: copy a request for an AI tool, paste its answer, and get monsters with stat blocks, people, places and prepared fights
+
 ## 0.127.0 (2026-12-10)
 
 ### Features
