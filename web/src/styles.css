@@ -2045,10 +2045,12 @@ button.pp-stat:hover:not(:disabled) { border-color: var(--accent); }
 .ProseMirror .reveal-menu { position: absolute; left: 0; top: 20px; z-index: 30; display: flex; flex-direction: column; min-width: 180px; font-size: 13px; }
 
 /* importing pages from other apps */
-.import-dialog { width: min(600px, 94vw); }
+.import-dialog { width: min(600px, 94vw); max-height: 92vh; overflow-y: auto; }
+.import-dialog > * { flex-shrink: 0; }
 .import-drop { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 22px 12px; border: 2px dashed var(--border); border-radius: 12px; text-align: center; }
 .import-drop.over { border-color: var(--accent); background: var(--accent-soft); }
 .import-found { padding: 10px 12px; border-radius: 8px; background: var(--bg-side); }
+.import-ai { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
 .import-skipped { margin: 6px 0 0; padding-left: 18px; max-height: 24vh; overflow: auto; font-size: 13px; }
 .import-bar { height: 8px; border-radius: 4px; background: var(--bg-side); overflow: hidden; }
 .import-bar > div { height: 100%; background: var(--accent); transition: width .2s; }

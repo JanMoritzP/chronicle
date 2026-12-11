@@ -1,5 +1,8 @@
 import { parse as parseYaml } from 'yaml'
+import type { StatTemplate } from '../../editor/templates'
+import type { ResolvedType } from '../pageTypes'
 import { bbcodeToHtml, looksLikeBbcode } from './bbcode'
+import { chronicleHtml, isPagesFile, readPagesFile, type ChronicleEncounter, type ChroniclePage } from './chronicle'
 import { blocks, esc, frontMatter, inline, inlineTags, logseqProperties, stripComments, type InlineHooks } from './markdown'
 
 /**
@@ -10,9 +13,9 @@ import { blocks, esc, frontMatter, inline, inlineTags, logseqProperties, stripCo
 
 export interface SourceFile { path: string; read: () => Promise<Uint8Array> }
 
-export type FormatId = 'obsidian' | 'logseq' | 'notion' | 'worldanvil' | 'legendkeeper' | 'roam' | 'html' | 'markdown' | 'json' | 'text'
+export type FormatId = 'chronicle' | 'obsidian' | 'logseq' | 'notion' | 'worldanvil' | 'legendkeeper' | 'roam' | 'html' | 'markdown' | 'json' | 'text'
 export const FORMAT_LABEL: Record<FormatId, string> = {
-  obsidian: 'Obsidian vault', logseq: 'Logseq graph', notion: 'Notion export', worldanvil: 'World Anvil export',
+  chronicle: 'Chronicle page file', obsidian: 'Obsidian vault', logseq: 'Logseq graph', notion: 'Notion export', worldanvil: 'World Anvil export',
   legendkeeper: 'LegendKeeper export', roam: 'Roam Research export', html: 'HTML pages', markdown: 'Markdown files', json: 'JSON export', text: 'Text files',
 }
 
@@ -34,6 +37,8 @@ export interface PlannedPage {
   /** other names links may use for this page (file name, path without extension, an id from the source app) */
   linkNames: string[]
   html: (r: Resolver) => Promise<string>
+  /** a page of a Chronicle page file: its type, fields and stat block */
+  chronicle?: ChroniclePage
 }
 
 export interface Plan {
@@ -42,7 +47,12 @@ export interface Plan {
   /** pictures by their path in the import */
   pictures: Map<string, SourceFile>
   skipped: { path: string; reason: string }[]
+  /** prepared fights of a Chronicle page file */
+  encounters: ChronicleEncounter[]
 }
+
+/** What a Chronicle page file is read against: the world's page types and stat block forms. */
+export interface WorldShape { types: ResolvedType[]; templates: StatTemplate[] }
 
 const IMAGE = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i
 const UPLOADABLE = /\.(png|jpe?g|gif|webp|avif)$/i
@@ -95,6 +105,7 @@ export function detect(files: SourceFile[]): FormatId {
 
 /** A JSON export, looked at more closely: World Anvil, Roam, LegendKeeper or something else with titles and text. */
 function jsonKind(data: unknown): FormatId {
+  if (isPagesFile(data)) return 'chronicle'
   if (Array.isArray(data) && data.length && data.every((x) => x && typeof x === 'object' && 'title' in x && ('children' in x || 'create-time' in x || 'edit-time' in x))) return 'roam'
   const s = JSON.stringify(data).slice(0, 200000)
   if (/"(entityClass|templateType|sidebarcontent|worldanvil|world_anvil)"/i.test(s) || /@\[[^\]]+\]\([\w-]+:[\w-]+\)/.test(s)) return 'worldanvil'
@@ -430,13 +441,14 @@ function roamBlocks(children: any[], h: InlineHooks): string {
 
 // ---------- the plan ----------
 
-export async function plan(files: SourceFile[]): Promise<Plan> {
+export async function plan(files: SourceFile[], world: WorldShape = { types: [], templates: [] }): Promise<Plan> {
   const kept = files.filter((f) => !IGNORE_DIR.test(f.path) && !base(f.path).startsWith('.'))
   // the app folders (.obsidian, logseq) say what the export is, even though their files are not imported
   let format = detect(files)
   const skipped: Plan['skipped'] = []
   const pictures = new Map<string, SourceFile>()
   const pages: PlannedPage[] = []
+  const encounters: ChronicleEncounter[] = []
   const docs = kept.filter((f) => /\.(md|markdown|html?|txt|json|lk|csv)$/i.test(f.path))
   const root = commonRoot(docs.map((f) => f.path))
   for (const f of kept) {
@@ -458,6 +470,18 @@ export async function plan(files: SourceFile[]): Promise<Plan> {
       let data: unknown
       try { data = JSON.parse(await text(f)) } catch { skipped.push({ path: f.path, reason: 'Not readable JSON.' }); continue }
       const kind = jsonKind(data)
+      if (kind === 'chronicle') {
+        format = 'chronicle'
+        let read: ReturnType<typeof readPagesFile>
+        try { read = readPagesFile(data, world.types, world.templates) } catch (e: any) { skipped.push({ path: f.path, reason: e.message }); continue }
+        pages.push(...read.pages.map((c, i): PlannedPage => ({
+          key: `${f.path}#${i}`, title: c.title, folder: c.folder, tags: c.tags, aliases: c.aliases, linkNames: [c.title], chronicle: c,
+          html: (r: Resolver) => render(r, f.path, (h) => chronicleHtml(c, h)),
+        })))
+        encounters.push(...read.encounters)
+        if (!read.pages.length && !read.encounters.length) skipped.push({ path: f.path, reason: 'The page file has no pages in it yet.' })
+        continue
+      }
       if (format === 'json' || format === 'legendkeeper' || format === 'text') format = kind === 'json' && format === 'legendkeeper' ? 'legendkeeper' : kind
       const found = jsonPages(f, data, kind)
       if (!found.length) skipped.push({ path: f.path, reason: 'No pages found in it (nothing with a title and text).' })
@@ -469,7 +493,7 @@ export async function plan(files: SourceFile[]): Promise<Plan> {
     }
   }
   for (const p of pages) if (!p.title.trim()) p.title = 'Untitled'
-  return { format, pages, pictures, skipped }
+  return { format, pages, pictures, skipped, encounters }
 }
 
 /** Finds the page a link means: by path relative to the linking file, by path in the import, then by name. */

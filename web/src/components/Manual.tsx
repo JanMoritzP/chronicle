@@ -271,7 +271,7 @@ const SECTIONS: Section[] = [
     ),
   },
   {
-    id: 'share', title: 'Sharing and working together', text: 'share public link viewer editor gm player hidden access who can see own notes character shared only private permissions allowed timeline events import obsidian notion logseq live collaborate export backup',
+    id: 'share', title: 'Sharing and working together', text: 'share public link viewer editor gm player hidden access who can see own notes character shared only private permissions allowed timeline events import obsidian notion logseq ai chatgpt json page file stat block encounter live collaborate export backup',
     body: () => (
       <>
         <ul>
@@ -283,6 +283,7 @@ const SECTIONS: Section[] = [
           <li><b>What players may make.</b> A GM opens <b>Permissions</b> in the sidebar: a table of everything players may make (pages, characters, folders, quick notes, timeline events, maps, relations, templates and more), with a default for each role and a box for each player, and a second table of who sees which folder. Players who write may not add timeline events or change the calendar unless you allow it.</li>
           <li><b>Notes and characters of your own.</b> Every player can make notes (New note), a character they play (New character) and quick notes. A new note or character is seen only by its maker and the GMs; its maker can share it in its <b>…</b> menu, “Who can see this…”. Quick notes are always yours alone.</li>
           <li><b>Import.</b> “Import pages…” in the world menu brings in an Obsidian vault, a Notion, Logseq, LegendKeeper, World Anvil or Roam export, or Markdown, HTML and text files, with their links, folders, tags and pictures.</li>
+          <li><b>Pages from an AI tool.</b> In the same dialog, “Copy for an AI tool” copies a request with an empty Chronicle page file, the page types of this world and an example. Write what you want at its end (a boss with two henchmen, a village), give it to the AI tool, and paste its answer into the box. Monsters come with stat blocks the table can use, people, places and quests with their fields, and prepared fights appear under Encounters on the table. “Download the template” saves the same file.</li>
           <li><b>Export and backup.</b> A GM can export a whole world as a zip in Settings, and anyone can export one page as Markdown from its <b>…</b> menu. The server keeps daily backups.</li>
           <li><b>Offline.</b> Pages you opened before still open without a connection, and you can keep writing in them. What you write is sent when the connection is back, even after closing the app. If someone restored an older version of the page meanwhile, your offline text is kept as a page of its own, “(written offline)”.</li>
         </ul>

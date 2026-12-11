@@ -277,7 +277,7 @@ Open **Tabletop** in the sidebar. The GM builds scenes; everyone sees them live.
 
 - **Share a page publicly.** **Share publicly…** in the page menu gives a read-only link. Secrets stay closed, and links only reach other shared pages. Settings, Sharing lists every shared page.
 - **Copy to another world.** **Copy to another world** in the page menu copies pages with their special page kinds, timeline events, map pins and history.
-- **Import.** **Import pages…** in the world menu brings in an Obsidian vault, a Notion, Logseq, LegendKeeper, World Anvil or Roam export, or Markdown, HTML and text files, with links, folders, tags and pictures.
+- **Import.** **Import pages…** in the world menu brings in an Obsidian vault, a Notion, Logseq, LegendKeeper, World Anvil or Roam export, or Markdown, HTML and text files, with links, folders, tags and pictures. **Copy for an AI tool** there gives an AI tool a page file to fill in: paste its answer back and monsters with stat blocks, people, places and prepared fights are made for you.
 - **Export.** Export one page as Markdown from its menu. A GM exports a whole world as a zip with **Export this world** in Settings, Worlds.
 - **Backups.** The server keeps daily backups. **Back up now** and restoring a backup are in Settings, Backups.
 

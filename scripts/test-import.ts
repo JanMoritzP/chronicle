@@ -4,6 +4,10 @@ import { bbcodeToHtml } from '../web/src/lib/import/bbcode'
 import { detect, pageFinder, parseCsv, plan, pmToHtml, type SourceFile } from '../web/src/lib/import/formats'
 import { blocks, frontMatter, inlineTags, logseqProperties, stripComments, type InlineHooks } from '../web/src/lib/import/markdown'
 import { readZip } from '../web/src/lib/import/zip'
+import { aiPrompt, jsonInAnswer, pagesTemplate, readPagesFile, statData } from '../web/src/lib/import/chronicle'
+import { BUILTIN_TYPES } from '../web/src/lib/pageTypes'
+import { TEMPLATES } from '../web/src/editor/templates'
+import { sheetFromLegacy } from '../web/src/lib/sheet'
 import { deflateRawSync } from 'node:zlib'
 
 let failed = 0
@@ -137,6 +141,74 @@ function zip(entries: [string, string][]): Blob {
 const z = await readZip(zip([['Vault/Über.md', 'Grüße [[Varn]]'], ['Vault/sub/', '']]))
 check('a zip is read, with UTF-8 names', z.length === 1 && z[0].path === 'Vault/Über.md')
 check('and its deflated files are unpacked', new TextDecoder().decode(await z[0].read()) === 'Grüße [[Varn]]')
+
+// ---------- Chronicle page files ----------
+const pageFile = {
+  format: 'chronicle-pages', version: 1, folder: 'Act 1',
+  _instructions: ['ignored'],
+  pages: [
+    {
+      title: 'Corwin Hale', type: 'Monster', folder: 'Town hall', tags: ['#boss'], aliases: ['The Marshal'],
+      fields: { size: 'Medium', 'Creature type': 'Humanoid', motto: 'Order above all' },
+      statblock: {
+        ac: '16 (chain mail)', hp: '52 (8d8 + 16)', speed: '30 ft.', abilities: { str: 16, dex: 12 }, con: 14, cr: '2 (450 XP)',
+        actions: [{ name: 'Longsword', text: '*Melee Weapon Attack:* +5 to hit, reach 5 ft., one target.\n*Hit:* 8 (1d10 + 3) slashing damage.' }],
+        bonus: [{ name: 'Commanding Shout (Recharge 5–6)', text: 'A henchman attacks.' }],
+        reactions: ['***Parry.*** +2 AC against one melee attack.'],
+      },
+      text: 'Holds the [[Town hall]].\n\n> [!secret]\n> The mayor is in the cellar.',
+    },
+    { title: 'Brannock', type: 'person', statblock: { template: '5e Monster / NPC', ac: '16', hp: '18 (4d8)' }, text: 'A bodyguard.' },
+    { title: 'Town hall', type: 'tavern', text: 'A hall.' },
+    { title: '', text: 'no title' },
+  ],
+  encounters: [{ name: 'Town hall fight', party: [3, 3, 3, 99], monsters: [{ page: 'Corwin Hale', count: 1 }, { page: 'Brannock', count: 2 }, 'Town hall'] }],
+}
+const read = readPagesFile(pageFile, BUILTIN_TYPES, TEMPLATES)
+const [hale, bran, hall] = read.pages
+check('page file: pages without a title are left out', read.pages.length === 3)
+check('page file: the type is found by name, case aside', hale.type?.id === 'monster' && bran.type?.id === 'person')
+check('page file: an unknown type makes a plain page and is reported', hall.type === null && hall.unknownType === 'tavern')
+check('page file: folders join the file folder and the page folder', JSON.stringify(hale.folder) === '["Act 1","Town hall"]')
+check('page file: tags lose their #, aliases are kept', hale.tags[0] === 'boss' && hale.aliases[0] === 'The Marshal')
+check('page file: fields by key or label', hale.data.size === 'Medium' && hale.data.creature_type === 'Humanoid')
+check('page file: unknown fields are kept for the text', hale.extra.length === 1 && hale.extra[0][0] === 'motto')
+const main = hale.data.main as { template: string; data: Record<string, string> }
+check('page file: a monster stat block goes into the type\'s slot', main?.template === '5e-monster' && !hale.statNode)
+check('page file: the stat block is named after the page', main.data.name === 'Corwin Hale')
+check('page file: abilities from an object and as numbers', main.data.str === '16' && main.data.dex === '12' && main.data.con === '14')
+check('page file: entries become the text form, one per line', main.data.actions === '***Longsword.*** *Melee Weapon Attack:* +5 to hit, reach 5 ft., one target. *Hit:* 8 (1d10 + 3) slashing damage.')
+check('page file: entries written as text stay as they are', main.data.reactions === '***Parry.*** +2 AC against one melee attack.')
+check('page file: a person\'s stat block goes into the text, form found by name', bran.statNode?.template === '5e-monster' && bran.statNode.data.hp === '18 (4d8)')
+const sheet = sheetFromLegacy(main.data, main.template)
+check('page file: the table reads the stat block as a sheet', sheet.ac.value === 16 && sheet.hp.max === 52 && sheet.cr === 2 && sheet.abilities.str === 16)
+check('page file: recharge is read from the name', sheet.features.bonus[0]?.name === 'Commanding Shout' && sheet.features.bonus[0]?.usage?.type === 'recharge')
+const fight = read.encounters[0]
+check('page file: fights with their creatures and counts', fight.name === 'Town hall fight' && fight.monsters.length === 3 && fight.monsters[1].count === 2 && fight.monsters[2].page === 'Town hall')
+check('page file: party levels out of range are dropped', JSON.stringify(fight.party) === '[3,3,3]')
+let threw = ''
+try { readPagesFile({ format: 'chronicle-pages', version: 2, pages: [] }, BUILTIN_TYPES, TEMPLATES) } catch (e: any) { threw = e.message }
+check('page file: a newer version is refused with a reason', /newer Chronicle/.test(threw))
+check('page file: list of strings keeps "- " lines under the entry', statData({ traits: [{ name: 'Spellcasting', text: 'It casts:\n- At will: light\n- 1/day: sleep' }] }).traits === '***Spellcasting.*** It casts:\n- At will: light\n- 1/day: sleep')
+
+const planned = await plan([file('answer.json', JSON.stringify(pageFile))], { types: BUILTIN_TYPES, templates: TEMPLATES })
+check('page file: detected and planned', planned.format === 'chronicle' && planned.pages.length === 3 && planned.encounters.length === 1)
+check('page file: pages carry their type', planned.pages[0].chronicle?.type?.id === 'monster')
+const resolver = { page: (t: string) => (t === 'Town hall' ? { id: 'p1', title: 'Town hall' } : null), picture: async () => null }
+const pageHtml = await planned.pages[0].html(resolver)
+check('page file: links, secrets and unknown fields in the text', pageHtml.includes('pageid="p1"') && pageHtml.includes('data-kind="secret"') && pageHtml.includes('<th><p>motto</p></th>'))
+const broken = await plan([file('x.json', JSON.stringify({ format: 'chronicle-pages', version: 9, pages: [] }))])
+check('page file: an unreadable one is listed as left out', broken.format === 'chronicle' && broken.pages.length === 0 && /newer/.test(broken.skipped[0]?.reason ?? ''))
+
+const tpl = pagesTemplate(BUILTIN_TYPES, TEMPLATES)
+const back = readPagesFile(JSON.parse(JSON.stringify(tpl)), BUILTIN_TYPES, TEMPLATES)
+check('template: reads as an empty page file', back.pages.length === 0 && back.encounters.length === 0)
+const example = readPagesFile({ format: 'chronicle-pages', version: 1, ...(tpl._example as object) }, BUILTIN_TYPES, TEMPLATES)
+check('template: its example imports cleanly', example.pages.length === 2 && example.pages.every((p) => p.type && !p.extra.length) && !!example.pages[0].data.main)
+check('template: lists the world\'s page types and forms', (tpl._pageTypes as string[]).some((t) => t.startsWith('monster: Monster.') && t.includes('Has a stat block')) && (tpl._statBlockForms as string[]).some((t) => t.includes('actions')))
+check('template: the AI request holds the template', aiPrompt(tpl).includes('"format": "chronicle-pages"'))
+check('answer: JSON inside a code fence and a sentence', jsonInAnswer('Here it is:\n```json\n{ "a": { "b": 1 } }\n```\nEnjoy!') === '{ "a": { "b": 1 } }')
+check('answer: not JSON at all', jsonInAnswer('Sorry, I cannot.') === null && jsonInAnswer('{ broken') === null)
 
 console.log(failed ? `\n${failed} FAILED` : '\nall passed')
 process.exit(failed ? 1 : 0)
